@@ -174,7 +174,7 @@ describe('priceQuote', () => {
 
   describe('safety net and minimum profit', () => {
     const dp = settings.developerPricing;
-    const topUpLine = (r: ReturnType<typeof priceQuote>) => r.projectLines.find((l) => l.description === 'Site set-up and mobilisation');
+    const base = (n: number) => dp.perUnit + dp.perPanel * n;
 
     it('measures profit after a safety net on all costs', () => {
       const r = priceQuote(quote([house({ plots: 10 })]), catalog, settings);
@@ -182,20 +182,32 @@ describe('priceQuote', () => {
       expect(r.totals.profit).toBeCloseTo(r.totals.net - r.totals.cost - r.totals.contingency, 1);
     });
 
-    it('tops up a small single-unit job to the minimum profit', () => {
+    it('adds the shortfall to the unit price of a small job, with no extra line', () => {
       const r = priceQuote(quote([house({ plots: 1, panelCount: 2 })]), catalog, settings);
-      const line = topUpLine(r)!;
-      expect(line.sell).toBe(r.totals.topUp);
-      expect(line.sell % dp.topUpRounding).toBe(0);
+      const h = r.houseTypes[0];
+      expect(r.totals.topUp).toBeGreaterThan(0);
+      expect(r.totals.topUp % dp.topUpRounding).toBe(0);
+      expect(h.sellPerPlot).toBe(base(2) + r.totals.topUp);
+      expect(h.lines.find((l) => l.category === 'package')!.sell).toBe(h.sellPerPlot);
+      expect(r.projectLines).toHaveLength(0);
       expect(r.totals.profit).toBeGreaterThanOrEqual(dp.minProjectProfit);
       expect(r.totals.profit - dp.minProjectProfit).toBeLessThan(dp.topUpRounding);
-      expect(r.warnings.some((w) => w.includes('set-up charge'))).toBe(true);
+    });
+
+    it('spreads the shortfall evenly per unit', () => {
+      // a tiny house type with only 1 panel on 2 units, made cheap to force a top-up
+      const cheap = { ...settings, developerPricing: { ...dp, perUnit: 300, perPanel: 100 } };
+      const r = priceQuote(quote([house({ plots: 2, panelCount: 2 })]), catalog, cheap);
+      const h = r.houseTypes[0];
+      expect(r.totals.topUp).toBe((h.sellPerPlot - (300 + 200)) * 2);
+      expect(h.sellTotal).toBe(h.sellPerPlot * 2);
+      expect(r.totals.profit).toBeGreaterThanOrEqual(dp.minProjectProfit);
     });
 
     it('adds nothing when the job already makes the minimum', () => {
       const r = priceQuote(quote([house({ plots: 10, panelCount: 6 })]), catalog, settings);
-      expect(topUpLine(r)).toBeUndefined();
       expect(r.totals.topUp).toBe(0);
+      expect(r.houseTypes[0].sellPerPlot).toBe(base(6));
       expect(r.totals.profit).toBeGreaterThanOrEqual(dp.minProjectProfit);
     });
 

@@ -324,13 +324,23 @@ export function priceQuote(input: QuoteInput, catalog: Catalog, settings: Settin
   );
   let net = round2(subtotal - discount);
 
-  // Minimum profit per project: top up with a set-up charge when a small job falls short
+  // Minimum profit per project: when a small job falls short, the shortfall is added to the
+  // unit price (spread evenly over the units, rounded up per unit). Internal only: the
+  // customer just sees the unit price.
   const minProfit = settings.developerPricing?.minProjectProfit ?? 0;
   const roundTo = settings.developerPricing?.topUpRounding || 1;
   let topUp = 0;
-  if (minProfit > 0 && plots > 0 && net - cost - contingency < minProfit) {
-    topUp = Math.ceil((minProfit - (net - cost - contingency)) / roundTo) * roundTo;
-    projectLines.push({ description: 'Site set-up and mobilisation', category: 'extras', qty: 1, unitCost: 0, cost: 0, sell: topUp });
+  const pricedUnits = houseTypes.filter((h) => h.plots > 0 && h.lines.some((l) => l.category === 'package'));
+  const unitCount = pricedUnits.reduce((n, h) => n + h.plots, 0);
+  if (minProfit > 0 && unitCount > 0 && net - cost - contingency < minProfit) {
+    const perUnit = Math.ceil((minProfit - (net - cost - contingency)) / unitCount / roundTo) * roundTo;
+    for (const h of pricedUnits) {
+      const pkg = h.lines.find((l) => l.category === 'package')!;
+      pkg.sell = round2(pkg.sell + perUnit);
+      h.sellPerPlot = round2(h.sellPerPlot + perUnit);
+      h.sellTotal = round2(h.sellPerPlot * h.plots);
+    }
+    topUp = perUnit * unitCount;
     subtotal = round2(subtotal + topUp);
     net = round2(net + topUp);
   }
@@ -372,7 +382,7 @@ export function priceQuote(input: QuoteInput, catalog: Catalog, settings: Settin
     warnings.push('The supplier does not publish stock levels; confirm availability before ordering.');
   }
   if (topUp > 0) {
-    warnings.push(`Minimum profit of £${minProfit.toLocaleString('en-GB')} not reached, so a £${topUp.toLocaleString('en-GB')} set-up charge has been added.`);
+    warnings.push(`Internal: minimum profit of £${minProfit.toLocaleString('en-GB')} not reached at the standard rate, so £${topUp.toLocaleString('en-GB')} has been added to the unit price.`);
   }
 
   const gross = round2(net + vat);
