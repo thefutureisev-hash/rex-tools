@@ -44,5 +44,6 @@ for (const [index, boxes] of Object.entries(TEMPLATE.patches)) {
   }
 }
 
-await writePrivateFile('templates/solar-quote-template.pdf', await doc.save());
+doc.setSubject(TEMPLATE.id); // marks the file as the prepared template
+await writePrivateFile('templates/solar-quote-template.pdf', await doc.save({ updateFieldAppearances: false }));
 console.log(`Saved ${path.join(PRIVATE_DIR, 'templates/solar-quote-template.pdf')}`);

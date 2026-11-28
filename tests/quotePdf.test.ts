@@ -5,7 +5,7 @@ import catalogProducts from '../data/sample-catalog.json';
 import settingsJson from '../data/settings.json';
 import { priceQuote } from '../shared/pricing';
 import { developerPdfData, residentialPdfData } from '../shared/quoteDocs';
-import { buildQuotePdf, type PdfAssets } from '../shared/quotePdf';
+import { buildQuotePdf, TEMPLATE, type PdfAssets } from '../shared/quotePdf';
 import { priceResidential, type ResidentialInput } from '../shared/residential';
 import type { Catalog, HouseTypeInput, Product, QuoteInput, Settings } from '../shared/types';
 
@@ -17,6 +17,7 @@ async function assets(): Promise<PdfAssets> {
   // An 11-page stand-in for the Canva template
   const tpl = await PDFDocument.create();
   for (let i = 0; i < 11; i++) tpl.addPage([595.5, 842.25]);
+  tpl.setSubject(TEMPLATE.id);
   const font = (w: string) => readFile(`node_modules/roboto-fontface/fonts/roboto/Roboto-${w}.woff`);
   return { template: await tpl.save(), regular: await font('Regular'), medium: await font('Medium'), bold: await font('Bold') };
 }
@@ -79,6 +80,15 @@ describe('quote PDF', () => {
     // cover, about, services, solar, scope, production, costing, notes, recent work
     const pdf = await PDFDocument.load(await buildQuotePdf(data, await assets()));
     expect(pdf.getPageCount()).toBe(9);
+  });
+
+  it('refuses a template that is not the prepared one', async () => {
+    const wrong = await PDFDocument.create();
+    for (let i = 0; i < 11; i++) wrong.addPage([595.5, 842.25]);
+    const q = devQuote([house()]);
+    const r = priceQuote(q, catalog, settings);
+    await expect(buildQuotePdf(developerPdfData(q, r, settings, catalog), { ...(await assets()), template: await wrong.save() }))
+      .rejects.toThrow(/out of date or wrong/);
   });
 
   it('uses a custom payment schedule when agreed', () => {

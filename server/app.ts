@@ -6,6 +6,7 @@ import type { QuoteInput } from '../shared/types';
 import {
   addUser, listUsers, login, logout, me, removeUser, requireAdmin, requireUser, setPassword, setup,
 } from './auth';
+import { checkTemplate } from '../shared/quotePdf';
 import { DIST_DIR, WELL_KNOWN_DIRS } from './paths';
 import { getSettings } from './settings';
 import { readPrivateFile, readPrivateJson, statPrivateFile, writePrivateFile, writePrivateJson } from './storage';
@@ -91,7 +92,7 @@ app.get('/api/admin/data-status', requireAdmin, async (_req, res) => {
   ]);
   res.json({
     midsummer: ms ? { priceDate: ms.priceDate ?? null, products: ms.products.length, updatedAt: ms.importedAt ?? msFile?.updatedAt } : null,
-    template: tpl,
+    template: tpl ? { ...tpl, problem: await checkTemplate(new Uint8Array((await readPrivateFile('templates/solar-quote-template.pdf'))!)) } : null,
     extraProducts: extra ? { products: extra.products.length, updatedAt: extraFile?.updatedAt } : null,
   });
 });
@@ -118,6 +119,11 @@ app.post('/api/admin/template', requireAdmin, raw, async (req, res) => {
   const body = req.body as Buffer;
   if (!Buffer.isBuffer(body) || body.subarray(0, 5).toString() !== '%PDF-') {
     res.status(400).json({ error: 'That is not a PDF file.' });
+    return;
+  }
+  const problem = await checkTemplate(new Uint8Array(body));
+  if (problem) {
+    res.status(400).json({ error: problem });
     return;
   }
   await writePrivateFile('templates/solar-quote-template.pdf', body);

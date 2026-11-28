@@ -33,7 +33,7 @@ const vatBasis = (rate: number) =>
 /** Short enough for one line on the Notes page; long schedules point to the costing page */
 const paymentTerms = (ps: { pct: number; label: string }[] | PaymentStage[]) => {
   const full = ps.map((p) => `${p.pct}% ${p.label.charAt(0).toLowerCase()}${p.label.slice(1)}`).join('; ');
-  return full.length <= 70 ? full : `${ps.map((p) => p.pct).join('/')}%, as set out in the payment schedule with the project costing`;
+  return full.length <= 70 ? full : `${ps.map((p) => p.pct).join('/')}% (see payment schedule)`;
 };
 
 function commonNotes(vatRate: number, settings: Settings, date: Date, extra: string[]) {

@@ -15,6 +15,8 @@ import { PDFDocument, type PDFFont, type PDFPage, rgb, type RGB } from 'pdf-lib'
 type Box = [number, number, number, number];
 
 export const TEMPLATE = {
+  /** Written into the prepared template's metadata, so the app can tell it is the right file */
+  id: 'rex-template:commercial-solar-master:v1',
   pages: {
     cover: 0, about: 1, services: 2, solar: 3, scope: 4, layout: 5, production: 6,
     costing: 7, finance: 8, notes: 9, work: 10,
@@ -96,7 +98,25 @@ const money = (n: number) =>
 
 interface Fonts { regular: PDFFont; medium: PDFFont; bold: PDFFont }
 
+/** Checks that a PDF is the prepared template this generator was written for. */
+export async function checkTemplate(bytes: Uint8Array): Promise<string | null> {
+  try {
+    const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+    if (doc.getSubject() !== TEMPLATE.id) {
+      return 'This is not the prepared Commercial Solar quotation template. Upload "REX commercial solar template (prepared).pdf".';
+    }
+    if (doc.getPageCount() !== 11) return `The template should have 11 pages but has ${doc.getPageCount()}.`;
+    return null;
+  } catch {
+    return 'That file could not be read as a PDF.';
+  }
+}
+
 export async function buildQuotePdf(data: QuotePdfData, assets: PdfAssets): Promise<Uint8Array> {
+  const problem = await checkTemplate(assets.template);
+  if (problem) {
+    throw new Error(`The quotation template on the server is out of date or wrong. An admin needs to upload the prepared Commercial Solar template on Team & data. (${problem})`);
+  }
   const tpl = await PDFDocument.load(assets.template);
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);

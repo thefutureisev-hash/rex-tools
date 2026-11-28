@@ -140,7 +140,7 @@ function DataFiles({ onDataChanged }: { onDataChanged: () => void }) {
       <UploadRow
         label="Quotation template (prepared PDF)"
         accept=".pdf,application/pdf"
-        current={status ? (tpl ? `Loaded: ${(tpl.bytes / 1_048_576).toFixed(1)} MB (uploaded ${when(tpl.updatedAt)})` : 'Not uploaded yet') : 'Checking…'}
+        current={status ? (tpl ? (tpl.problem ? `Wrong file loaded: ${tpl.problem}` : `Loaded: ${(tpl.bytes / 1_048_576).toFixed(1)} MB (uploaded ${when(tpl.updatedAt)})`) : 'Not uploaded yet') : 'Checking…'}
         upload={async (f) => { await uploadTemplate(f); return 'Done: quotation template saved.'; }}
         after={() => { load(); onDataChanged(); }}
       />

@@ -77,7 +77,7 @@ const upload = <T,>(path: string, file: File) =>
 
 export interface DataStatus {
   midsummer: { priceDate: string | null; products: number; updatedAt?: string } | null;
-  template: { bytes: number; updatedAt: string } | null;
+  template: { bytes: number; updatedAt: string; problem: string | null } | null;
   extraProducts: { products: number; updatedAt?: string } | null;
 }
 export const getDataStatus = () => api<DataStatus>('/api/admin/data-status');
