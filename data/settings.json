@@ -8,7 +8,8 @@
     "electrical": 30,
     "labour": 35,
     "access": 15,
-    "extras": 20
+    "extras": 20,
+    "connection": 0
   },
   "mounting": {
     "pitched_tile": {
@@ -377,5 +378,29 @@
         }
       ]
     }
-  ]
+  ],
+  "acConnection": {
+    "existing_board": {
+      "label": "AC connection to the existing fuse board",
+      "single": {
+        "price": 100,
+        "cost": 100
+      },
+      "multiple": {
+        "price": 75,
+        "cost": 75
+      }
+    },
+    "new_board": {
+      "label": "New fuse board (mini consumer unit) and AC connection",
+      "single": {
+        "price": 350,
+        "cost": 350
+      },
+      "multiple": {
+        "price": 250,
+        "cost": 250
+      }
+    }
+  }
 }

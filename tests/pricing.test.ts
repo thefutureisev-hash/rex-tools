@@ -171,6 +171,20 @@ describe('priceQuote', () => {
     expect(priceQuote(quote([house()]), catalog, settings).g99Required).toBe(false);
   });
 
+  it('prices the AC connection per unit, lower on multi-unit sites', () => {
+    const ac = settings.acConnection;
+    const conn = (plots: number, kind: 'contractor' | 'existing_board' | 'new_board') =>
+      priceQuote(quote([house({ plots, acConnection: kind })]), catalog, settings).houseTypes[0].lines.find((l) => l.category === 'connection');
+    expect(conn(1, 'contractor')).toBeUndefined();
+    expect(conn(1, 'existing_board')!.sell).toBe(ac.existing_board.single.price);
+    expect(conn(3, 'existing_board')!.sell).toBe(ac.existing_board.multiple.price);
+    expect(conn(1, 'new_board')!.sell).toBe(ac.new_board.single.price);
+    expect(conn(3, 'new_board')!.sell).toBe(ac.new_board.multiple.price);
+    const base = priceQuote(quote([house({ plots: 10 })]), catalog, settings).houseTypes[0].sellPerPlot;
+    const withAc = priceQuote(quote([house({ plots: 10, acConnection: 'new_board' })]), catalog, settings).houseTypes[0].sellPerPlot;
+    expect(withAc - base).toBe(ac.new_board.multiple.price);
+  });
+
   it('never prices fewer than 2 panels', () => {
     for (const n of [0, 1]) {
       const h = priceQuote(quote([house({ plots: 10, panelCount: n })]), catalog, settings).houseTypes[0];

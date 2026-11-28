@@ -1,5 +1,5 @@
 import { ORIENTATION_LABELS, ROOF_LABELS } from '../../shared/pricing';
-import type { HouseTypeInput, HouseTypeResult, Orientation, Product, RoofType } from '../../shared/types';
+import type { AcConnection, HouseTypeInput, HouseTypeResult, Orientation, Product, RoofType } from '../../shared/types';
 import { num } from '../api';
 
 interface Props {
@@ -99,6 +99,13 @@ export function HouseTypeCard({ value, products, result, onChange, onRemove, onD
                 {bundles.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)})</option>)}
               </optgroup>
             )}
+          </select>
+        </label>
+        <label className="span2">AC connection
+          <select value={value.acConnection ?? 'contractor'} onChange={(e) => set('acConnection', e.target.value as AcConnection)}>
+            <option value="contractor">By main contractor (at the AC isolator)</option>
+            <option value="existing_board">To existing fuse board by REX (+£100 single / £75 per unit)</option>
+            <option value="new_board">New fuse board by REX (+£350 single / £250 per unit)</option>
           </select>
         </label>
         <label className="span2">Inverter

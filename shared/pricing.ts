@@ -124,6 +124,7 @@ function priceHouseType(
   catalog: Catalog,
   settings: Settings,
   labourDiscountPct: number,
+  totalPlots: number,
 ): { result: HouseTypeResult; needsG99: boolean } {
   const bySku = new Map(catalog.products.map((p) => [p.sku, p]));
   const warnings: string[] = [];
@@ -238,6 +239,13 @@ function priceHouseType(
     for (const c of settings.perPlotCosts) lines.push(line(settings, 'labour', c.description, 1, c.cost));
   }
 
+  // AC connection by REX (otherwise the main contractor connects at the AC isolator)
+  const ac = ht.acConnection && ht.acConnection !== 'contractor' ? settings.acConnection?.[ht.acConnection] : undefined;
+  if (ac && ht.panelCount > 0) {
+    const rate = totalPlots > 1 ? ac.multiple : ac.single;
+    lines.push({ description: ac.label, category: 'connection', qty: 1, unitCost: rate.cost, cost: rate.cost, sell: rate.price });
+  }
+
   // Scaffolding / access: entered per project, since it isn't always needed
   if (ht.panelCount > 0 && (ht.scaffoldPerPlot || 0) > 0) {
     lines.push(line(settings, 'access', 'Scaffolding / access', 1, ht.scaffoldPerPlot));
@@ -301,7 +309,7 @@ export function priceQuote(rawInput: QuoteInput, catalog: Catalog, settings: Set
   const input: QuoteInput = { ...rawInput, houseTypes: rawInput.houseTypes.map((h) => ({ ...h, panelCount: effectivePanels(h.panelCount) })) };
   const plots = input.houseTypes.reduce((s, h) => s + Math.max(0, h.plots), 0);
   const labourDiscountPct = input.labourDiscountPct ?? multiPlotDiscount(plots, settings);
-  const priced = input.houseTypes.map((ht) => priceHouseType(ht, catalog, settings, labourDiscountPct));
+  const priced = input.houseTypes.map((ht) => priceHouseType(ht, catalog, settings, labourDiscountPct, plots));
   rawInput.houseTypes.forEach((h, i) => {
     if (h.panelCount < MIN_PANELS) priced[i].result.warnings.push(`Minimum ${MIN_PANELS} panels per unit; priced as ${MIN_PANELS}.`);
   });

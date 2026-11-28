@@ -67,7 +67,11 @@ export interface HouseTypeInput {
   dcCableMetres: number;
   /** Scaffolding / access cost per plot, our cost (0 when not needed) */
   scaffoldPerPlot: number;
+  /** Who does the AC connection; default: the main contractor */
+  acConnection?: AcConnection;
 }
+
+export type AcConnection = 'contractor' | 'existing_board' | 'new_board';
 
 export interface ExtraInput {
   id: string;
@@ -133,6 +137,11 @@ export interface Settings {
   /** One-click optional extras offered on the form, with our default cost and, optionally, a fixed price */
   optionalExtras: { description: string; cost: number; price?: number; per: 'plot' | 'project' }[];
   developerPaymentSchedule: PaymentStage[];
+  /**
+   * AC connection by REX, per unit. "single" applies when the quote has one unit,
+   * "multiple" when it has two or more.
+   */
+  acConnection: Record<'existing_board' | 'new_board', { label: string; single: { price: number; cost: number }; multiple: { price: number; cost: number } }>;
   /** One-click alternative payment terms offered on developer quotes */
   developerPaymentPresets: { name: string; stages: PaymentStage[] }[];
   /** Share of annual generation in each month, Jan–Dec (typical UK south-facing profile) */
@@ -175,7 +184,7 @@ export interface Settings {
 
 // ---------- Result ----------
 
-export type LineCategory = 'package' | 'panel' | 'inverter' | 'battery' | 'mounting' | 'electrical' | 'labour' | 'access' | 'extras';
+export type LineCategory = 'package' | 'connection' | 'panel' | 'inverter' | 'battery' | 'mounting' | 'electrical' | 'labour' | 'access' | 'extras';
 
 export interface Line {
   description: string;

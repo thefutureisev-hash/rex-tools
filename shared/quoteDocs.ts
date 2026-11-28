@@ -69,6 +69,7 @@ export function developerPdfData(
       name(h.inverter),
       battery ? `${battery.capacityKwh ?? ''} kWh battery` : '',
       ht.scaffoldPerPlot ? 'scaffolding' : '',
+      ht.acConnection === 'existing_board' ? 'AC connection to existing fuse board' : ht.acConnection === 'new_board' ? 'new fuse board and AC connection' : '',
     ].filter(Boolean).join(', ');
     return { description: `${h.name || 'House type'} – solar PV system`, detail, qty: h.plots, unit: h.sellPerPlot, amount: h.sellTotal };
   });
@@ -108,7 +109,13 @@ export function developerPdfData(
       'PV equipment, mounting, DC cabling, isolators and generation meter',
       `Installation, testing, commissioning and handover${mcs ? ', MCS certification' : ''}`,
     ],
-    electrical: ['Connection at the AC isolator for each unit', 'Work beyond the AC isolator excluded unless itemised'],
+    electrical: (() => {
+      const kinds = uniq(inputs.map((ht) => ht.acConnection ?? 'contractor'));
+      if (kinds.length === 1 && kinds[0] === 'new_board') return ['New fuse board (mini consumer unit) and AC connection by REX', 'For each unit, as priced'] as [string, string];
+      if (kinds.length === 1 && kinds[0] === 'existing_board') return ['AC connection to the existing fuse board by REX', 'For each unit, as priced'] as [string, string];
+      if (kinds.length === 1) return ['AC connection by the main contractor at the AC isolator', 'Work beyond the AC isolator excluded unless itemised'] as [string, string];
+      return ['AC connection by REX where priced; otherwise by the main contractor', 'See the cost summary for each house type'] as [string, string];
+    })(),
     access: scaffold ? ['Scaffolding included as priced', 'Roof access by REX'] : ['Scaffolding / roof access provided by the client', ''],
     approvals: approvals(g99),
   };
