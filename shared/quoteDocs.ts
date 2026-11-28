@@ -95,15 +95,15 @@ export function developerPdfData(
       uniq(inputs.map((ht) => mountingSystem(ht.roofType, ht.orientation))).join('; '),
     ],
     modules: [
-      `${range(inputs.map((ht) => ht.panelCount), '')} × ${uniq(panels.map(name)).join(' / ')} ${watts.join('/')}W`,
+      `${range(inputs.map((ht) => ht.panelCount), '')} × ${uniq(panels.map(name)).join(' / ')} ${watts.join('/')}W or equivalent`,
       `${range(kwps, ' kWp', 2)} DC per system (${num(t.kWp, 2)} kWp in total)`,
     ],
     inverter: [
-      `One per unit: ${uniq(houseTypes.map((h) => name(h.inverter))).filter(Boolean).join(' / ') || '—'}`,
+      `One per unit: ${uniq(houseTypes.map((h) => name(h.inverter))).filter(Boolean).join(' / ') || '—'} or equivalent`,
       `${range(houseTypes.map((h) => h.inverter?.acKw ?? 0), ' kW', 1)}, ${phases.map((p) => (p === 3 ? 'three' : 'single')).join('/')} phase`,
     ],
     battery: batteries.length
-      ? [uniq(batteries.map(name)).join(' / '), `${uniq(batteries.map((b) => b.capacityKwh ?? 0)).join('/')} kWh capacity`]
+      ? [`${uniq(batteries.map(name)).join(' / ')} or equivalent`, `${uniq(batteries.map((b) => b.capacityKwh ?? 0)).join('/')} kWh capacity`]
       : ['Not included', ''],
     included: [
       'PV equipment, mounting, DC cabling, isolators and generation meter',
@@ -184,9 +184,9 @@ export function residentialPdfData(
       rows: {
         address: [input.client.address || '—', ''],
         roof: [`${input.roof === 'flat' ? 'Flat' : 'Pitched'} roof, ${ORIENTATION_LABELS[orientation].toLowerCase()} facing`, mountingSystem(roof, orientation)],
-        modules: [`${input.panelCount} × ${name(panel)} ${panel?.watts ?? ''}W`, `${num(result.kWp, 2)} kWp DC`],
-        inverter: [result.inverterName ? `${system?.label ?? ''} system` : system?.label ?? '', 'Single phase, sized to the array'],
-        battery: input.batteryKwh ? [`${system?.label ?? 'Battery'} storage`, `${input.batteryKwh} kWh capacity`] : ['Not included', 'Can be added later'],
+        modules: [`${input.panelCount} × ${name(panel)} ${panel?.watts ?? ''}W or equivalent`, `${num(result.kWp, 2)} kWp DC`],
+        inverter: [`${system?.label ?? ''} inverter or equivalent`, 'Single phase, sized to the array'],
+        battery: input.batteryKwh ? [`${system?.label ?? 'Battery'} storage or equivalent`, `${input.batteryKwh} kWh capacity`] : ['Not included', 'Can be added later'],
         included: [
           'PV equipment, mounting, DC and AC cabling, isolators and generation meter',
           'Installation, testing, commissioning, monitoring app and handover',

@@ -306,7 +306,7 @@
     "developer": {
       "notes": [
         "Prices are per unit as listed and exclude scaffolding, electrical works beyond the AC isolator and MCS certification unless shown above.",
-        "Equipment is subject to availability at the time of order; equivalent alternatives may be offered."
+        "All solar equipment (panels, inverters, batteries and mounting) is supplied as stated or an equivalent of equal or greater specification."
       ],
       "included": [
         "Supply and installation of solar panels, mounting system and inverter for each unit",
@@ -326,7 +326,8 @@
     "residential": {
       "notes": [
         "Price includes standard installation, scaffolding allowance (unless stated), commissioning, MCS certification and DNO notification.",
-        "Estimated generation is a guide only and depends on weather, shading and usage."
+        "Estimated generation is a guide only and depends on weather, shading and usage.",
+        "All solar equipment (panels, inverters, batteries and mounting) is supplied as stated or an equivalent of equal or greater specification."
       ],
       "included": [
         "Supply and installation of solar panels, mounting system and inverter",

@@ -42,6 +42,9 @@ describe('quote PDF', () => {
     expect(data.rows[0]).toMatchObject({ qty: 8, unit: 3300, amount: 26400 });
     expect(data.scope.heading).toBe(`${r.houseTypes[0].kWp.toFixed(2)} kWp Solar PV system × 8`);
     expect(data.terms.payment).toContain('60/30/10%');
+    expect(data.scope.rows.modules[0]).toMatch(/or equivalent$/);
+    expect(data.scope.rows.inverter[0]).toMatch(/or equivalent$/);
+    expect(data.notes.some((n) => n.includes('equivalent of equal or greater specification'))).toBe(true);
     // cover, about, services, solar, scope, costing, notes, recent work
     const pdf = await PDFDocument.load(await buildQuotePdf(data, await assets()));
     expect(pdf.getPageCount()).toBe(8);

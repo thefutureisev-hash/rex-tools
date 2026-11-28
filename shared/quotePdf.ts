@@ -223,8 +223,9 @@ function drawScope(page: PDFPage, d: QuotePdfData, f: Fonts) {
   const tops = [246.2, 289.0, 331.7, 374.5, 417.3, 460.0, 502.8, 545.6, 588.3];
   SCOPE_ROWS.forEach((key, i) => {
     const [a, b] = d.scope.rows[key];
-    text(page, a, 176.3, tops[i] + 1, 9.5, f.regular, C.value, { max: 375 });
-    if (b) text(page, b, 176.3, tops[i] + 15.3, 9.5, f.regular, C.value, { max: 375 });
+    // Each row has room for three lines before the next one starts
+    const lines = [...wrap(a, f.regular, 9.5, 375), ...(b ? wrap(b, f.regular, 9.5, 375) : [])].slice(0, 3);
+    lines.forEach((l, j) => text(page, l, 176.3, tops[i] + 1 + j * 13.2, 9.5, f.regular, C.value, { max: 375 }));
   });
   const foot = wrap(`Final design and pricing: ${d.scope.footnote}`, f.regular, 8, 505);
   foot.slice(0, 2).forEach((l, i) => text(page, l, 42, 652 + i * 11, 8, f.regular, C.faint));
