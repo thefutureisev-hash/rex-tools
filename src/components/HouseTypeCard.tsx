@@ -60,7 +60,8 @@ export function HouseTypeCard({ value, products, result, onChange, onRemove, onD
           </select>
         </label>
         <label>Panels per plot
-          <input type="number" min={0} value={value.panelCount} onChange={(e) => set('panelCount', +e.target.value)} />
+          <input type="number" min={2} value={value.panelCount} onChange={(e) => set('panelCount', +e.target.value)}
+            onBlur={() => { if (value.panelCount < 2) set('panelCount', 2); }} />
         </label>
         <label>Arrays (roof faces)
           <input type="number" min={1} value={value.arrays} onChange={(e) => set('arrays', Math.max(1, +e.target.value))} />

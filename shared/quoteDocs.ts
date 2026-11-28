@@ -1,4 +1,4 @@
-import { ORIENTATION_LABELS, ROOF_LABELS } from './pricing';
+import { effectivePanels, ORIENTATION_LABELS, ROOF_LABELS } from './pricing';
 import type { QuotePdfData, ScopeRow } from './quotePdf';
 import type { ResidentialInput, ResidentialResult } from './residential';
 import type { Catalog, Orientation, PaymentStage, Product, QuoteInput, QuoteResult, RoofType, Settings } from './types';
@@ -51,8 +51,9 @@ const approvals = (g99: boolean): [string, string] => [
 ];
 
 export function developerPdfData(
-  input: QuoteInput, result: QuoteResult, settings: Settings, catalog: Catalog, layoutImage?: Image, date = new Date(),
+  rawInput: QuoteInput, result: QuoteResult, settings: Settings, catalog: Catalog, layoutImage?: Image, date = new Date(),
 ): QuotePdfData {
+  const input: QuoteInput = { ...rawInput, houseTypes: rawInput.houseTypes.map((h) => ({ ...h, panelCount: effectivePanels(h.panelCount) })) };
   const bySku = new Map(catalog.products.map((p) => [p.sku, p]));
   const t = result.totals;
   const houseTypes = result.houseTypes.filter((h) => h.plots > 0);
@@ -152,9 +153,10 @@ export function developerPdfData(
 }
 
 export function residentialPdfData(
-  input: ResidentialInput, result: ResidentialResult, settings: Settings, catalog: Catalog,
+  rawInput: ResidentialInput, result: ResidentialResult, settings: Settings, catalog: Catalog,
   layoutImage?: Image, date = new Date(),
 ): QuotePdfData {
+  const input: ResidentialInput = { ...rawInput, panelCount: effectivePanels(rawInput.panelCount) };
   const panel = catalog.products.find((p) => p.sku === input.panelSku);
   const system = settings.residential.systemTypes.find((t) => t.id === input.systemTypeId);
   const orientation = input.orientation ?? 'S';

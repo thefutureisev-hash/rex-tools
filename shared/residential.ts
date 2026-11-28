@@ -1,4 +1,4 @@
-import { priceQuote, round2 } from './pricing';
+import { effectivePanels, MIN_PANELS, priceQuote, round2 } from './pricing';
 import type { Catalog, Orientation, PaymentStage, Settings } from './types';
 
 /**
@@ -116,12 +116,14 @@ export function solarPrice(kWp: number, roof: ResidentialRoof, s: ResidentialSet
 }
 
 export function priceResidential(
-  input: ResidentialInput,
+  rawInput: ResidentialInput,
   catalog: Catalog,
   settings: Settings,
 ): ResidentialResult {
+  const input: ResidentialInput = { ...rawInput, panelCount: effectivePanels(rawInput.panelCount) };
   const s = settings.residential;
   const warnings: string[] = [];
+  if (rawInput.panelCount < MIN_PANELS) warnings.push(`Minimum ${MIN_PANELS} panels; priced as ${MIN_PANELS}.`);
   const panel = catalog.products.find((p) => p.sku === input.panelSku);
   const kWp = round2(((panel?.watts ?? 0) * input.panelCount) / 1000);
   const system = s.systemTypes.find((t) => t.id === input.systemTypeId) ?? s.systemTypes[0];

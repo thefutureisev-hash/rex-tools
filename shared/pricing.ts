@@ -295,10 +295,18 @@ function priceHouseType(
   };
 }
 
-export function priceQuote(input: QuoteInput, catalog: Catalog, settings: Settings): QuoteResult {
+/** Every system has at least this many panels */
+export const MIN_PANELS = 2;
+export const effectivePanels = (n: number) => Math.max(MIN_PANELS, Math.round(n || 0));
+
+export function priceQuote(rawInput: QuoteInput, catalog: Catalog, settings: Settings): QuoteResult {
+  const input: QuoteInput = { ...rawInput, houseTypes: rawInput.houseTypes.map((h) => ({ ...h, panelCount: effectivePanels(h.panelCount) })) };
   const plots = input.houseTypes.reduce((s, h) => s + Math.max(0, h.plots), 0);
   const labourDiscountPct = input.labourDiscountPct ?? multiPlotDiscount(plots, settings);
   const priced = input.houseTypes.map((ht) => priceHouseType(ht, catalog, settings, labourDiscountPct));
+  rawInput.houseTypes.forEach((h, i) => {
+    if (h.panelCount < MIN_PANELS) priced[i].result.warnings.push(`Minimum ${MIN_PANELS} panels per unit; priced as ${MIN_PANELS}.`);
+  });
   const houseTypes = priced.map((p) => p.result);
 
   // Project-level lines (once per project, or multiplied across every plot)

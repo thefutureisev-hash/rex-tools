@@ -172,6 +172,16 @@ describe('priceQuote', () => {
     expect(priceQuote(quote([house()]), catalog, settings).g99Required).toBe(false);
   });
 
+  it('never prices fewer than 2 panels', () => {
+    for (const n of [0, 1]) {
+      const h = priceQuote(quote([house({ plots: 10, panelCount: n })]), catalog, settings).houseTypes[0];
+      const two = priceQuote(quote([house({ plots: 10, panelCount: 2 })]), catalog, settings).houseTypes[0];
+      expect(h.sellPerPlot).toBe(two.sellPerPlot);
+      expect(h.costPerPlot).toBe(two.costPerPlot);
+      expect(h.warnings.some((w) => w.includes('Minimum 2 panels'))).toBe(true);
+    }
+  });
+
   describe('safety net and minimum profit', () => {
     const dp = settings.developerPricing;
     const base = (n: number) => dp.perUnit + dp.perPanel * n;

@@ -84,6 +84,14 @@ describe('priceResidential', () => {
     expect(r.margin).toBeCloseTo(r.net - r.cost!.total, 2);
   });
 
+  it('never prices fewer than 2 panels', () => {
+    const one = priceResidential(input({ panelCount: 1 }), catalog, settings);
+    const two = priceResidential(input({ panelCount: 2 }), catalog, settings);
+    expect(one.kWp).toBe(two.kWp);
+    expect(one.net).toBe(two.net);
+    expect(one.warnings.some((w) => w.includes('Minimum 2 panels'))).toBe(true);
+  });
+
   it('warns outside the 2–10 kWp range', () => {
     const r = priceResidential(input({ panelCount: 30 }), catalog, settings);
     expect(r.warnings.some((w) => w.includes('outside'))).toBe(true);

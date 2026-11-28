@@ -63,7 +63,7 @@ export function ResidentialQuote({ catalog, settings }: { catalog: Catalog | nul
   const set = <K extends keyof ResidentialInput>(k: K, v: ResidentialInput[K]) => setQ((x) => ({ ...x, [k]: v }));
   const setClient = (k: keyof ResidentialInput['client'], v: string) => setQ((x) => ({ ...x, client: { ...x.client, [k]: v } }));
   const panel = products.find((p) => p.sku === q.panelSku);
-  const kWp = ((panel?.watts ?? 0) * q.panelCount) / 1000;
+  const kWp = ((panel?.watts ?? 0) * Math.max(2, q.panelCount)) / 1000;
 
   return (
     <main className="layout">
@@ -92,7 +92,8 @@ export function ResidentialQuote({ catalog, settings }: { catalog: Catalog | nul
               </select>
             </label>
             <label>Number of panels
-              <input type="number" min={0} value={q.panelCount} onChange={(e) => set('panelCount', +e.target.value)} />
+              <input type="number" min={2} value={q.panelCount} onChange={(e) => set('panelCount', +e.target.value)}
+                onBlur={() => { if (q.panelCount < 2) set('panelCount', 2); }} />
             </label>
             <label>System size
               <input value={`${num(kWp, 2)} kWp`} readOnly tabIndex={-1} />
