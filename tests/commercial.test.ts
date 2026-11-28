@@ -56,6 +56,14 @@ describe('commercial pricing', () => {
     expect(r.warnings.some((w) => /residential/.test(w))).toBe(true);
   });
 
+  it('keeps larger jobs at the minimum share of the price, even after a discount', () => {
+    const big = option({ panelCount: Math.ceil(45000 / panel.watts!) });
+    const r = priceCommercial(quote([big], { discount: { type: 'percent', value: 40 } }), catalog, settings).options[0];
+    expect(r.topUp).toBeGreaterThan(0);
+    expect(r.profit).toBeGreaterThanOrEqual((r.net * cs.minProfitPct) / 100 - 0.01);
+    expect(r.profit).toBeGreaterThan(cs.minProfit);
+  });
+
   it('prices access at cost plus markup unless a price is given, on every option', () => {
     const q = quote([option(), option({ id: 'b', name: 'Option B' })], { access: { description: 'Scaffolding', cost: 2000, price: null } });
     const r = priceCommercial(q, catalog, settings);

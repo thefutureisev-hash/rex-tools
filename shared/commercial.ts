@@ -21,8 +21,10 @@ export interface CommercialSettings {
   /** Total inverter AC capacity allowed (the simple G99 route) */
   maxAcKw: number;
   contingencyPct: number;
-  /** Each option must make at least this profit after the safety net */
+  /** Each option must make at least this profit after the safety net… */
   minProfit: number;
+  /** …and at least this share of the price ex VAT (after any discount), percent */
+  minProfitPct: number;
   /** Prices round up to a multiple of this */
   rounding: number;
   /** Battery price = its extra cost (equipment, hybrid inverter, install) at this gross margin */
@@ -215,16 +217,19 @@ export function priceCommercialOption(
   const discountOf = (sub: number) =>
     round2(Math.min(sub, input.discount.type === 'percent' ? (sub * input.discount.value) / 100 : input.discount.value));
 
-  // Minimum profit after the safety net: raise the solar price, quietly
+  // Minimum profit after the safety net (£ floor, or a share of the price, whichever is more):
+  // raise the solar price, quietly
   let topUp = 0;
   if (kWp > 0) {
     const sub = sum();
-    const profit = sub - discountOf(sub) - cost - contingency;
-    if (profit < s.minProfit) {
+    const netNow = sub - discountOf(sub);
+    const floor = cost + contingency;
+    const needNet = Math.max(floor + s.minProfit, floor / (1 - Math.min(90, s.minProfitPct || 0) / 100));
+    if (netNow < needNet - 0.005) {
       const pct = input.discount.type === 'percent' ? Math.min(99, input.discount.value) / 100 : 0;
-      topUp = roundUp((s.minProfit - profit) / (1 - pct), s.rounding);
+      topUp = roundUp((needNet - netNow) / (1 - pct), s.rounding);
       solarPrice += topUp;
-      warnings.push(`Internal: below the £${s.minProfit.toLocaleString('en-GB')} minimum profit at the standard rate, so £${topUp.toLocaleString('en-GB')} has been added to the solar price.`);
+      warnings.push(`Internal: below the minimum profit (£${s.minProfit.toLocaleString('en-GB')} or ${s.minProfitPct}% of the price) at the standard rate, so £${topUp.toLocaleString('en-GB')} has been added to the solar price.`);
     }
   }
 

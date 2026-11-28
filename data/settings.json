@@ -446,6 +446,7 @@
     "maxAcKw": 50,
     "contingencyPct": 10,
     "minProfit": 2500,
+    "minProfitPct": 20,
     "rounding": 10,
     "batteryMarginPct": 30,
     "accessMarkupPct": 15,
