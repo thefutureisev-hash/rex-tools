@@ -33,6 +33,10 @@ Production: `npm run build && npm start` (serves the app and API on `PORT`, defa
   (`developerPricing.contingencyPct`). If a quote's profit is below £1,800 (`minProjectProfit`), the shortfall is
   added to the unit price, spread evenly over the units and rounded up to £50 per unit (`topUpRounding`).
   It is internal: customers only see the unit price.
+- **Volume discount and minimum per unit (developer):** large sites get money off each unit
+  (`developerPricing.volumeDiscount`: £100 for 10+ units, £200 for 25+), and every house type must make at
+  least £1,200 profit per unit after the safety net (`minUnitProfit`); its unit price is raised if not.
+  Both are internal: customers see only the unit price.
 - **G99** applications are done by REX at no charge: the app flags when one is needed but adds no cost or line.
 - **Electrical**: DC cable (metres per plot × £/100 m) plus a fixed per-plot amount for the DC isolator,
   generation meter and AC isolator with cabling. Work beyond the AC isolator is entered as an extra.

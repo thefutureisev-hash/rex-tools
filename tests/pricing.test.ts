@@ -5,6 +5,8 @@ import { labourFor, multiPlotDiscount, priceQuote, selectInverter } from '../sha
 import type { Catalog, HouseTypeInput, Product, QuoteInput, Settings } from '../shared/types';
 
 const settings = settingsJson as unknown as Settings;
+/** The plain price formula: no volume discount and no per-unit minimum */
+const plain: Settings = { ...settings, developerPricing: { ...settings.developerPricing, volumeDiscount: [], minUnitProfit: 0 } };
 const products = (catalogProducts as Omit<Product, 'supplier'>[]).map((p) => ({ ...p, supplier: 'test' })) as Product[];
 const catalog: Catalog = { source: 'test', live: true, fetchedAt: '', products };
 
@@ -75,7 +77,7 @@ describe('priceQuote', () => {
   it('sells the solar system at £perUnit + £perPanel × panels', () => {
     const { perUnit, perPanel } = settings.developerPricing;
     for (const n of [2, 4, 7, 10]) {
-      const h = priceQuote(quote([house({ panelCount: n })]), catalog, settings).houseTypes[0];
+      const h = priceQuote(quote([house({ panelCount: n })]), catalog, plain).houseTypes[0];
       expect(h.sellPerPlot).toBe(perUnit + perPanel * n);
       // component lines carry cost but no separate price
       expect(h.lines.filter((l) => l.category === 'panel' || l.category === 'labour').every((l) => l.sell === 0)).toBe(true);
@@ -195,18 +197,48 @@ describe('priceQuote', () => {
     }
   });
 
-  describe('safety net and minimum profit', () => {
+  describe('volume discount and minimum profit per unit', () => {
     const dp = settings.developerPricing;
+    const unit = (plots: number, panelCount: number) =>
+      priceQuote(quote([house({ plots, panelCount })]), catalog, settings);
+
+    it('takes the volume discount off the unit price on large sites', () => {
+      const [[n10, off10], [n25, off25]] = dp.volumeDiscount;
+      const base = dp.perUnit + dp.perPanel * 8;
+      expect(unit(n10 - 1, 8).houseTypes[0].sellPerPlot).toBe(base);
+      expect(unit(n10, 8).houseTypes[0].sellPerPlot).toBe(base - off10);
+      expect(unit(n25, 8).houseTypes[0].sellPerPlot).toBe(base - off25);
+      expect(unit(n25, 8).totals.volumeDiscount).toBe(off25 * n25);
+    });
+
+    it('keeps every unit at the minimum profit, even after the volume discount', () => {
+      for (const plots of [2, 10, 30]) {
+        const r = unit(plots, 2);
+        const h = r.houseTypes[0];
+        const perUnitProfit = h.sellPerPlot - h.costPerPlot * (1 + dp.contingencyPct / 100);
+        expect(perUnitProfit).toBeGreaterThanOrEqual(dp.minUnitProfit - 0.01);
+        expect(perUnitProfit - dp.minUnitProfit).toBeLessThan(dp.topUpRounding);
+        expect(h.unitTopUp).toBeGreaterThan(0);
+      }
+    });
+
+    it('leaves larger systems alone', () => {
+      expect(unit(10, 8).houseTypes[0].unitTopUp).toBe(0);
+    });
+  });
+
+  describe('safety net and minimum profit', () => {
+    const dp = plain.developerPricing;
     const base = (n: number) => dp.perUnit + dp.perPanel * n;
 
     it('measures profit after a safety net on all costs', () => {
-      const r = priceQuote(quote([house({ plots: 10 })]), catalog, settings);
+      const r = priceQuote(quote([house({ plots: 10 })]), catalog, plain);
       expect(r.totals.contingency).toBeCloseTo((r.totals.cost * dp.contingencyPct) / 100, 1);
       expect(r.totals.profit).toBeCloseTo(r.totals.net - r.totals.cost - r.totals.contingency, 1);
     });
 
     it('adds the shortfall to the unit price of a small job, with no extra line', () => {
-      const r = priceQuote(quote([house({ plots: 1, panelCount: 2 })]), catalog, settings);
+      const r = priceQuote(quote([house({ plots: 1, panelCount: 2 })]), catalog, plain);
       const h = r.houseTypes[0];
       expect(r.totals.topUp).toBeGreaterThan(0);
       expect(r.totals.topUp % dp.topUpRounding).toBe(0);
@@ -219,7 +251,7 @@ describe('priceQuote', () => {
 
     it('spreads the shortfall evenly per unit', () => {
       // a tiny house type with only 1 panel on 2 units, made cheap to force a top-up
-      const cheap = { ...settings, developerPricing: { ...dp, perUnit: 300, perPanel: 100 } };
+      const cheap = { ...plain, developerPricing: { ...dp, perUnit: 300, perPanel: 100 } };
       const r = priceQuote(quote([house({ plots: 2, panelCount: 2 })]), catalog, cheap);
       const h = r.houseTypes[0];
       expect(r.totals.topUp).toBe((h.sellPerPlot - (300 + 200)) * 2);
@@ -228,19 +260,19 @@ describe('priceQuote', () => {
     });
 
     it('adds nothing when the job already makes the minimum', () => {
-      const r = priceQuote(quote([house({ plots: 10, panelCount: 6 })]), catalog, settings);
+      const r = priceQuote(quote([house({ plots: 10, panelCount: 6 })]), catalog, plain);
       expect(r.totals.topUp).toBe(0);
       expect(r.houseTypes[0].sellPerPlot).toBe(base(6));
       expect(r.totals.profit).toBeGreaterThanOrEqual(dp.minProjectProfit);
     });
 
     it('keeps the minimum even after a discount', () => {
-      const r = priceQuote(quote([house({ plots: 1, panelCount: 4 })], { discount: { type: 'percent', value: 20 } }), catalog, settings);
+      const r = priceQuote(quote([house({ plots: 1, panelCount: 4 })], { discount: { type: 'percent', value: 20 } }), catalog, plain);
       expect(r.totals.profit).toBeGreaterThanOrEqual(dp.minProjectProfit);
     });
 
     it('includes the top-up in VAT and the payment schedule', () => {
-      const r = priceQuote(quote([house({ plots: 1, panelCount: 2 })], { vatRate: 20 }), catalog, settings);
+      const r = priceQuote(quote([house({ plots: 1, panelCount: 2 })], { vatRate: 20 }), catalog, plain);
       expect(r.totals.vat).toBeCloseTo(r.totals.net * 0.2, 2);
       expect(r.payments.reduce((t, p) => t + p.amount, 0)).toBeCloseTo(r.totals.gross, 1);
     });

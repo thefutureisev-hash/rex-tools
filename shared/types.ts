@@ -162,6 +162,10 @@ export interface Settings {
     minProjectProfit: number;
     /** The set-up charge is rounded up to a multiple of this */
     topUpRounding: number;
+    /** Each unit must make at least this profit after the safety net; its price is raised if not */
+    minUnitProfit: number;
+    /** [minimum units on the site, £ off per unit] */
+    volumeDiscount: [number, number][];
     /** Added to perPanel for these roof types (e.g. in-roof) */
     roofAdjustmentPerPanel: Partial<Record<RoofType, number>>;
   };
@@ -209,6 +213,10 @@ export interface HouseTypeResult {
   sellPerPlot: number;
   costTotal: number;
   sellTotal: number;
+  /** Price reduction per unit for a large site (internal) */
+  volumeDiscount: number;
+  /** Added per unit to reach the minimum profit per unit (internal) */
+  unitTopUp: number;
   warnings: string[];
 }
 
@@ -243,6 +251,10 @@ export interface QuoteResult {
     profitPct: number;
     /** Set-up charge added to reach the minimum profit (0 if none) */
     topUp: number;
+    /** Total added across units to reach the minimum profit per unit */
+    unitTopUp: number;
+    /** Total volume discount given across units */
+    volumeDiscount: number;
     labourDiscountPct: number;
   };
   /** A site needs a G99 application (done by REX at no charge) */

@@ -92,7 +92,9 @@ export function Results({ result, catalog, onRefresh, onUpload, uploading, canUp
             <div><span>Our cost</span><span>{money(t.cost)}</span></div>
             <div><span>Safety net</span><span>{money(t.contingency)}</span></div>
             <div><span>Profit after safety net</span><span>{money(t.profit)} ({num(t.profitPct, 1)}%)</span></div>
-            {t.topUp > 0 && <div className="small muted"><span>Added to unit price to reach the minimum</span><span>{money(t.topUp)}</span></div>}
+            {t.volumeDiscount > 0 && <div className="small muted"><span>Volume discount given ({t.plots} units)</span><span>−{money(t.volumeDiscount)}</span></div>}
+            {t.unitTopUp > 0 && <div className="small muted"><span>Added to reach the minimum profit per unit</span><span>{money(t.unitTopUp)}</span></div>}
+            {t.topUp > 0 && <div className="small muted"><span>Added to reach the minimum profit per project</span><span>{money(t.topUp)}</span></div>}
           </div>
         )}
       </div>

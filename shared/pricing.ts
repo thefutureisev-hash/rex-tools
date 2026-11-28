@@ -110,6 +110,15 @@ export function selectInverter(
   };
 }
 
+/** Price reduction per unit for large sites, from developerPricing.volumeDiscount tiers */
+export function siteVolumeDiscount(plots: number, settings: Settings): number {
+  let off = 0;
+  for (const [minPlots, amount] of [...(settings.developerPricing?.volumeDiscount ?? [])].sort((a, b) => a[0] - b[0])) {
+    if (plots >= minPlots) off = amount;
+  }
+  return off;
+}
+
 /** Labour discount for sites with several plots, from the settings tiers */
 export function multiPlotDiscount(plots: number, settings: Settings): number {
   let pct = 0;
@@ -262,6 +271,8 @@ function priceHouseType(
     warnings.push('Flat-roof E/W systems are priced per panel; additional arrays are not added.');
   }
 
+  let volumeDiscount = 0;
+  let unitTopUp = 0;
   // Selling price: the solar system is sold as a package at a fixed price per unit
   // plus a price per panel. Its component lines keep their cost (shown internally)
   // but carry no separate price. Battery, scaffolding and extras are priced on top.
@@ -270,14 +281,26 @@ function priceHouseType(
     const packaged = new Set<LineCategory>(['panel', 'inverter', 'mounting', 'electrical', 'labour']);
     for (const l of lines) if (packaged.has(l.category) && l.description !== 'Battery installation') l.sell = 0;
     const perPanel = dp.perPanel + (dp.roofAdjustmentPerPanel[ht.roofType] ?? 0);
+    volumeDiscount = siteVolumeDiscount(totalPlots, settings);
     lines.unshift({
       description: `Solar PV system – ${ht.panelCount} panels`,
       category: 'package', qty: 1, unitCost: 0, cost: 0,
-      sell: round2(dp.perUnit + perPanel * ht.panelCount),
+      sell: round2(dp.perUnit + perPanel * ht.panelCount - volumeDiscount),
     });
   }
 
   const costPerPlot = round2(lines.reduce((s, l) => s + l.cost, 0));
+  // Minimum profit per unit (after the safety net): raise the unit price if this house type falls short
+  if (dp?.minUnitProfit && ht.panelCount > 0) {
+    const pkg = lines.find((l) => l.category === 'package')!;
+    const sell = lines.reduce((t, l) => t + l.sell, 0);
+    const profit = sell - costPerPlot * (1 + (dp.contingencyPct ?? 0) / 100);
+    if (profit < dp.minUnitProfit) {
+      const roundTo = dp.topUpRounding || 1;
+      unitTopUp = Math.ceil((dp.minUnitProfit - profit) / roundTo) * roundTo;
+      pkg.sell = round2(pkg.sell + unitTopUp);
+    }
+  }
   const sellPerPlot = round2(lines.reduce((s, l) => s + l.sell, 0));
   const plots = Math.max(0, ht.plots);
 
@@ -296,6 +319,8 @@ function priceHouseType(
       sellPerPlot,
       costTotal: round2(costPerPlot * plots),
       sellTotal: round2(sellPerPlot * plots),
+      volumeDiscount,
+      unitTopUp,
       warnings,
     },
   };
@@ -426,6 +451,8 @@ export function priceQuote(rawInput: QuoteInput, catalog: Catalog, settings: Set
       profit,
       profitPct: net > 0 ? round2((profit / net) * 100) : 0,
       topUp,
+      unitTopUp: round2(houseTypes.reduce((t, h) => t + h.unitTopUp * h.plots, 0)),
+      volumeDiscount: round2(houseTypes.reduce((t, h) => t + h.volumeDiscount * h.plots, 0)),
       labourDiscountPct,
     },
     g99Required,

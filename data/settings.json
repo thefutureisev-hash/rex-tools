@@ -269,7 +269,18 @@
     },
     "contingencyPct": 10,
     "minProjectProfit": 1800,
-    "topUpRounding": 50
+    "topUpRounding": 50,
+    "minUnitProfit": 1200,
+    "volumeDiscount": [
+      [
+        10,
+        100
+      ],
+      [
+        25,
+        200
+      ]
+    ]
   },
   "developerPaymentSchedule": [
     {
