@@ -1,0 +1,295 @@
+import { effectivePanels, MIN_PANELS, priceHouseType, round2 } from './pricing';
+import type { Catalog, HouseTypeInput, Line, Orientation, PaymentStage, Product, RoofType, Settings } from './types';
+
+/**
+ * Commercial solar (8 kWp and up, to the simple G99 limit). The solar system is sold
+ * at a £ per kWp rate that falls as systems get bigger; batteries, access and
+ * extras are priced on top. Each quote can carry several options (A, B, C…),
+ * priced separately and compared at the end of the PDF.
+ *
+ * Costs come from the same engine as developer quotes, plus the commercial project
+ * costs (structural survey, design, switchgear…). They are internal: a 10% safety
+ * net is added and the solar price is raised quietly if an option would make less
+ * than the minimum profit.
+ */
+
+export interface CommercialSettings {
+  /** [kWp, £ per kWp] points; the rate between points is interpolated */
+  rate: [number, number][];
+  /** Systems under this are normally quoted as residential */
+  minKwp: number;
+  /** Total inverter AC capacity allowed (the simple G99 route) */
+  maxAcKw: number;
+  contingencyPct: number;
+  /** Each option must make at least this profit after the safety net */
+  minProfit: number;
+  /** Prices round up to a multiple of this */
+  rounding: number;
+  /** Battery price = its extra cost (equipment, hybrid inverter, install) at this gross margin */
+  batteryMarginPct: number;
+  /** Scaffolding / access price = its cost plus this markup (unless a price is entered) */
+  accessMarkupPct: number;
+  /** Internal costs on every commercial job, included in the £/kWp price */
+  projectCosts: { description: string; cost: number }[];
+  batteryInstall: number;
+  /** Share of generation used on site, percent, when the team doesn't enter one */
+  selfConsumptionPct: { solar: number; battery: number };
+  /** Default electricity prices, £/kWh, until the client's bill is entered */
+  importRate: number;
+  exportRate: number;
+  /** Panel output loss per year, percent */
+  degradationPct: number;
+  paymentSchedule: PaymentStage[];
+  extrasPresets: { description: string; cost: number; price: number }[];
+  pdf: { notes: string[] };
+}
+
+export interface CommercialExtra { id: string; description: string; cost: number; price: number }
+
+export interface CommercialOptionInput {
+  id: string;
+  /** e.g. "Option A – no battery" */
+  name: string;
+  panelSku: string;
+  panelCount: number;
+  roofType: RoofType;
+  orientation: Orientation;
+  arrays: number;
+  batterySku: string | null;
+  /** Number of battery modules (standalone batteries only) */
+  batteryQty: number;
+  inverterSku: string | null;
+  dcCableMetres: number;
+  /** Annual generation from the design software (e.g. Pylon), kWh; null = estimate */
+  annualKwh: number | null;
+  /** Share of generation used on site, percent; null = default */
+  selfConsumptionPct: number | null;
+  extras: CommercialExtra[];
+}
+
+export interface CommercialInput {
+  project: { clientName: string; contactName: string; siteName: string; siteAddress: string; reference: string };
+  phase: 1 | 3;
+  options: CommercialOptionInput[];
+  /** Scaffolding / access for the site; applies to every option */
+  access: { description: string; cost: number; price: number | null };
+  /** From the client's electricity bill, £/kWh */
+  importRate: number;
+  exportRate: number;
+  discount: { type: 'percent' | 'amount'; value: number };
+  vatRate: number;
+  paymentSchedule?: PaymentStage[] | null;
+}
+
+export interface CommercialRow { description: string; detail?: string; amount: number }
+
+export interface CommercialOptionResult {
+  id: string;
+  name: string;
+  kWp: number;
+  panelCount: number;
+  panel: Product | null;
+  inverter: Product | null;
+  battery: Product | null;
+  batteryQty: number;
+  batteryKwh: number;
+  /** £ per kWp the solar was priced at (before any top-up) */
+  ratePerKwp: number;
+  /** Customer-facing lines */
+  rows: CommercialRow[];
+  subtotal: number;
+  discount: number;
+  net: number;
+  vat: number;
+  gross: number;
+  payments: { pct: number; label: string; amount: number }[];
+  /** Internal */
+  costLines: Line[];
+  cost: number;
+  contingency: number;
+  profit: number;
+  profitPct: number;
+  topUp: number;
+  savings: {
+    annualKwh: number;
+    /** true when the figure came from the design software */
+    annualKwhEntered: boolean;
+    selfConsumptionPct: number;
+    usedKwh: number;
+    exportedKwh: number;
+    annualSaving: number;
+    paybackYears: number | null;
+    saving25: number;
+  };
+  warnings: string[];
+}
+
+export interface CommercialResult {
+  options: CommercialOptionResult[];
+  warnings: string[];
+}
+
+const roundUp = (n: number, to: number) => (to > 0 ? Math.ceil(n / to - 1e-9) * to : round2(n));
+
+/** £ per kWp for a system of this size */
+export function commercialRate(kWp: number, s: CommercialSettings): number {
+  const r = [...s.rate].sort((a, b) => a[0] - b[0]);
+  if (!r.length) return 0;
+  if (kWp <= r[0][0]) return r[0][1];
+  const last = r[r.length - 1];
+  if (kWp >= last[0]) return last[1];
+  const i = r.findIndex(([k]) => k >= kWp);
+  const [k0, p0] = r[i - 1];
+  const [k1, p1] = r[i];
+  return p0 + ((kWp - k0) / (k1 - k0)) * (p1 - p0);
+}
+
+/** Solar price, ex VAT, before any minimum-profit top-up */
+export const commercialSolarPrice = (kWp: number, s: CommercialSettings) => roundUp(kWp * commercialRate(kWp, s), s.rounding);
+
+export function priceCommercialOption(
+  raw: CommercialOptionInput, input: CommercialInput, catalog: Catalog, settings: Settings,
+): CommercialOptionResult {
+  const s = settings.commercial;
+  const o = { ...raw, panelCount: effectivePanels(raw.panelCount) };
+  const warnings: string[] = [];
+  if (raw.panelCount < MIN_PANELS) warnings.push(`Minimum ${MIN_PANELS} panels; priced as ${MIN_PANELS}.`);
+  const bySku = new Map(catalog.products.map((p) => [p.sku, p]));
+  const battery = o.batterySku ? bySku.get(o.batterySku) ?? null : null;
+  const batteryQty = battery && battery.category !== 'bundle' ? Math.max(1, Math.round(o.batteryQty || 1)) : battery ? 1 : 0;
+
+  // Costs from the shared engine, without the developer package price
+  const engine: Settings = { ...settings, developerPricing: undefined as unknown as Settings['developerPricing'] };
+  const engineSettings: Settings = { ...engine, labour: { ...engine.labour, batteryInstall: s.batteryInstall } };
+  const ht = (withBattery: boolean): HouseTypeInput => ({
+    id: o.id, name: o.name, plots: 1, panelSku: o.panelSku, panelCount: o.panelCount, roofType: o.roofType,
+    orientation: o.orientation, arrays: Math.max(1, o.arrays || 1), phase: input.phase,
+    batterySku: withBattery ? o.batterySku : null, inverterSku: o.inverterSku, dcCableMetres: o.dcCableMetres,
+    scaffoldPerPlot: 0, acConnection: 'contractor',
+  });
+  const { result: full } = priceHouseType(ht(!!battery), catalog, engineSettings, 0, 1);
+  const costLines: Line[] = full.lines.map((l) => ({ ...l, sell: 0 }));
+  if (batteryQty > 1) {
+    const b = costLines.find((l) => l.category === 'battery' && l.sku === battery!.sku);
+    if (b) { b.qty = batteryQty; b.cost = round2(b.unitCost * batteryQty); }
+  }
+  for (const c of s.projectCosts) {
+    costLines.push({ description: c.description, category: 'labour', qty: 1, unitCost: c.cost, cost: c.cost, sell: 0 });
+  }
+  warnings.push(...full.warnings.filter((w) => !/G99 application is needed/.test(w)));
+
+  const kWp = full.kWp;
+  const inverter = full.inverter;
+  const panel = bySku.get(o.panelSku) ?? null;
+
+  // The battery's price covers what it adds to the cost: the battery, the dearer hybrid inverter and fitting
+  let batteryCost = 0;
+  if (battery) {
+    const { result: solarOnly } = priceHouseType(ht(false), catalog, engineSettings, 0, 1);
+    const total = (ls: Line[]) => ls.reduce((t, l) => t + l.cost, 0);
+    batteryCost = round2(total(costLines) - total(solarOnly.lines) - s.projectCosts.reduce((t, c) => t + c.cost, 0));
+  }
+
+  if (kWp > 0 && kWp < s.minKwp) warnings.push(`${kWp} kWp is under ${s.minKwp} kWp: this would normally be a residential quote.`);
+  const acKw = inverter?.acKw ?? 0;
+  if (acKw > s.maxAcKw) {
+    warnings.push(`The inverter is ${acKw} kW: above ${s.maxAcKw} kW the simple G99 route no longer applies. Check the DNO process before quoting.`);
+  }
+  if (input.phase === 1 && kWp > 0) warnings.push('Commercial systems are normally three-phase; check the supply.');
+
+  // ----- selling price -----
+  const ratePerKwp = round2(commercialRate(kWp, s));
+  let solarPrice = kWp > 0 ? commercialSolarPrice(kWp, s) : 0;
+  const batteryPrice = battery ? roundUp((batteryCost * (1 + s.contingencyPct / 100)) / (1 - s.batteryMarginPct / 100), s.rounding) : 0;
+  const access = input.access.cost > 0 || (input.access.price ?? 0) > 0
+    ? { cost: input.access.cost, price: input.access.price ?? roundUp(input.access.cost * (1 + s.accessMarkupPct / 100), s.rounding) }
+    : null;
+  const extras = o.extras.filter((x) => x.description || x.price || x.cost);
+
+  const cost = round2(
+    costLines.reduce((t, l) => t + l.cost, 0) + (access?.cost ?? 0) + extras.reduce((t, x) => t + (x.cost || 0), 0),
+  );
+  const contingency = round2((cost * s.contingencyPct) / 100);
+
+  const sum = () => solarPrice + batteryPrice + (access?.price ?? 0) + extras.reduce((t, x) => t + (x.price || 0), 0);
+  const discountOf = (sub: number) =>
+    round2(Math.min(sub, input.discount.type === 'percent' ? (sub * input.discount.value) / 100 : input.discount.value));
+
+  // Minimum profit after the safety net: raise the solar price, quietly
+  let topUp = 0;
+  if (kWp > 0) {
+    const sub = sum();
+    const profit = sub - discountOf(sub) - cost - contingency;
+    if (profit < s.minProfit) {
+      const pct = input.discount.type === 'percent' ? Math.min(99, input.discount.value) / 100 : 0;
+      topUp = roundUp((s.minProfit - profit) / (1 - pct), s.rounding);
+      solarPrice += topUp;
+      warnings.push(`Internal: below the £${s.minProfit.toLocaleString('en-GB')} minimum profit at the standard rate, so £${topUp.toLocaleString('en-GB')} has been added to the solar price.`);
+    }
+  }
+
+  const rows: CommercialRow[] = [];
+  if (kWp > 0) {
+    rows.push({
+      description: `Solar PV system – ${kWp.toFixed(2)} kWp`,
+      detail: `${o.panelCount} × ${panel?.watts ?? ''}W panels, ${inverter ? `${inverter.brand} ${inverter.name}` : 'inverter'}, mounting, cabling, installation and commissioning; structural survey, G99 application and MCS certification included`,
+      amount: solarPrice,
+    });
+  }
+  if (battery) {
+    rows.push({
+      description: `Battery storage – ${round2((battery.capacityKwh ?? 0) * batteryQty)} kWh`,
+      detail: `${batteryQty > 1 ? `${batteryQty} × ` : ''}${battery.brand} ${battery.name}${battery.category === 'bundle' ? '' : ', with hybrid inverter'}, installed and commissioned`,
+      amount: batteryPrice,
+    });
+  }
+  if (access) rows.push({ description: input.access.description || 'Scaffolding / access', amount: access.price });
+  for (const x of extras) rows.push({ description: x.description || 'Additional works', amount: round2(x.price || 0) });
+
+  const subtotal = round2(sum());
+  const discount = discountOf(subtotal);
+  const net = round2(subtotal - discount);
+  const vat = round2((net * input.vatRate) / 100);
+  const gross = round2(net + vat);
+  const profit = round2(net - cost - contingency);
+
+  const schedule = input.paymentSchedule?.length ? input.paymentSchedule : s.paymentSchedule;
+  const payments = schedule.map((p) => ({ ...p, amount: round2((gross * p.pct) / 100) }));
+  if (Math.abs(schedule.reduce((t, p) => t + p.pct, 0) - 100) > 0.01) warnings.push('Payment stages do not add up to 100%.');
+
+  // ----- generation and savings -----
+  const entered = (o.annualKwh ?? 0) > 0;
+  const annualKwh = Math.round(entered ? o.annualKwh! : kWp * settings.specificYield[o.orientation]);
+  const selfPct = o.selfConsumptionPct ?? (battery ? s.selfConsumptionPct.battery : s.selfConsumptionPct.solar);
+  const usedKwh = Math.round((annualKwh * selfPct) / 100);
+  const exportedKwh = annualKwh - usedKwh;
+  const annualSaving = round2(usedKwh * input.importRate + exportedKwh * input.exportRate);
+  let saving25 = 0;
+  for (let y = 0; y < 25; y++) saving25 += annualSaving * (1 - s.degradationPct / 100) ** y;
+  if (!entered && kWp > 0) warnings.push('Annual generation is estimated from the orientation; enter the figure from the design software (e.g. Pylon) for the quote.');
+
+  return {
+    id: o.id, name: o.name, kWp, panelCount: o.panelCount, panel, inverter, battery, batteryQty,
+    batteryKwh: round2((battery?.capacityKwh ?? 0) * batteryQty), ratePerKwp,
+    rows, subtotal, discount, net, vat, gross, payments,
+    costLines, cost, contingency, profit, profitPct: net > 0 ? round2((profit / net) * 100) : 0, topUp,
+    savings: {
+      annualKwh, annualKwhEntered: entered, selfConsumptionPct: selfPct, usedKwh, exportedKwh, annualSaving,
+      paybackYears: annualSaving > 0 ? round2(net / annualSaving) : null,
+      saving25: Math.round(saving25),
+    },
+    warnings,
+  };
+}
+
+export function priceCommercial(input: CommercialInput, catalog: Catalog, settings: Settings): CommercialResult {
+  const options = input.options.map((o) => priceCommercialOption(o, input, catalog, settings));
+  const warnings: string[] = [];
+  if (!catalog.live) {
+    warnings.push(catalog.priceDate
+      ? `Costs use the Midsummer price sheet dated ${catalog.priceDate}.`
+      : `Costs use sample data from "${catalog.source}", not a supplier price list.`);
+  }
+  if (!(input.importRate > 0)) warnings.push('Enter the client’s electricity unit rate to show savings and payback.');
+  return { options, warnings };
+}

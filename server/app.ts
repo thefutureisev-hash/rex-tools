@@ -1,6 +1,7 @@
 import express from 'express';
 import { existsSync } from 'node:fs';
 import { priceQuote } from '../shared/pricing';
+import { priceCommercial, type CommercialInput } from '../shared/commercial';
 import { priceResidential, type ResidentialInput } from '../shared/residential';
 import type { QuoteInput } from '../shared/types';
 import {
@@ -63,6 +64,16 @@ app.post('/api/residential/calculate', async (req, res) => {
   }
   const [catalog, settings] = await Promise.all([getCatalog(), getSettings()]);
   res.json(priceResidential(input, catalog, settings));
+});
+
+app.post('/api/commercial/calculate', async (req, res) => {
+  const input = req.body as CommercialInput;
+  if (!input || !Array.isArray(input.options) || !input.access) {
+    res.status(400).json({ error: 'Invalid quote input' });
+    return;
+  }
+  const [catalog, settings] = await Promise.all([getCatalog(), getSettings()]);
+  res.json(priceCommercial(input, catalog, settings));
 });
 
 app.post('/api/quote/calculate', async (req, res) => {

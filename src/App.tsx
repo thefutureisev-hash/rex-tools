@@ -7,6 +7,7 @@ import { AdminPage } from './components/AdminPage';
 import { ConfirmButton } from './components/ConfirmButton';
 import { GeneratePdfButton } from './components/GeneratePdfButton';
 import { PaymentScheduleEditor } from './components/PaymentScheduleEditor';
+import { CommercialQuote } from './components/CommercialQuote';
 import { ResidentialQuote } from './components/ResidentialQuote';
 import { Results } from './components/Results';
 
@@ -52,7 +53,7 @@ function loadDraft(): QuoteInput {
   return blankQuote();
 }
 
-type Tab = 'developer' | 'residential' | 'admin';
+type Tab = 'developer' | 'residential' | 'commercial' | 'admin';
 
 export default function App({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   const isAdmin = user.role === 'admin';
@@ -64,7 +65,10 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
   const [uploading, setUploading] = useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [tab, setTab] = useState<Tab>(() => {
-    try { return localStorage.getItem('rex-tab') === 'residential' ? 'residential' : 'developer'; } catch { return 'developer'; }
+    try {
+      const t = localStorage.getItem('rex-tab');
+      return t === 'residential' || t === 'commercial' ? t : 'developer';
+    } catch { return 'developer'; }
   });
   useEffect(() => { try { localStorage.setItem('rex-tab', tab); } catch { /* ignore */ } }, [tab]);
 
@@ -121,7 +125,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
         <nav className="tabs">
           <button className={tab === 'developer' ? 'active' : ''} onClick={() => setTab('developer')}>Solar – Developer</button>
           <button className={tab === 'residential' ? 'active' : ''} onClick={() => setTab('residential')}>Solar – Residential</button>
-          <button disabled title="Coming next">Solar – Commercial</button>
+          <button className={tab === 'commercial' ? 'active' : ''} onClick={() => setTab('commercial')}>Solar – Commercial</button>
           <button disabled title="Coming next">EV charging</button>
         </nav>
         {!IS_STATIC && (
@@ -144,6 +148,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
       {notice && <p className="notice" onClick={() => setNotice('')}>{notice}</p>}
 
       {tab === 'residential' && <ResidentialQuote catalog={catalog} settings={settings} />}
+      {tab === 'commercial' && <CommercialQuote catalog={catalog} settings={settings} />}
       {tab === 'admin' && <AdminPage me={user} onDataChanged={() => { loadCatalog(true); fetchSettings().then(setSettings).catch(() => {}); }} />}
 
       {tab === 'developer' && (

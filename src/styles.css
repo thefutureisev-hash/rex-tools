@@ -175,3 +175,8 @@ button.primary:disabled { opacity: 0.6; cursor: default; }
 .notice-inline { background: var(--tint); color: var(--brand); font-size: 13px; padding: 6px 10px; border-radius: 6px; margin: 0 0 10px; }
 .upload-block .warn { margin: 0 0 10px; }
 .seg.presets { max-width: 320px; margin-bottom: 4px; }
+.extra.com { grid-template-columns: 1fr 90px 90px 24px; }
+@media (max-width: 600px) { .extra.com { grid-template-columns: 1fr 1fr; } }
+.option-result { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 12px; }
+.option-result:first-of-type { border-top: 0; margin-top: 0; }
+.option-result h3 { margin: 4px 0 0; }

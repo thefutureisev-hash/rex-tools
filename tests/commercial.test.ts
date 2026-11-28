@@ -1,0 +1,102 @@
+import { readFile } from 'node:fs/promises';
+import { PDFDocument } from 'pdf-lib';
+import { describe, expect, it } from 'vitest';
+import catalogProducts from '../data/sample-catalog.json';
+import settingsJson from '../data/settings.json';
+import { commercialRate, commercialSolarPrice, priceCommercial, type CommercialInput, type CommercialOptionInput } from '../shared/commercial';
+import { commercialPdfData } from '../shared/quoteDocs';
+import { buildQuotePdf, TEMPLATE } from '../shared/quotePdf';
+import type { Catalog, Product, Settings } from '../shared/types';
+
+const settings = settingsJson as unknown as Settings;
+const cs = settings.commercial;
+const products = (catalogProducts as Omit<Product, 'supplier'>[]).map((p) => ({ ...p, supplier: 'test' })) as Product[];
+const catalog: Catalog = { source: 'test', live: true, fetchedAt: '', products };
+const panel = products.find((p) => p.category === 'panel')!;
+const battery = products.find((p) => p.category === 'battery');
+
+const option = (o: Partial<CommercialOptionInput> = {}): CommercialOptionInput => ({
+  id: 'a', name: 'Option A', panelSku: panel.sku, panelCount: Math.ceil(25000 / panel.watts!), roofType: 'flat', orientation: 'S',
+  arrays: 1, batterySku: null, batteryQty: 1, inverterSku: null, dcCableMetres: 150, annualKwh: null, selfConsumptionPct: null, extras: [], ...o,
+});
+const quote = (options: CommercialOptionInput[], o: Partial<CommercialInput> = {}): CommercialInput => ({
+  project: { clientName: 'Example Ltd', contactName: 'A Person', siteName: 'Example House', siteAddress: '1 Example Road', reference: 'C-001' },
+  phase: 3, options, access: { description: 'Scaffolding', cost: 0, price: null }, importRate: 0.24, exportRate: 0.05,
+  discount: { type: 'percent', value: 0 }, vatRate: 20, ...o,
+});
+
+describe('commercial pricing', () => {
+  it('has a £/kWp rate that falls with size while the price keeps rising', () => {
+    expect(commercialRate(8, cs)).toBe(1450);
+    expect(commercialRate(5, cs)).toBe(1450);
+    expect(commercialRate(12.5, cs)).toBeCloseTo(1275);
+    expect(commercialRate(60, cs)).toBe(800);
+    let last = 0;
+    for (let k = 8; k <= 50; k += 0.5) {
+      const p = commercialSolarPrice(k, cs);
+      expect(p).toBeGreaterThan(last);
+      last = p;
+    }
+  });
+
+  it('prices the solar at the rate card, with the survey, G99 and MCS in the cost', () => {
+    const r = priceCommercial(quote([option()]), catalog, settings).options[0];
+    expect(r.rows[0].amount).toBe(commercialSolarPrice(r.kWp, cs) + r.topUp);
+    for (const c of cs.projectCosts) expect(r.costLines.some((l) => l.description === c.description)).toBe(true);
+    expect(r.profit).toBeGreaterThanOrEqual(cs.minProfit);
+    expect(r.payments.map((p) => p.pct)).toEqual([10, 50, 35, 5]);
+    expect(r.vat).toBeCloseTo(r.net * 0.2, 1);
+  });
+
+  it('tops up small jobs to the minimum profit, without a separate line', () => {
+    const r = priceCommercial(quote([option({ panelCount: 4 })]), catalog, settings).options[0];
+    expect(r.topUp).toBeGreaterThan(0);
+    expect(r.profit).toBeGreaterThanOrEqual(cs.minProfit);
+    expect(r.rows).toHaveLength(1);
+    expect(r.warnings.some((w) => /residential/.test(w))).toBe(true);
+  });
+
+  it('prices access at cost plus markup unless a price is given, on every option', () => {
+    const q = quote([option(), option({ id: 'b', name: 'Option B' })], { access: { description: 'Scaffolding', cost: 2000, price: null } });
+    const r = priceCommercial(q, catalog, settings);
+    for (const o of r.options) expect(o.rows.find((x) => x.description === 'Scaffolding')!.amount).toBe(2300);
+    const fixed = priceCommercial({ ...q, access: { ...q.access, price: 2500 } }, catalog, settings);
+    expect(fixed.options[0].rows.find((x) => x.description === 'Scaffolding')!.amount).toBe(2500);
+  });
+
+  it.runIf(!!battery)('prices a battery from the cost it adds, at the battery margin', () => {
+    const r = priceCommercial(quote([option({ batterySku: battery!.sku, batteryQty: 2 })]), catalog, settings).options[0];
+    const row = r.rows.find((x) => x.description.startsWith('Battery'))!;
+    expect(row.amount).toBeGreaterThan(battery!.costPrice * 2);
+    expect(r.batteryKwh).toBeCloseTo((battery!.capacityKwh ?? 0) * 2);
+    expect(r.savings.selfConsumptionPct).toBe(cs.selfConsumptionPct.battery);
+  });
+
+  it('uses the entered annual generation for savings and payback', () => {
+    const r = priceCommercial(quote([option({ annualKwh: 20000, selfConsumptionPct: 75 })]), catalog, settings).options[0];
+    expect(r.savings.annualKwh).toBe(20000);
+    expect(r.savings.annualSaving).toBeCloseTo(15000 * 0.24 + 5000 * 0.05);
+    expect(r.savings.paybackYears).toBeCloseTo(r.net / r.savings.annualSaving, 1);
+    expect(r.warnings.some((w) => /Pylon/.test(w))).toBe(false);
+  });
+
+  it('builds a PDF with pages for each option and a comparison page', async () => {
+    const q = quote([option(), option({ id: 'b', name: 'Option B', panelCount: 60 })]);
+    const r = priceCommercial(q, catalog, settings);
+    const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
+    const data = commercialPdfData(q, r, settings, { a: { bytes: png, type: 'png' } });
+    expect(data.sections).toHaveLength(2);
+    expect(data.sections[1].layout).toBeDefined(); // falls back to Option A's site plan
+    expect(data.comparison!.columns).toEqual(['Option A', 'Option B']);
+    expect(data.sections[0].scope.heading).toMatch(/^Option A: /);
+    const tpl = await PDFDocument.create();
+    for (let i = 0; i < 11; i++) tpl.addPage([595.5, 842.25]);
+    tpl.setSubject(TEMPLATE.id);
+    const font = (w: string) => readFile(`node_modules/roboto-fontface/fonts/roboto/Roboto-${w}.woff`);
+    const pdf = await PDFDocument.load(await buildQuotePdf(data, {
+      template: await tpl.save(), regular: await font('Regular'), medium: await font('Medium'), bold: await font('Bold'),
+    }));
+    // cover, about, services, solar, 2 × (scope, layout, production, costing), comparison, notes, work
+    expect(pdf.getPageCount()).toBe(4 + 2 * 4 + 3);
+  });
+});

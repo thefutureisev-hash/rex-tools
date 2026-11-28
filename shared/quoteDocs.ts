@@ -1,5 +1,6 @@
 import { effectivePanels, ORIENTATION_LABELS, ROOF_LABELS } from './pricing';
-import type { QuotePdfData, ScopeRow } from './quotePdf';
+import type { QuotePdfData, QuoteSection, ScopeRow } from './quotePdf';
+import type { CommercialInput, CommercialResult } from './commercial';
 import type { ResidentialInput, ResidentialResult } from './residential';
 import type { Catalog, Orientation, PaymentStage, Product, QuoteInput, QuoteResult, RoofType, Settings } from './types';
 
@@ -59,7 +60,7 @@ export function developerPdfData(
   const houseTypes = result.houseTypes.filter((h) => h.plots > 0);
   const inputs = houseTypes.map((h) => input.houseTypes.find((x) => x.id === h.id)!);
 
-  const rows: QuotePdfData['rows'] = houseTypes.map((h, i) => {
+  const rows: QuoteSection['rows'] = houseTypes.map((h, i) => {
     const ht = inputs[i];
     const panel = bySku.get(ht.panelSku);
     const battery = ht.batterySku ? bySku.get(ht.batterySku) : null;
@@ -129,6 +130,7 @@ export function developerPdfData(
     address: address || input.project.siteName,
     date: longDate(date),
     reference: input.project.reference,
+    sections: [{
     scope: {
       heading: single
         ? `${num(houseTypes[0]?.kWp ?? 0, 2)} kWp Solar PV system × ${houseTypes[0]?.plots ?? 0}`
@@ -149,8 +151,9 @@ export function developerPdfData(
     vatRate: input.vatRate,
     vat: t.vat,
     total: t.gross,
-    notes: commonNotes(input.vatRate, settings, date, settings.pdf.developer.notes),
     payments: result.payments,
+    }],
+    notes: commonNotes(input.vatRate, settings, date, settings.pdf.developer.notes),
     terms: {
       exclusions: 'None beyond the standard exclusions above.',
       vat: vatBasis(input.vatRate),
@@ -179,6 +182,7 @@ export function residentialPdfData(
     address: input.client.address,
     date: longDate(date),
     reference: input.reference,
+    sections: [{
     scope: {
       heading: `${num(result.kWp, 2)} kWp Solar PV system × 1`,
       rows: {
@@ -215,12 +219,131 @@ export function residentialPdfData(
     vatRate: input.vatRate,
     vat: result.vat,
     total: result.gross,
-    notes: commonNotes(input.vatRate, settings, date, settings.pdf.residential.notes),
     payments: result.payments,
+    }],
+    notes: commonNotes(input.vatRate, settings, date, settings.pdf.residential.notes),
     terms: {
       exclusions: extras.length ? `Additional works included: ${extras.join(', ')}.` : 'None beyond the standard exclusions above.',
       vat: vatBasis(input.vatRate),
       payment: paymentTerms(result.payments),
+    },
+  };
+}
+
+const gbp0 = (n: number) => `£${num(Math.round(n))}`;
+
+export function commercialPdfData(
+  input: CommercialInput, result: CommercialResult, settings: Settings,
+  images: Record<string, Image | undefined> = {}, date = new Date(),
+): QuotePdfData {
+  const options = result.options.filter((o) => o.kWp > 0);
+  const many = options.length > 1;
+  const address = input.project.siteAddress;
+  const phase = input.phase === 3 ? 'three phase' : 'single phase';
+  // An option without its own site plan uses the first one given
+  const fallbackImage = input.options.map((o) => images[o.id]).find(Boolean);
+
+  const sections: QuoteSection[] = options.map((r) => {
+    const o = input.options.find((x) => x.id === r.id)!;
+    const sv = r.savings;
+    const image = images[o.id] ?? fallbackImage;
+    const accessRow = r.rows.find((x) => x.description === (input.access.description || 'Scaffolding / access'));
+    const extras = o.extras.filter((x) => x.description).map((x) => x.description);
+    return {
+      title: many ? r.name : undefined,
+      scope: {
+        heading: `${many ? `${r.name}: ` : ''}${num(r.kWp, 2)} kWp Solar PV${r.battery ? ` with ${num(r.batteryKwh, 2)} kWh battery` : ''}`,
+        rows: {
+          address: [address || input.project.siteName || '—', input.project.siteName && address ? input.project.siteName : ''],
+          roof: [`${ROOF_LABELS[o.roofType]}, ${ORIENTATION_LABELS[o.orientation].toLowerCase()} facing`, mountingSystem(o.roofType, o.orientation)],
+          modules: [`${r.panelCount} × ${name(r.panel)} ${r.panel?.watts ?? ''}W or equivalent`, `${num(r.kWp, 2)} kWp DC`],
+          inverter: [`${name(r.inverter) || 'Inverter sized to the array'} or equivalent`, `${r.inverter?.acKw ? `${num(r.inverter.acKw, 1)} kW AC, ` : ''}${phase}`],
+          battery: r.battery
+            ? [`${r.batteryQty > 1 ? `${r.batteryQty} × ` : ''}${name(r.battery)} or equivalent`, `${num(r.batteryKwh, 2)} kWh capacity`]
+            : ['Not included', 'The system can be made battery-ready on request'],
+          included: [
+            'PV equipment, mounting, DC and AC cabling, protection and generation metering',
+            'Structural survey, installation, testing, commissioning, monitoring and handover',
+          ],
+          electrical: [
+            'Connection to the existing distribution board, with AC isolation and protection',
+            extras.length ? `Also: ${extras.join(', ')}` : 'Board upgrades or submains excluded unless itemised',
+          ],
+          access: accessRow ? [`${accessRow.description} included as priced`, 'Arranged by REX'] : ['Access arrangements confirmed after the site survey', 'Scaffolding / MEWP excluded unless itemised'],
+          approvals: ['G99 application to the DNO and MCS certification by REX', 'Planning, landlord and building-owner consents by the client'],
+        },
+        footnote: 'subject to the structural survey, roof condition, final layout and DNO acceptance.',
+      },
+      layout: image
+        ? { line1: address || input.project.siteName, line2: `${r.panelCount} × ${r.panel?.watts ?? ''} W panels | ${num(r.kWp, 2)} kWp`, image }
+        : undefined,
+      production: sv.annualKwh > 0
+        ? {
+            heading: `${num(sv.annualKwh)} kWh estimated annual generation`,
+            line: `${num(r.kWp, 2)} kWp | ${num(sv.selfConsumptionPct)}% used on site | electricity £${input.importRate.toFixed(3)}/kWh, export £${input.exportRate.toFixed(3)}/kWh`,
+            monthlyKwh: settings.monthlyShare.map((s) => sv.annualKwh * s),
+            stats: [
+              { label: 'Used on site', value: `${num(sv.usedKwh)} kWh/yr` },
+              { label: 'Exported', value: `${num(sv.exportedKwh)} kWh/yr` },
+              { label: 'Estimated annual saving', value: gbp0(sv.annualSaving) },
+              { label: 'Simple payback', value: sv.paybackYears ? `${num(sv.paybackYears, 1)} years` : '—' },
+              { label: 'Estimated 25-year saving', value: gbp0(sv.saving25) },
+              { label: 'Price ex VAT', value: gbp0(r.net) },
+            ],
+            notes: [
+              sv.annualKwhEntered
+                ? 'Annual generation is taken from the system design model for this roof, including the shading recorded at the time of design.'
+                : `Annual generation is estimated at ${num(settings.specificYield[o.orientation])} kWh per kWp for a ${ORIENTATION_LABELS[o.orientation].toLowerCase()} facing array, before shading.`,
+              `Savings assume ${num(sv.selfConsumptionPct)}% of generation is used on site at the electricity rate shown, the rest exported. Payback uses the price ex VAT; the 25-year figure allows ${settings.commercial.degradationPct}% panel degradation a year at today's prices.`,
+              'Estimates depend on final design, site conditions and future energy prices, and are not guaranteed.',
+            ],
+          }
+        : undefined,
+      rows: r.rows.map((x) => ({ description: x.description, detail: x.detail, qty: 1, unit: x.amount, amount: x.amount })),
+      subtotal: r.subtotal,
+      discount: r.discount,
+      vatRate: input.vatRate,
+      vat: r.vat,
+      total: r.gross,
+      payments: r.payments,
+    };
+  });
+
+  const comparison = many
+    ? {
+        columns: options.map((r) => r.name),
+        rows: [
+          { label: 'System size', values: options.map((r) => `${num(r.kWp, 2)} kWp`) },
+          { label: 'Panels', values: options.map((r) => `${r.panelCount} × ${r.panel?.watts ?? ''}W`) },
+          { label: 'Inverter', values: options.map((r) => (r.inverter?.acKw ? `${num(r.inverter.acKw, 1)} kW${r.inverter.hybrid ? ' hybrid' : ''}` : '—')) },
+          { label: 'Battery', values: options.map((r) => (r.battery ? `${num(r.batteryKwh, 2)} kWh` : 'None')) },
+          { label: 'Annual generation', values: options.map((r) => `${num(r.savings.annualKwh)} kWh`) },
+          { label: 'Estimated annual saving', values: options.map((r) => gbp0(r.savings.annualSaving)) },
+          { label: 'Simple payback', values: options.map((r) => (r.savings.paybackYears ? `${num(r.savings.paybackYears, 1)} years` : '—')) },
+          { label: 'Estimated 25-year saving', values: options.map((r) => gbp0(r.savings.saving25)) },
+          { label: 'Price ex VAT', values: options.map((r) => gbp0(r.net)) },
+          { label: `Total inc. VAT (${input.vatRate}%)`, values: options.map((r) => gbp0(r.gross)), strong: true },
+        ],
+        notes: ['Savings and payback are estimates on the assumptions stated on each option’s generation page.'],
+      }
+    : undefined;
+
+  const payments = options[0]?.payments ?? [];
+  return {
+    kind: 'commercial',
+    projectName: input.project.siteName || input.project.clientName,
+    contact: input.project.contactName,
+    clientName: input.project.clientName,
+    address: address || input.project.siteName,
+    date: longDate(date),
+    reference: input.project.reference,
+    sections,
+    comparison,
+    notes: commonNotes(input.vatRate, settings, date, settings.commercial.pdf.notes),
+    terms: {
+      exclusions: 'None beyond the standard exclusions above.',
+      vat: vatBasis(input.vatRate),
+      payment: paymentTerms(payments),
     },
   };
 }

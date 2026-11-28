@@ -39,11 +39,11 @@ describe('quote PDF', () => {
     const r = priceQuote(q, catalog, settings);
     expect(r.payments.map((p) => p.pct)).toEqual([60, 30, 10]);
     const data = developerPdfData(q, r, settings, catalog);
-    expect(data.rows[0]).toMatchObject({ qty: 8, unit: 3300, amount: 26400 });
-    expect(data.scope.heading).toBe(`${r.houseTypes[0].kWp.toFixed(2)} kWp Solar PV system × 8`);
+    expect(data.sections[0].rows[0]).toMatchObject({ qty: 8, unit: 3300, amount: 26400 });
+    expect(data.sections[0].scope.heading).toBe(`${r.houseTypes[0].kWp.toFixed(2)} kWp Solar PV system × 8`);
     expect(data.terms.payment).toContain('60/30/10%');
-    expect(data.scope.rows.modules[0]).toMatch(/or equivalent$/);
-    expect(data.scope.rows.inverter[0]).toMatch(/or equivalent$/);
+    expect(data.sections[0].scope.rows.modules[0]).toMatch(/or equivalent$/);
+    expect(data.sections[0].scope.rows.inverter[0]).toMatch(/or equivalent$/);
     expect(data.notes.some((n) => n.includes('equivalent of equal or greater specification'))).toBe(true);
     // cover, about, services, solar, scope, costing, notes, recent work
     const pdf = await PDFDocument.load(await buildQuotePdf(data, await assets()));
@@ -77,8 +77,8 @@ describe('quote PDF', () => {
     const r = priceResidential(input, catalog, settings);
     expect(r.annualKwh).toBe(Math.round(4.5 * settings.specificYield.S));
     const data = residentialPdfData(input, r, settings, catalog);
-    expect(data.payments.map((p) => p.pct)).toEqual([20, 50, 25, 5]);
-    expect(data.production!.monthlyKwh.reduce((a, b) => a + b, 0)).toBeCloseTo(r.annualKwh, 0);
+    expect(data.sections[0].payments.map((p) => p.pct)).toEqual([20, 50, 25, 5]);
+    expect(data.sections[0].production!.monthlyKwh.reduce((a, b) => a + b, 0)).toBeCloseTo(r.annualKwh, 0);
     expect(data.terms.payment.length).toBeLessThan(110);
     // cover, about, services, solar, scope, production, costing, notes, recent work
     const pdf = await PDFDocument.load(await buildQuotePdf(data, await assets()));

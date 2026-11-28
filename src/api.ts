@@ -1,3 +1,4 @@
+import { priceCommercial, type CommercialInput, type CommercialResult } from '../shared/commercial';
 import { priceQuote } from '../shared/pricing';
 import { priceResidential, type ResidentialInput, type ResidentialResult } from '../shared/residential';
 import type { Catalog, QuoteInput, QuoteResult, Settings } from '../shared/types';
@@ -49,6 +50,11 @@ export async function fetchCatalog(refresh = false): Promise<Catalog> {
 export async function calculateResidential(input: ResidentialInput): Promise<ResidentialResult> {
   if (staticData) return priceResidential(input, staticData.catalog, staticData.settings);
   return api<ResidentialResult>('/api/residential/calculate', { json: input });
+}
+
+export async function calculateCommercial(input: CommercialInput): Promise<CommercialResult> {
+  if (staticData) return priceCommercial(input, staticData.catalog, staticData.settings);
+  return api<CommercialResult>('/api/commercial/calculate', { json: input });
 }
 
 export async function fetchSettings(): Promise<Settings> {

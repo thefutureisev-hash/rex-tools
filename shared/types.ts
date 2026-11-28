@@ -184,6 +184,7 @@ export interface Settings {
   /** Single-phase export above this needs a G99 application (UK); REX does it at no charge */
   g98LimitKw: number;
   residential: import('./residential').ResidentialSettings;
+  commercial: import('./commercial').CommercialSettings;
 }
 
 // ---------- Result ----------

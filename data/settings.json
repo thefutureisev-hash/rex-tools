@@ -414,5 +414,100 @@
         "cost": 250
       }
     }
+  },
+  "commercial": {
+    "rate": [
+      [
+        8,
+        1450
+      ],
+      [
+        10,
+        1350
+      ],
+      [
+        15,
+        1200
+      ],
+      [
+        20,
+        1075
+      ],
+      [
+        30,
+        925
+      ],
+      [
+        50,
+        800
+      ]
+    ],
+    "minKwp": 8,
+    "maxAcKw": 50,
+    "contingencyPct": 10,
+    "minProfit": 2500,
+    "rounding": 10,
+    "batteryMarginPct": 30,
+    "accessMarkupPct": 15,
+    "batteryInstall": 500,
+    "projectCosts": [
+      {
+        "description": "Structural survey",
+        "cost": 600
+      },
+      {
+        "description": "Site survey, design, project management and DNO (G99) administration",
+        "cost": 750
+      },
+      {
+        "description": "AC switchgear, protection and metering",
+        "cost": 625
+      },
+      {
+        "description": "Additional cabling and containment allowance",
+        "cost": 600
+      },
+      {
+        "description": "Delivery",
+        "cost": 300
+      },
+      {
+        "description": "MCS certification",
+        "cost": 400
+      }
+    ],
+    "selfConsumptionPct": {
+      "solar": 80,
+      "battery": 90
+    },
+    "importRate": 0.24,
+    "exportRate": 0.05,
+    "degradationPct": 0.5,
+    "paymentSchedule": [
+      {
+        "pct": 10,
+        "label": "Deposit on acceptance, to carry out the structural survey"
+      },
+      {
+        "pct": 50,
+        "label": "In advance of first fix"
+      },
+      {
+        "pct": 35,
+        "label": "In advance of second fix"
+      },
+      {
+        "pct": 5,
+        "label": "On issue of the MCS certificate and certification"
+      }
+    ],
+    "extrasPresets": [],
+    "pdf": {
+      "notes": [
+        "Prices include the structural survey, G99 application to the DNO and MCS certification.",
+        "All solar equipment (panels, inverters, batteries and mounting) is supplied as stated or an equivalent of equal or greater specification.",
+        "Generation and savings are estimates, based on the stated assumptions; they are not guaranteed."
+      ]
+    }
   }
 }

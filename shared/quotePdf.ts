@@ -55,8 +55,37 @@ const C = {
 export const SCOPE_ROWS = ['address', 'roof', 'modules', 'inverter', 'battery', 'included', 'electrical', 'access', 'approvals'] as const;
 export type ScopeRow = (typeof SCOPE_ROWS)[number];
 
+/** One priced system: its scope, optional layout and production pages, and its costing */
+export interface QuoteSection {
+  /** e.g. "Option A – no battery"; shown on its pages when a quote has several options */
+  title?: string;
+  scope: {
+    heading: string;
+    /** Two lines per row */
+    rows: Record<ScopeRow, [string, string]>;
+    /** Follows "Final design and pricing: " */
+    footnote: string;
+  };
+  layout?: { line1: string; line2: string; image: { bytes: Uint8Array; type: 'png' | 'jpg' } };
+  production?: {
+    heading: string;
+    line: string;
+    monthlyKwh: number[];
+    /** Key figures shown as tiles under the chart */
+    stats?: { label: string; value: string }[];
+    notes: string[];
+  };
+  rows: { description: string; detail?: string; qty: number; unit: number; amount: number }[];
+  subtotal: number;
+  discount: number;
+  vatRate: number;
+  vat: number;
+  total: number;
+  payments: { pct: number; label: string; amount: number }[];
+}
+
 export interface QuotePdfData {
-  kind: 'developer' | 'residential';
+  kind: 'developer' | 'residential' | 'commercial';
   projectName: string;
   /** Person the quote is for */
   contact: string;
@@ -66,23 +95,11 @@ export interface QuotePdfData {
   /** Display date, e.g. "25 November 2026" */
   date: string;
   reference: string;
-  scope: {
-    heading: string;
-    /** Two lines per row */
-    rows: Record<ScopeRow, [string, string]>;
-    /** Follows "Final design and pricing: " */
-    footnote: string;
-  };
-  layout?: { line1: string; line2: string; image: { bytes: Uint8Array; type: 'png' | 'jpg' } };
-  production?: { heading: string; line: string; monthlyKwh: number[]; notes: string[] };
-  rows: { description: string; detail?: string; qty: number; unit: number; amount: number }[];
-  subtotal: number;
-  discount: number;
-  vatRate: number;
-  vat: number;
-  total: number;
+  /** One per option; developer and residential quotes have one */
+  sections: QuoteSection[];
+  /** Side-by-side summary after the options (several options only) */
+  comparison?: { columns: string[]; rows: { label: string; values: string[]; strong?: boolean }[]; notes: string[] };
   notes: string[];
-  payments: { pct: number; label: string; amount: number }[];
   terms: { exclusions: string; vat: string; payment: string };
 }
 
@@ -137,10 +154,13 @@ export async function buildQuotePdf(data: QuotePdfData, assets: PdfAssets): Prom
 
   drawCover(await copy(P.cover), data, f);
   for (const i of [P.about, P.services, P.solar]) await copy(i);
-  drawScope(await copy(P.scope), data, f);
-  if (data.layout) await drawLayout(await copy(P.layout), data.layout, f, doc);
-  if (data.production) drawProduction(await copy(P.production), data.production, f);
-  await drawCosting(data, f, () => copy(P.costing));
+  for (const s of data.sections) {
+    drawScope(await copy(P.scope), s, f);
+    if (s.layout) await drawLayout(await copy(P.layout), s.layout, f, doc);
+    if (s.production) drawProduction(await copy(P.production), s.production, f);
+    await drawCosting(data, s, f, () => copy(P.costing));
+  }
+  if (data.comparison && data.comparison.columns.length) await drawComparison(data, data.comparison, f, () => copy(P.costing));
   drawNotes(await copy(P.notes), data, f);
   await copy(P.work);
 
@@ -218,7 +238,7 @@ function drawCover(page: PDFPage, d: QuotePdfData, f: Fonts) {
   text(page, who, 95.9, 720, 10.5, f.regular, C.white, { max: 450 });
 }
 
-function drawScope(page: PDFPage, d: QuotePdfData, f: Fonts) {
+function drawScope(page: PDFPage, d: QuoteSection, f: Fonts) {
   text(page, d.scope.heading, 42, 205.5, 16, f.bold, C.heading, { max: 505 });
   const tops = [246.2, 289.0, 331.7, 374.5, 417.3, 460.0, 502.8, 545.6, 588.3];
   SCOPE_ROWS.forEach((key, i) => {
@@ -231,7 +251,7 @@ function drawScope(page: PDFPage, d: QuotePdfData, f: Fonts) {
   foot.slice(0, 2).forEach((l, i) => text(page, l, 42, 652 + i * 11, 8, f.regular, C.faint));
 }
 
-async function drawLayout(page: PDFPage, l: NonNullable<QuotePdfData['layout']>, f: Fonts, doc: PDFDocument) {
+async function drawLayout(page: PDFPage, l: NonNullable<QuoteSection['layout']>, f: Fonts, doc: PDFDocument) {
   text(page, l.line1, 42, 171.5, 13, f.regular, C.body, { max: 505 });
   text(page, l.line2, 42, 192.5, 13, f.regular, C.body, { max: 505 });
   const img = l.image.type === 'png' ? await doc.embedPng(l.image.bytes) : await doc.embedJpg(l.image.bytes);
@@ -245,7 +265,7 @@ async function drawLayout(page: PDFPage, l: NonNullable<QuotePdfData['layout']>,
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-function drawProduction(page: PDFPage, p: NonNullable<QuotePdfData['production']>, f: Fonts) {
+function drawProduction(page: PDFPage, p: NonNullable<QuoteSection['production']>, f: Fonts) {
   text(page, p.heading, 42, 200.5, 16, f.bold, C.heading, { max: 505 });
   text(page, p.line, 36.3, 257.5, 10.5, f.regular, C.body, { max: 510 });
 
@@ -267,7 +287,23 @@ function drawProduction(page: PDFPage, p: NonNullable<QuotePdfData['production']
     text(page, MONTHS[i], bx + bw / 2, base + 6, 8, f.regular, C.muted, { align: 'center' });
   });
 
-  let y = 540;
+  let y = 532;
+  if (p.stats?.length) {
+    // Key figures as tiles, up to three per row
+    const per = Math.min(3, p.stats.length);
+    const gap = 10;
+    const w = (509 - gap * (per - 1)) / per;
+    p.stats.forEach((s, i) => {
+      const col = i % per;
+      const row = Math.floor(i / per);
+      const tx = 36.3 + col * (w + gap);
+      const ty = y + row * 58;
+      roundRect(page, tx, ty, tx + w, ty + 48, { fill: C.tint, border: C.border, r: 8 });
+      text(page, s.label.toUpperCase(), tx + 12, ty + 10, 7, f.medium, C.muted, { max: w - 24 });
+      text(page, s.value, tx + 12, ty + 23, 14, f.bold, C.ink, { max: w - 24 });
+    });
+    y += Math.ceil(p.stats.length / per) * 58 + 8;
+  }
   for (const n of p.notes) {
     for (const l of wrap(n, f.regular, 9.5, 505)) {
       text(page, l, 36.3, y, 9.5, f.regular, C.body);
@@ -284,7 +320,7 @@ function drawNotes(page: PDFPage, d: QuotePdfData, f: Fonts) {
   text(page, line2, 42, 677, 8.5, f.regular, C.navy, { max: 510 });
 }
 
-async function drawCosting(d: QuotePdfData, f: Fonts, newPage: () => Promise<PDFPage>) {
+async function drawCosting(d: QuotePdfData, s: QuoteSection, f: Fonts, newPage: () => Promise<PDFPage>) {
   const X0 = 42;
   const X1 = 553;
   const BOTTOM = 725;
@@ -304,7 +340,7 @@ async function drawCosting(d: QuotePdfData, f: Fonts, newPage: () => Promise<PDF
   text(page, d.date, 465, y + 25, 9.5, f.medium, C.ink, { max: 85 });
   y += 78;
 
-  text(page, 'Cost summary', X0, y, 20, f.regular, C.ink);
+  text(page, s.title ? `Cost summary – ${s.title}` : 'Cost summary', X0, y, 20, f.regular, C.ink, { max: X1 - X0 });
   accentBar(page, X0, y + 30);
   y += 44;
 
@@ -320,7 +356,7 @@ async function drawCosting(d: QuotePdfData, f: Fonts, newPage: () => Promise<PDF
   header();
 
   // Rows (continue on further costing pages if needed)
-  for (const [i, r] of d.rows.entries()) {
+  for (const [i, r] of s.rows.entries()) {
     const detail = r.detail ? wrap(r.detail, f.regular, 8, 270) : [];
     const h = 22 + detail.length * 10;
     if (y + h > BOTTOM) {
@@ -341,12 +377,12 @@ async function drawCosting(d: QuotePdfData, f: Fonts, newPage: () => Promise<PDF
 
   // Notes + totals block, then payment schedule
   const notes = d.notes.flatMap((n) => wrap(n, f.regular, 8, 255));
-  const totals: [string, number][] = [['Subtotal ex VAT', d.subtotal]];
-  if (d.discount) totals.push(['Discount', -d.discount]);
-  totals.push([`VAT (${d.vatRate}%)`, d.vat]);
+  const totals: [string, number][] = [['Subtotal ex VAT', s.subtotal]];
+  if (s.discount) totals.push(['Discount', -s.discount]);
+  totals.push([`VAT (${s.vatRate}%)`, s.vat]);
   const notesH = 44 + notes.length * 11;
   const totalsH = totals.length * 24 + 34;
-  const payH = d.payments.length ? 34 + d.payments.length * 18 : 0;
+  const payH = s.payments.length ? 34 + s.payments.length * 18 : 0;
   const blockH = Math.max(notesH, totalsH) + 16 + payH;
   if (y + 16 + blockH > BOTTOM) {
     page = await newPage();
@@ -371,20 +407,65 @@ async function drawCosting(d: QuotePdfData, f: Fonts, newPage: () => Promise<PDF
   const by = y + totals.length * 24 + 2;
   roundRect(page, tx0, by, X1, by + 32, { fill: C.dark, r: 8 });
   text(page, 'TOTAL INC. VAT', tx0 + 14, by + 11, 9, f.bold, C.white);
-  text(page, money(d.total), X1 - 14, by + 10, 11, f.bold, C.limeText, { align: 'right' });
+  text(page, money(s.total), X1 - 14, by + 10, 11, f.bold, C.limeText, { align: 'right' });
   y += Math.max(notesH, totalsH) + 16;
 
   // Payment schedule
-  if (d.payments.length) {
+  if (s.payments.length) {
     text(page, 'Payment schedule', X0, y, 11, f.bold, C.ink);
     y += 18;
-    for (const p of d.payments) {
+    for (const p of s.payments) {
       text(page, `${p.pct}%`, X0, y, 9, f.bold, C.green);
       text(page, p.label, X0 + 36, y, 9, f.regular, C.ink, { max: 400 });
       text(page, money(p.amount), X1, y, 9, f.medium, C.ink, { align: 'right' });
       y += 14;
       hline(page, X0, X1, y - 2, C.rowLine);
       y += 4;
+    }
+  }
+}
+
+/** "Options at a glance": the options side by side, up to four per page */
+async function drawComparison(
+  d: QuotePdfData, c: NonNullable<QuotePdfData['comparison']>, f: Fonts, newPage: () => Promise<PDFPage>,
+) {
+  const X0 = 42;
+  const X1 = 553;
+  const labelW = 150;
+  for (let start = 0; start < c.columns.length; start += 4) {
+    const cols = c.columns.slice(start, start + 4);
+    const page = await newPage();
+    let y = 176;
+    text(page, 'Options at a glance', X0, y, 20, f.regular, C.ink);
+    accentBar(page, X0, y + 30);
+    y += 44;
+    text(page, [d.projectName, d.reference].filter(Boolean).join(' · '), X0, y, 9, f.regular, C.muted, { max: X1 - X0 });
+    y += 22;
+
+    const colW = (X1 - X0 - labelW) / cols.length;
+    const cx = (i: number) => X0 + labelW + colW * i + colW / 2;
+    roundRect(page, X0, y, X1, y + 26, { fill: C.dark, r: 6 });
+    cols.forEach((name, i) => text(page, name, cx(i), y + 9, 8.5, f.bold, C.white, { align: 'center', max: colW - 10 }));
+    y += 26;
+    c.rows.forEach((r, ri) => {
+      const vals = r.values.slice(start, start + 4);
+      const lines = vals.map((v) => wrap(v, f.regular, 8.5, colW - 12).slice(0, 3));
+      const h = 12 + Math.max(1, ...lines.map((l) => l.length)) * 11;
+      if (r.strong) roundRect(page, X0, y + 2, X1, y + h - 2, { fill: C.tint, border: C.border, r: 6 });
+      else if (ri % 2 === 1) page.drawRectangle({ x: X0, y: pageTop(page) - y - h, width: X1 - X0, height: h, color: C.tint });
+      text(page, r.label, X0 + 10, y + 7, 8.5, r.strong ? f.bold : f.medium, C.ink, { max: labelW - 16 });
+      lines.forEach((ls, i) => ls.forEach((l, j) =>
+        text(page, l, cx(i), y + 7 + j * 11, 8.5, r.strong ? f.bold : f.regular, r.strong ? C.green : C.ink, { align: 'center', max: colW - 12 })));
+      y += h;
+      if (!r.strong) hline(page, X0, X1, y, C.rowLine);
+    });
+    y += 16;
+    for (const n of c.notes) {
+      for (const l of wrap(n, f.regular, 8, X1 - X0)) {
+        text(page, l, X0, y, 8, f.regular, C.muted);
+        y += 11;
+      }
+      y += 3;
     }
   }
 }

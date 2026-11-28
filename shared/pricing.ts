@@ -128,7 +128,7 @@ export function multiPlotDiscount(plots: number, settings: Settings): number {
   return pct;
 }
 
-function priceHouseType(
+export function priceHouseType(
   ht: HouseTypeInput,
   catalog: Catalog,
   settings: Settings,
