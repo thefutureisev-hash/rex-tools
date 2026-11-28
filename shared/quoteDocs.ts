@@ -83,7 +83,7 @@ export function developerPdfData(
   const phases = uniq(inputs.map((ht) => ht.phase));
   const scaffold = inputs.some((ht) => ht.scaffoldPerPlot > 0) || result.projectLines.some((l) => /scaffold/i.test(l.description));
   const mcs = result.projectLines.some((l) => /mcs/i.test(l.description));
-  const g99 = result.projectLines.some((l) => /g99/i.test(l.description));
+  const g99 = result.g99Required;
   const address = input.project.siteAddress;
 
   const scopeRows: Record<ScopeRow, [string, string]> = {

@@ -29,6 +29,10 @@ Production: `npm run build && npm start` (serves the app and API on `PORT`, defa
   component lines keep their cost (shown with "Show costs & margin") to give the margin. Battery,
   scaffolding and extras are priced on top (cost + markup, or a fixed price per unit).
 - **MCS certification** is an optional extra: £400 cost, charged at £500 per unit.
+- **Safety net and minimum profit (developer):** profit is measured after a 10% safety net on all costs
+  (`developerPricing.contingencyPct`). If a quote's profit is below £1,800 (`minProjectProfit`), a
+  "Site set-up and mobilisation" line is added to reach it, rounded up to £50 (`topUpRounding`).
+- **G99** applications are done by REX at no charge: the app flags when one is needed but adds no cost or line.
 - **Electrical**: DC cable (metres per plot × £/100 m) plus a fixed per-plot amount for the DC isolator,
   generation meter and AC isolator with cabling. Work beyond the AC isolator is entered as an extra.
 - **Scaffolding** is entered per house type (often not needed), or as a whole-site extra.

@@ -145,6 +145,12 @@ export interface Settings {
   developerPricing: {
     perUnit: number;
     perPanel: number;
+    /** Safety net added to costs before profit is measured, percent */
+    contingencyPct: number;
+    /** A quote whose profit (after the safety net) is below this gets a set-up charge to reach it */
+    minProjectProfit: number;
+    /** The set-up charge is rounded up to a multiple of this */
+    topUpRounding: number;
     /** Added to perPanel for these roof types (e.g. in-roof) */
     roofAdjustmentPerPanel: Partial<Record<RoofType, number>>;
   };
@@ -158,9 +164,8 @@ export interface Settings {
   specificYield: Record<Orientation, number>;
   /** Max DC:AC ratio when sizing inverters */
   maxDcAcRatio: { default: number; E_W: number };
-  /** Single-phase export above this needs a G99 application (UK) */
+  /** Single-phase export above this needs a G99 application (UK); REX does it at no charge */
   g98LimitKw: number;
-  g99ApplicationCost: number;
   residential: import('./residential').ResidentialSettings;
 }
 
@@ -218,8 +223,17 @@ export interface QuoteResult {
     gross: number;
     margin: number;
     marginPct: number;
+    /** The safety net on costs */
+    contingency: number;
+    /** Net price less cost and safety net */
+    profit: number;
+    profitPct: number;
+    /** Set-up charge added to reach the minimum profit (0 if none) */
+    topUp: number;
     labourDiscountPct: number;
   };
+  /** A site needs a G99 application (done by REX at no charge) */
+  g99Required: boolean;
   availability: AvailabilityRow[];
   payments: { pct: number; label: string; amount: number }[];
   warnings: string[];

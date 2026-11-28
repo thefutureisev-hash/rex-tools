@@ -311,18 +311,33 @@ export function priceQuote(input: QuoteInput, catalog: Catalog, settings: Settin
     if (e.unitPrice != null) l.sell = round2(qty * e.unitPrice);
     projectLines.push(l);
   }
-  if (priced.some((p) => p.needsG99 && p.result.plots > 0)) {
-    projectLines.push(line(settings, 'extras', 'DNO G99 application', 1, settings.g99ApplicationCost));
-  }
+  // G99 applications are done by REX at no extra charge, so they are flagged but not priced
+  const g99Required = priced.some((p) => p.needsG99 && p.result.plots > 0);
 
   const cost = round2(houseTypes.reduce((s, h) => s + h.costTotal, 0) + projectLines.reduce((s, l) => s + l.cost, 0));
-  const subtotal = round2(houseTypes.reduce((s, h) => s + h.sellTotal, 0) + projectLines.reduce((s, l) => s + l.sell, 0));
+  // Safety net: profit is measured against cost plus a contingency
+  const contingencyPct = settings.developerPricing?.contingencyPct ?? 0;
+  const contingency = round2((cost * contingencyPct) / 100);
+  let subtotal = round2(houseTypes.reduce((s, h) => s + h.sellTotal, 0) + projectLines.reduce((s, l) => s + l.sell, 0));
   const discount = round2(
     Math.min(subtotal, input.discount.type === 'percent' ? (subtotal * input.discount.value) / 100 : input.discount.value),
   );
-  const net = round2(subtotal - discount);
+  let net = round2(subtotal - discount);
+
+  // Minimum profit per project: top up with a set-up charge when a small job falls short
+  const minProfit = settings.developerPricing?.minProjectProfit ?? 0;
+  const roundTo = settings.developerPricing?.topUpRounding || 1;
+  let topUp = 0;
+  if (minProfit > 0 && plots > 0 && net - cost - contingency < minProfit) {
+    topUp = Math.ceil((minProfit - (net - cost - contingency)) / roundTo) * roundTo;
+    projectLines.push({ description: 'Site set-up and mobilisation', category: 'extras', qty: 1, unitCost: 0, cost: 0, sell: topUp });
+    subtotal = round2(subtotal + topUp);
+    net = round2(net + topUp);
+  }
+
   const vat = round2((net * input.vatRate) / 100);
   const margin = round2(net - cost);
+  const profit = round2(net - cost - contingency);
 
   // Stock check across all plots
   const need = new Map<string, number>();
@@ -356,6 +371,9 @@ export function priceQuote(input: QuoteInput, catalog: Catalog, settings: Settin
   if (availability.some((a) => a.status === 'unknown')) {
     warnings.push('The supplier does not publish stock levels; confirm availability before ordering.');
   }
+  if (topUp > 0) {
+    warnings.push(`Minimum profit of £${minProfit.toLocaleString('en-GB')} not reached, so a £${topUp.toLocaleString('en-GB')} set-up charge has been added.`);
+  }
 
   const gross = round2(net + vat);
   const schedule = input.paymentSchedule?.length ? input.paymentSchedule : settings.developerPaymentSchedule ?? [];
@@ -380,8 +398,13 @@ export function priceQuote(input: QuoteInput, catalog: Catalog, settings: Settin
       gross,
       margin,
       marginPct: net > 0 ? round2((margin / net) * 100) : 0,
+      contingency,
+      profit,
+      profitPct: net > 0 ? round2((profit / net) * 100) : 0,
+      topUp,
       labourDiscountPct,
     },
+    g99Required,
     availability,
     warnings,
   };

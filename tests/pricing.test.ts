@@ -164,10 +164,51 @@ describe('priceQuote', () => {
     expect(h.lines.some((l) => l.description === 'Battery installation')).toBe(true);
   });
 
-  it('adds a G99 application once for large single-phase systems', () => {
+  it('flags G99 for large single-phase systems without charging for it', () => {
     const big = house({ panelCount: 12 }); // 5.16 kWp → 5 kW inverter
     const r = priceQuote(quote([big, { ...big, id: 'h2' }]), catalog, settings);
-    expect(r.projectLines.filter((l) => l.description === 'DNO G99 application')).toHaveLength(1);
+    expect(r.g99Required).toBe(true);
+    expect(r.projectLines.some((l) => /g99/i.test(l.description))).toBe(false);
+    expect(priceQuote(quote([house()]), catalog, settings).g99Required).toBe(false);
+  });
+
+  describe('safety net and minimum profit', () => {
+    const dp = settings.developerPricing;
+    const topUpLine = (r: ReturnType<typeof priceQuote>) => r.projectLines.find((l) => l.description === 'Site set-up and mobilisation');
+
+    it('measures profit after a safety net on all costs', () => {
+      const r = priceQuote(quote([house({ plots: 10 })]), catalog, settings);
+      expect(r.totals.contingency).toBeCloseTo((r.totals.cost * dp.contingencyPct) / 100, 1);
+      expect(r.totals.profit).toBeCloseTo(r.totals.net - r.totals.cost - r.totals.contingency, 1);
+    });
+
+    it('tops up a small single-unit job to the minimum profit', () => {
+      const r = priceQuote(quote([house({ plots: 1, panelCount: 2 })]), catalog, settings);
+      const line = topUpLine(r)!;
+      expect(line.sell).toBe(r.totals.topUp);
+      expect(line.sell % dp.topUpRounding).toBe(0);
+      expect(r.totals.profit).toBeGreaterThanOrEqual(dp.minProjectProfit);
+      expect(r.totals.profit - dp.minProjectProfit).toBeLessThan(dp.topUpRounding);
+      expect(r.warnings.some((w) => w.includes('set-up charge'))).toBe(true);
+    });
+
+    it('adds nothing when the job already makes the minimum', () => {
+      const r = priceQuote(quote([house({ plots: 10, panelCount: 6 })]), catalog, settings);
+      expect(topUpLine(r)).toBeUndefined();
+      expect(r.totals.topUp).toBe(0);
+      expect(r.totals.profit).toBeGreaterThanOrEqual(dp.minProjectProfit);
+    });
+
+    it('keeps the minimum even after a discount', () => {
+      const r = priceQuote(quote([house({ plots: 1, panelCount: 4 })], { discount: { type: 'percent', value: 20 } }), catalog, settings);
+      expect(r.totals.profit).toBeGreaterThanOrEqual(dp.minProjectProfit);
+    });
+
+    it('includes the top-up in VAT and the payment schedule', () => {
+      const r = priceQuote(quote([house({ plots: 1, panelCount: 2 })], { vatRate: 20 }), catalog, settings);
+      expect(r.totals.vat).toBeCloseTo(r.totals.net * 0.2, 2);
+      expect(r.payments.reduce((t, p) => t + p.amount, 0)).toBeCloseTo(r.totals.gross, 1);
+    });
   });
 
   it('multiplies per-plot extras by total plots', () => {

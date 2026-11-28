@@ -158,7 +158,6 @@
     "E_W": 1.5
   },
   "g98LimitKw": 3.68,
-  "g99ApplicationCost": 450,
   "residential": {
     "anchors": [
       [
@@ -265,7 +264,10 @@
     "perPanel": 450,
     "roofAdjustmentPerPanel": {
       "in_roof": 90
-    }
+    },
+    "contingencyPct": 10,
+    "minProjectProfit": 1800,
+    "topUpRounding": 50
   },
   "developerPaymentSchedule": [
     {
