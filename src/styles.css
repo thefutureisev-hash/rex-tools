@@ -174,3 +174,4 @@ button.primary:disabled { opacity: 0.6; cursor: default; }
 .good-text { color: var(--brand); }
 .notice-inline { background: var(--tint); color: var(--brand); font-size: 13px; padding: 6px 10px; border-radius: 6px; margin: 0 0 10px; }
 .upload-block .warn { margin: 0 0 10px; }
+.seg.presets { max-width: 320px; margin-bottom: 4px; }

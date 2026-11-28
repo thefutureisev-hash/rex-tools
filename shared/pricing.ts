@@ -213,12 +213,10 @@ function priceHouseType(
 
   // Electrical (to the AC isolator; anything further is entered as an extra)
   if (ht.panelCount > 0) {
-    const cable = Math.max(0, ht.dcCableMetres || 0);
-    if (cable > 0) {
-      lines.push(line(settings, 'electrical', 'DC solar cable (m)', cable, settings.electrical.dcCablePer100m / 100));
-    } else {
-      warnings.push('Enter the estimated DC cable length per plot.');
-    }
+    // DC cable: never less than the minimum run (default 100 m per unit)
+    const minCable = settings.electrical.minDcCableMetres ?? 0;
+    const cable = Math.max(minCable, ht.dcCableMetres || 0);
+    if (cable > 0) lines.push(line(settings, 'electrical', 'DC solar cable (m)', cable, settings.electrical.dcCablePer100m / 100));
     lines.push(line(settings, 'electrical', 'DC isolator, generation meter, AC isolator & cabling', 1, settings.electrical.fixedPerPlot));
   }
 

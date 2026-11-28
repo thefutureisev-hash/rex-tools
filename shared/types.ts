@@ -133,6 +133,8 @@ export interface Settings {
   /** One-click optional extras offered on the form, with our default cost and, optionally, a fixed price */
   optionalExtras: { description: string; cost: number; price?: number; per: 'plot' | 'project' }[];
   developerPaymentSchedule: PaymentStage[];
+  /** One-click alternative payment terms offered on developer quotes */
+  developerPaymentPresets: { name: string; stages: PaymentStage[] }[];
   /** Share of annual generation in each month, Jan–Dec (typical UK south-facing profile) */
   monthlyShare: number[];
   pdf: {
@@ -158,6 +160,8 @@ export interface Settings {
     /** DC isolator, generation meter, AC isolator and cabling, per plot */
     fixedPerPlot: number;
     dcCablePer100m: number;
+    /** Every unit is costed with at least this much DC cable */
+    minDcCableMetres: number;
   };
   perPlotCosts: { description: string; cost: number }[];
   /** kWh generated per kWp per year */

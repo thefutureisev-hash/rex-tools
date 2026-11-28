@@ -78,8 +78,9 @@ export function HouseTypeCard({ value, products, result, onChange, onRemove, onD
           </select>
         </label>
 
-        <label>DC cable per plot (m)
-          <input type="number" min={0} value={value.dcCableMetres || ''} placeholder="Estimate" onChange={(e) => set('dcCableMetres', +e.target.value)} />
+        <label>DC cable per plot (m, min 100)
+          <input type="number" min={100} value={value.dcCableMetres || ''} placeholder="100 (minimum)" onChange={(e) => set('dcCableMetres', +e.target.value)}
+            onBlur={() => { if ((value.dcCableMetres || 0) < 100) set('dcCableMetres', 100); }} />
         </label>
         <label>Scaffolding per plot (£ cost)
           <input type="number" min={0} value={value.scaffoldPerPlot || ''} placeholder="0 if not needed" onChange={(e) => set('scaffoldPerPlot', +e.target.value)} />

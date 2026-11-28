@@ -99,7 +99,8 @@
   },
   "electrical": {
     "fixedPerPlot": 100,
-    "dcCablePer100m": 84.15
+    "dcCablePer100m": 84.15,
+    "minDcCableMetres": 100
   },
   "perPlotCosts": [],
   "optionalExtras": [
@@ -244,7 +245,7 @@
     "cost": {
       "scaffold": 1000,
       "mcs": 400,
-      "dcCableMetres": 25,
+      "dcCableMetres": 100,
       "batteryPer5kWh": {
         "standard": 900,
         "sigenergy": 1500
@@ -272,11 +273,15 @@
   "developerPaymentSchedule": [
     {
       "pct": 60,
-      "label": "On acceptance of quotation"
+      "label": "In advance of first fix"
     },
     {
-      "pct": 40,
-      "label": "Prior to installation"
+      "pct": 30,
+      "label": "In advance of second fix"
+    },
+    {
+      "pct": 10,
+      "label": "On completion"
     }
   ],
   "pdf": {
@@ -340,5 +345,37 @@
     0.0658,
     0.0386,
     0.0271
+  ],
+  "developerPaymentPresets": [
+    {
+      "name": "60 / 30 / 10",
+      "stages": [
+        {
+          "pct": 60,
+          "label": "In advance of first fix"
+        },
+        {
+          "pct": 30,
+          "label": "In advance of second fix"
+        },
+        {
+          "pct": 10,
+          "label": "On completion"
+        }
+      ]
+    },
+    {
+      "name": "60 / 40",
+      "stages": [
+        {
+          "pct": 60,
+          "label": "In advance of first fix"
+        },
+        {
+          "pct": 40,
+          "label": "In advance of second fix"
+        }
+      ]
+    }
   ]
 }

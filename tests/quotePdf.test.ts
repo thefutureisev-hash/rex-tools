@@ -33,14 +33,14 @@ const devQuote = (houseTypes: HouseTypeInput[]): QuoteInput => ({
 });
 
 describe('quote PDF', () => {
-  it('builds a developer quote without the production page, with a 60/40 schedule', async () => {
+  it('builds a developer quote without the production page, with a 60/30/10 schedule', async () => {
     const q = devQuote([house()]);
     const r = priceQuote(q, catalog, settings);
-    expect(r.payments.map((p) => p.pct)).toEqual([60, 40]);
+    expect(r.payments.map((p) => p.pct)).toEqual([60, 30, 10]);
     const data = developerPdfData(q, r, settings, catalog);
     expect(data.rows[0]).toMatchObject({ qty: 8, unit: 3300, amount: 26400 });
     expect(data.scope.heading).toBe(`${r.houseTypes[0].kWp.toFixed(2)} kWp Solar PV system × 8`);
-    expect(data.terms.payment).toBe('60% on acceptance of quotation; 40% prior to installation');
+    expect(data.terms.payment).toContain('60/30/10%');
     // cover, about, services, solar, scope, costing, notes, recent work
     const pdf = await PDFDocument.load(await buildQuotePdf(data, await assets()));
     expect(pdf.getPageCount()).toBe(8);

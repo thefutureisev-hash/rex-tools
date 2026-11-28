@@ -27,7 +27,7 @@ export const defaultPanel = (products: Product[]) => {
 const newHouseType = (n: number, panelSku = ''): HouseTypeInput => ({
   id: uid(), name: `House type ${n}`, plots: 1, panelSku, panelCount: 8,
   roofType: 'pitched_tile', orientation: 'S', arrays: 1, phase: 1,
-  batterySku: null, inverterSku: null, dcCableMetres: 0, scaffoldPerPlot: 0,
+  batterySku: null, inverterSku: null, dcCableMetres: 100, scaffoldPerPlot: 0,
 });
 
 const blankQuote = (): QuoteInput => ({
@@ -45,7 +45,7 @@ function loadDraft(): QuoteInput {
     if (raw) {
       const q = JSON.parse(raw) as QuoteInput;
       // Fill in fields added since the draft was saved
-      q.houseTypes = q.houseTypes.map((h) => ({ ...h, dcCableMetres: h.dcCableMetres ?? 0, scaffoldPerPlot: h.scaffoldPerPlot ?? 0 }));
+      q.houseTypes = q.houseTypes.map((h) => ({ ...h, dcCableMetres: h.dcCableMetres || 100, scaffoldPerPlot: h.scaffoldPerPlot ?? 0 }));
       return q;
     }
   } catch { /* ignore */ }
@@ -253,6 +253,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
             <PaymentScheduleEditor
               value={quote.paymentSchedule}
               standard={settings?.developerPaymentSchedule ?? []}
+              presets={settings?.developerPaymentPresets}
               onChange={(v) => setQuote((q) => ({ ...q, paymentSchedule: v }))}
             />
           </section>

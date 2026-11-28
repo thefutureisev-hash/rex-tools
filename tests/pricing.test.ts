@@ -64,7 +64,7 @@ describe('priceQuote', () => {
     const expected =
       8 * 78 + 395 // panels + inverter (sample catalogue)
       + 8 * settings.mounting.pitched_tile.perPanel
-      + 20 * (settings.electrical.dcCablePer100m / 100) + settings.electrical.fixedPerPlot
+      + Math.max(20, settings.electrical.minDcCableMetres) * (settings.electrical.dcCablePer100m / 100) + settings.electrical.fixedPerPlot
       + labourFor(8, 'pitched_tile', settings) * (1 - pct / 100);
     expect(h.costPerPlot).toBeCloseTo(expected, 1);
     expect(h.costTotal).toBeCloseTo(h.costPerPlot * 10, 2);
@@ -142,13 +142,12 @@ describe('priceQuote', () => {
     expect(some.lines.find((l) => l.category === 'access')).toMatchObject({ cost: 1000, sell: 1150 });
   });
 
-  it('prices DC cable per metre and warns when it is missing', () => {
-    const r = priceQuote(quote([house({ dcCableMetres: 35 })]), catalog, settings).houseTypes[0];
-    expect(r.lines.find((l) => l.description === 'DC solar cable (m)')).toMatchObject({
-      qty: 35, cost: Math.round(35 * settings.electrical.dcCablePer100m) / 100,
-    });
-    const missing = priceQuote(quote([house({ dcCableMetres: 0 })]), catalog, settings).houseTypes[0];
-    expect(missing.warnings.some((w) => w.includes('DC cable'))).toBe(true);
+  it('prices DC cable per metre, never below the 100 m minimum', () => {
+    const cable = (m: number) => priceQuote(quote([house({ dcCableMetres: m })]), catalog, settings)
+      .houseTypes[0].lines.find((l) => l.description === 'DC solar cable (m)')!;
+    expect(cable(150)).toMatchObject({ qty: 150, cost: Math.round(150 * settings.electrical.dcCablePer100m) / 100 });
+    expect(cable(35).qty).toBe(100);
+    expect(cable(0).qty).toBe(100);
   });
 
   it('charges additional arrays on pitched roofs', () => {
