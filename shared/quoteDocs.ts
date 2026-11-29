@@ -70,8 +70,21 @@ export function hideDiscount(s: QuoteSection): QuoteSection {
   return { ...s, rows, subtotal, discount: 0, vat, total, payments: s.payments.map((p) => ({ ...p, amount: round2((total * p.pct) / 100) })) };
 }
 
-function finish(d: QuotePdfData, hide?: boolean): QuotePdfData {
-  if (!hide) return d;
+export const SITE_VISIT_NOTES = {
+  pending: 'This quotation has been prepared without a site visit, using assumptions about the roof, access and electrical installation. The price may vary slightly once a site visit has been carried out.',
+  done: 'This quotation follows our site visit and is final, subject to DNO approval.',
+};
+
+function finish(raw: QuotePdfData, o: { hideDiscount?: boolean; siteVisitDone?: boolean }): QuotePdfData {
+  const visit = o.siteVisitDone;
+  const d: QuotePdfData = {
+    ...raw,
+    notes: [visit ? SITE_VISIT_NOTES.done : SITE_VISIT_NOTES.pending, ...raw.notes],
+    sections: raw.sections.map((s) => (visit
+      ? { ...s, scope: { ...s.scope, footnote: 'final following our site visit, subject to DNO acceptance.' } }
+      : s)),
+  };
+  if (!o.hideDiscount) return d;
   const sections = d.sections.map(hideDiscount);
   const comparison = d.comparison && {
     ...d.comparison,
@@ -190,7 +203,7 @@ export function developerPdfData(
       vat: vatBasis(input.vatRate),
       payment: paymentTerms(result.payments),
     },
-  }, input.hideDiscount);
+  }, input);
 }
 
 export function residentialPdfData(
@@ -258,7 +271,7 @@ export function residentialPdfData(
       vat: vatBasis(input.vatRate),
       payment: paymentTerms(result.payments),
     },
-  }, input.hideDiscount);
+  }, input);
 }
 
 const gbp0 = (n: number) => `£${num(Math.round(n))}`;
@@ -376,5 +389,5 @@ export function commercialPdfData(
       vat: vatBasis(input.vatRate),
       payment: paymentTerms(payments),
     },
-  }, input.hideDiscount);
+  }, input);
 }

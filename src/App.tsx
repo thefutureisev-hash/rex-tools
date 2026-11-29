@@ -163,6 +163,10 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
               <label>Our reference<input value={quote.project.reference} onChange={(e) => setProject('reference', e.target.value)} /></label>
               <label>Site / development name<input value={quote.project.siteName} onChange={(e) => setProject('siteName', e.target.value)} /></label>
               <label>Site address<input value={quote.project.siteAddress} onChange={(e) => setProject('siteAddress', e.target.value)} /></label>
+              <label className="toggle span2 site-visit">
+                <input type="checkbox" checked={!!quote.siteVisitDone} onChange={(e) => setQuote((q) => ({ ...q, siteVisitDone: e.target.checked }))} />
+                {quote.siteVisitDone ? 'Site visit done: the quote is final, subject to DNO approval' : 'No site visit yet: the quote notes that assumptions were made and the price may vary slightly'}
+              </label>
               <label className="span2">Satellite panel layout for the quote (optional image)
                 <input type="file" accept="image/png,image/jpeg" onChange={async (e) => {
                   const file = e.target.files?.[0];

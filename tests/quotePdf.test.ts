@@ -107,6 +107,16 @@ describe('quote PDF', () => {
     expect(hidden.payments.reduce((t, p) => t + p.amount, 0)).toBeCloseTo(hidden.total, 1);
   });
 
+  it('notes when no site visit has been done, and says final when it has', () => {
+    const q = devQuote([house()]);
+    const r = priceQuote(q, catalog, settings);
+    const before = developerPdfData(q, r, settings, catalog);
+    expect(before.notes[0]).toMatch(/without a site visit/);
+    const after = developerPdfData({ ...q, siteVisitDone: true }, r, settings, catalog);
+    expect(after.notes[0]).toMatch(/final, subject to DNO approval/);
+    expect(after.sections[0].scope.footnote).toMatch(/final following our site visit/);
+  });
+
   it('uses a custom payment schedule when agreed', () => {
     const q = { ...devQuote([house()]), paymentSchedule: [{ pct: 100, label: 'On completion' }] };
     const r = priceQuote(q, catalog, settings);

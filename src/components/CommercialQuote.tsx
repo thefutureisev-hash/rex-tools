@@ -115,6 +115,10 @@ export function CommercialQuote({ catalog, settings }: { catalog: Catalog | null
                 <option value={1}>Single phase</option>
               </select>
             </label>
+              <label className="toggle span2 site-visit">
+                <input type="checkbox" checked={!!q.siteVisitDone} onChange={(e) => set('siteVisitDone', e.target.checked)} />
+                {q.siteVisitDone ? 'Site visit done: the quote is final, subject to DNO approval' : 'No site visit yet: the quote notes that assumptions were made and the price may vary slightly'}
+              </label>
           </div>
         </section>
 

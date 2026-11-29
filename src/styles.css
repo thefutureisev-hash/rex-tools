@@ -185,3 +185,4 @@ button.primary:disabled { opacity: 0.6; cursor: default; }
 .cost-input input:hover, .cost-input input:focus { border-color: var(--line); background: var(--card); }
 .cost-input.overridden input { font-weight: 600; color: var(--brand); border-color: var(--brand); }
 .internal .cost-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.site-visit { font-size: 13px; }

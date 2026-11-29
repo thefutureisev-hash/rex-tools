@@ -83,6 +83,8 @@ export interface CommercialInput {
   discount: { type: 'percent' | 'amount'; value: number };
   /** Build the discount into the line prices on the PDF instead of showing it */
   hideDiscount?: boolean;
+  /** A site visit has been done: the quote is final, subject to DNO */
+  siteVisitDone?: boolean;
   vatRate: number;
   paymentSchedule?: PaymentStage[] | null;
 }

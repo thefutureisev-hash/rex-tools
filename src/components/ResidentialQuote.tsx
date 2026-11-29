@@ -81,6 +81,10 @@ export function ResidentialQuote({ catalog, settings }: { catalog: Catalog | nul
             <label className="span2">Site address<input value={q.client.address} onChange={(e) => setClient('address', e.target.value)} /></label>
             <label>Email<input value={q.client.email} onChange={(e) => setClient('email', e.target.value)} /></label>
             <label>Our reference<input value={q.reference} onChange={(e) => set('reference', e.target.value)} /></label>
+              <label className="toggle span2 site-visit">
+                <input type="checkbox" checked={!!q.siteVisitDone} onChange={(e) => set('siteVisitDone', e.target.checked)} />
+                {q.siteVisitDone ? 'Site visit done: the quote is final, subject to DNO approval' : 'No site visit yet: the quote notes that assumptions were made and the price may vary slightly'}
+              </label>
           </div>
         </section>
 

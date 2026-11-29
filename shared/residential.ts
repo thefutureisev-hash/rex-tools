@@ -65,6 +65,8 @@ export interface ResidentialInput {
   discount: { type: 'percent' | 'amount'; value: number };
   /** Build the discount into the line prices on the PDF instead of showing it */
   hideDiscount?: boolean;
+  /** A site visit has been done: the quote is final, subject to DNO */
+  siteVisitDone?: boolean;
   vatRate: number;
   /** Manual internal cost per line, by line key */
   costOverrides?: Record<string, number>;
