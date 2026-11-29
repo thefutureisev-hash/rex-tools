@@ -11,6 +11,9 @@ import { PaymentScheduleEditor } from './components/PaymentScheduleEditor';
 import { CommercialQuote } from './components/CommercialQuote';
 import { ResidentialQuote } from './components/ResidentialQuote';
 import { Results } from './components/Results';
+import { SavedQuotes } from './components/SavedQuotes';
+import { SaveBar, useQuoteSaving, type IncomingQuote, type SaveContent } from './components/SaveBar';
+import { openQuote, type SavedQuoteSummary } from './quoteStore';
 
 const DRAFT_KEY = 'rex-quote-draft';
 
@@ -54,7 +57,7 @@ function loadDraft(): QuoteInput {
   return blankQuote();
 }
 
-type Tab = 'developer' | 'residential' | 'commercial' | 'admin';
+type Tab = 'developer' | 'residential' | 'commercial' | 'saved' | 'admin';
 
 export default function App({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   const isAdmin = user.role === 'admin';
@@ -68,7 +71,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
   const [tab, setTab] = useState<Tab>(() => {
     try {
       const t = localStorage.getItem('rex-tab');
-      return t === 'residential' || t === 'commercial' ? t : 'developer';
+      return t === 'residential' || t === 'commercial' || t === 'saved' ? t : 'developer';
     } catch { return 'developer'; }
   });
   useEffect(() => { try { localStorage.setItem('rex-tab', tab); } catch { /* ignore */ } }, [tab]);
@@ -108,7 +111,30 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
   }, [quote, catalog]);
 
   // The layout image stays in memory only (not saved with the draft)
-  const [layout, setLayout] = useState<{ bytes: Uint8Array; type: 'png' | 'jpg'; name: string } | null>(null);
+  const [layout, setLayout] = useState<{ bytes: Uint8Array; type: 'png' | 'jpg'; name?: string } | null>(null);
+  const devSaving = useQuoteSaving('developer');
+  const [incoming, setIncoming] = useState<IncomingQuote | null>(null);
+  const devContent = (): SaveContent | null => (result ? {
+    title: quote.project.siteName || quote.project.siteAddress || quote.project.clientName || 'Developer quote',
+    client: quote.project.clientName, reference: quote.project.reference, total: result.totals.gross,
+    input: quote, images: { layout },
+  } : null);
+  const openSaved = async (s: SavedQuoteSummary) => {
+    try {
+      const q = await openQuote(s.id);
+      if (q.kind === 'developer') {
+        setQuote({ ...blankQuote(), ...(q.input as QuoteInput) });
+        setLayout(q.images.layout ?? null);
+        devSaving.opened(s.id);
+      } else {
+        setIncoming({ kind: q.kind, id: s.id, input: q.input, images: q.images, n: Date.now() });
+      }
+      setTab(q.kind);
+      setError('');
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
   const setProject = (k: keyof QuoteInput['project'], v: string) =>
     setQuote((q) => ({ ...q, project: { ...q.project, [k]: v } }));
   const setHouse = (i: number, h: HouseTypeInput) =>
@@ -128,6 +154,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
           <button className={tab === 'residential' ? 'active' : ''} onClick={() => setTab('residential')}>Solar – Residential</button>
           <button className={tab === 'commercial' ? 'active' : ''} onClick={() => setTab('commercial')}>Solar – Commercial</button>
           <button disabled title="Coming next">EV charging</button>
+          <button className={tab === 'saved' ? 'active' : ''} onClick={() => setTab('saved')}>Saved quotes</button>
         </nav>
         {!IS_STATIC && (
           <div className="account">
@@ -140,7 +167,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
           <ConfirmButton
             label="New quote"
             confirmLabel="Click again to clear this quote"
-            onConfirm={() => setQuote({ ...blankQuote(), houseTypes: [newHouseType(1, firstPanel)] })}
+            onConfirm={() => { setQuote({ ...blankQuote(), houseTypes: [newHouseType(1, firstPanel)] }); setLayout(null); devSaving.reset(); }}
           />
         )}
       </header>
@@ -148,8 +175,9 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
       {error && <p className="error">{error}</p>}
       {notice && <p className="notice" onClick={() => setNotice('')}>{notice}</p>}
 
-      {tab === 'residential' && <ResidentialQuote catalog={catalog} settings={settings} />}
-      {tab === 'commercial' && <CommercialQuote catalog={catalog} settings={settings} />}
+      {tab === 'residential' && <ResidentialQuote catalog={catalog} settings={settings} incoming={incoming} />}
+      {tab === 'commercial' && <CommercialQuote catalog={catalog} settings={settings} incoming={incoming} />}
+      {tab === 'saved' && <SavedQuotes onOpen={openSaved} isAdmin={isAdmin} me={user.name || user.email} />}
       {tab === 'admin' && <AdminPage me={user} onDataChanged={() => { loadCatalog(true); fetchSettings().then(setSettings).catch(() => {}); }} />}
 
       {tab === 'developer' && (
@@ -274,13 +302,17 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
 
         <Results
           pdfButton={
+            <>
+            <SaveBar saving={devSaving} disabled={!result} content={devContent} />
             <GeneratePdfButton
+              onGenerated={() => { const c = devContent(); if (c) devSaving.save(c, { pdf: true }); }}
               project={quote.project.siteName || quote.project.clientName}
               disabled={!result || !catalog || !settings || result.totals.plots === 0}
               build={() => (result && catalog && settings
                 ? developerPdfData(quote, result, settings, catalog, layout ? { bytes: layout.bytes, type: layout.type } : undefined)
                 : null)}
             />
+            </>
           }
           result={result}
           catalog={catalog}

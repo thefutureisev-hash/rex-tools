@@ -9,6 +9,7 @@ import {
 } from './auth';
 import { checkTemplate } from '../shared/quotePdf';
 import { DIST_DIR, WELL_KNOWN_DIRS } from './paths';
+import { deleteQuote, getQuote, listQuotes, saveQuote } from './quotes';
 import { getSettings } from './settings';
 import { readPrivateFile, readPrivateJson, statPrivateFile, writePrivateFile, writePrivateJson } from './storage';
 import { clearCatalogCache, getCatalog } from './suppliers';
@@ -17,7 +18,10 @@ import { importMidsummerSheet } from './suppliers/midsummerProvider';
 export const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1); // behind Hostinger's proxy: real client IPs and HTTPS
-app.use(express.json({ limit: '1mb' }));
+// Saved quotes can carry site plan images, so they get a larger limit
+const smallJson = express.json({ limit: '1mb' });
+const largeJson = express.json({ limit: '25mb' });
+app.use((req, res, next) => (req.path.startsWith('/api/quotes/') ? largeJson : smallJson)(req, res, next));
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
@@ -38,6 +42,11 @@ app.post('/api/auth/setup', setup);
 app.use('/api', requireUser);
 
 app.post('/api/auth/password', setPassword);
+
+app.get('/api/quotes', listQuotes);
+app.get('/api/quotes/:id', getQuote);
+app.put('/api/quotes/:id', saveQuote);
+app.delete('/api/quotes/:id', deleteQuote);
 
 app.get('/api/catalog', async (req, res) => {
   res.json(await getCatalog(req.query.refresh === '1'));

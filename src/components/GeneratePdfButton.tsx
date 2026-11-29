@@ -2,7 +2,11 @@ import { useState } from 'react';
 import type { QuotePdfData } from '../../shared/quotePdf';
 import { makeQuotePdf, pdfFileName, saveFile } from '../pdf';
 
-export function GeneratePdfButton({ build, project, disabled }: { build: () => QuotePdfData | null; project: string; disabled?: boolean }) {
+export function GeneratePdfButton({ build, project, disabled, onGenerated }: {
+  build: () => QuotePdfData | null; project: string; disabled?: boolean;
+  /** Called once the PDF has been made (used to autosave the quote) */
+  onGenerated?: () => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   return (
@@ -17,7 +21,9 @@ export function GeneratePdfButton({ build, project, disabled }: { build: () => Q
           setBusy(true);
           setError('');
           try {
-            await saveFile(await makeQuotePdf(data), pdfFileName(project));
+            const pdf = await makeQuotePdf(data);
+            onGenerated?.();
+            await saveFile(pdf, pdfFileName(project));
           } catch (e) {
             setError((e as Error).message || 'Could not create the PDF.');
           } finally {

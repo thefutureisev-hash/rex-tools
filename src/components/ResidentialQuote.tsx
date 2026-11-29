@@ -9,6 +9,7 @@ import { ConfirmButton } from './ConfirmButton';
 import { CostInput, withOverride } from './CostInput';
 import { GeneratePdfButton } from './GeneratePdfButton';
 import { PaymentScheduleEditor } from './PaymentScheduleEditor';
+import { SaveBar, useQuoteSaving, takeIncoming, type IncomingQuote, type SaveContent } from './SaveBar';
 
 const DRAFT_KEY = 'rex-residential-draft';
 
@@ -34,13 +35,22 @@ function loadDraft(): ResidentialInput {
   return blank();
 }
 
-export function ResidentialQuote({ catalog, settings }: { catalog: Catalog | null; settings: Settings | null }) {
+export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Catalog | null; settings: Settings | null; incoming?: IncomingQuote | null }) {
   const [q, setQ] = useState<ResidentialInput>(loadDraft);
   const [result, setResult] = useState<ResidentialResult | null>(null);
   const [error, setError] = useState('');
   const [internal, setInternal] = useState(true);
   // The design image stays in memory only (not saved with the draft)
-  const [image, setImage] = useState<{ bytes: Uint8Array; type: 'png' | 'jpg'; name: string } | null>(null);
+  const [image, setImage] = useState<{ bytes: Uint8Array; type: 'png' | 'jpg'; name?: string } | null>(null);
+  const saving = useQuoteSaving('residential');
+  // A quote opened from the saved list
+  useEffect(() => {
+    const inc = takeIncoming(incoming, 'residential');
+    if (!inc) return;
+    setQ({ ...blank(), ...(inc.input as ResidentialInput) });
+    setImage(inc.images.layout ?? null);
+    saving.opened(inc.id);
+  }, [incoming?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const products = catalog?.products ?? [];
   const panels = products.filter((p) => p.category === 'panel').sort((a, b) => (a.watts ?? 0) - (b.watts ?? 0) || a.costPrice - b.costPrice);
@@ -63,6 +73,10 @@ export function ResidentialQuote({ catalog, settings }: { catalog: Catalog | nul
 
   const set = <K extends keyof ResidentialInput>(k: K, v: ResidentialInput[K]) => setQ((x) => ({ ...x, [k]: v }));
   const setClient = (k: keyof ResidentialInput['client'], v: string) => setQ((x) => ({ ...x, client: { ...x.client, [k]: v } }));
+  const content = (): SaveContent | null => (result ? {
+    title: q.client.address || q.client.name || 'Residential quote', client: q.client.name, reference: q.reference,
+    total: result.gross, input: q, images: { layout: image },
+  } : null);
   const panel = products.find((p) => p.sku === q.panelSku);
   const kWp = ((panel?.watts ?? 0) * Math.max(2, q.panelCount)) / 1000;
 
@@ -73,7 +87,7 @@ export function ResidentialQuote({ catalog, settings }: { catalog: Catalog | nul
         <section className="card">
           <div className="card-head">
             <h2>Client</h2>
-            <ConfirmButton label="New quote" confirmLabel="Click again to clear" onConfirm={() => setQ(blank(defaultPanel(products)))} />
+            <ConfirmButton label="New quote" confirmLabel="Click again to clear" onConfirm={() => { setQ(blank(defaultPanel(products))); setImage(null); saving.reset(); }} />
           </div>
           <div className="grid">
             <label>Name<input value={q.client.name} onChange={(e) => setClient('name', e.target.value)} /></label>
@@ -280,7 +294,9 @@ export function ResidentialQuote({ catalog, settings }: { catalog: Catalog | nul
                 ))}
               </tbody>
             </table>
+            <SaveBar saving={saving} disabled={!result} content={content} />
             <GeneratePdfButton
+              onGenerated={() => { const c = content(); if (c) saving.save(c, { pdf: true }); }}
               project={q.client.address || q.client.name}
               disabled={!catalog || !settings || result.kWp <= 0}
               build={() => (catalog && settings

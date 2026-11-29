@@ -11,11 +11,12 @@ import { ConfirmButton } from './ConfirmButton';
 import { CostInput, withOverride } from './CostInput';
 import { GeneratePdfButton } from './GeneratePdfButton';
 import { PaymentScheduleEditor } from './PaymentScheduleEditor';
+import { SaveBar, useQuoteSaving, takeIncoming, type IncomingQuote, type SaveContent } from './SaveBar';
 
 const DRAFT_KEY = 'rex-commercial-draft';
 const LETTERS = 'ABCDEFGHIJ';
 
-type Img = { bytes: Uint8Array; type: 'png' | 'jpg'; name: string };
+type Img = { bytes: Uint8Array; type: 'png' | 'jpg'; name?: string };
 
 /** Best-value panel (lowest £/W), any size, without a caveat */
 const commercialPanel = (products: Product[]) => {
@@ -53,13 +54,22 @@ const gbp = (n: number) => `£${n.toLocaleString('en-GB', { minimumFractionDigit
 const by = <T,>(f: (x: T) => number) => (a: T, b: T) => f(a) - f(b);
 const optNum = (v: string) => (v === '' ? null : +v);
 
-export function CommercialQuote({ catalog, settings }: { catalog: Catalog | null; settings: Settings | null }) {
+export function CommercialQuote({ catalog, settings, incoming }: { catalog: Catalog | null; settings: Settings | null; incoming?: IncomingQuote | null }) {
   const [q, setQ] = useState<CommercialInput>(loadDraft);
   const [result, setResult] = useState<CommercialResult | null>(null);
   const [error, setError] = useState('');
   const [internal, setInternal] = useState(true);
   // Site plans stay in memory only (not saved with the draft)
   const [images, setImages] = useState<Record<string, Img>>({});
+  const saving = useQuoteSaving('commercial');
+  // A quote opened from the saved list
+  useEffect(() => {
+    const inc = takeIncoming(incoming, 'commercial');
+    if (!inc) return;
+    setQ({ ...blank(settings), ...(inc.input as CommercialInput) });
+    setImages(inc.images);
+    saving.opened(inc.id);
+  }, [incoming?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const products = catalog?.products ?? [];
   const cs = settings?.commercial;
@@ -93,6 +103,11 @@ export function CommercialQuote({ catalog, settings }: { catalog: Catalog | null
   const setProject = (k: keyof CommercialInput['project'], v: string) => setQ((x) => ({ ...x, project: { ...x.project, [k]: v } }));
   const setOption = (i: number, o: CommercialOptionInput) => setQ((x) => ({ ...x, options: x.options.map((y, j) => (j === i ? o : y)) }));
   const firstPanel = commercialPanel(products);
+  const content = (): SaveContent | null => (result ? {
+    title: q.project.siteName || q.project.siteAddress || q.project.clientName || 'Commercial quote',
+    client: q.project.clientName, reference: q.project.reference,
+    total: result.options[0]?.gross ?? 0, input: q, images,
+  } : null);
 
   return (
     <main className="layout">
@@ -101,7 +116,7 @@ export function CommercialQuote({ catalog, settings }: { catalog: Catalog | null
         <section className="card">
           <div className="card-head">
             <h2>Project</h2>
-            <ConfirmButton label="New quote" confirmLabel="Click again to clear" onConfirm={() => { setQ(blank(settings, firstPanel)); setImages({}); }} />
+            <ConfirmButton label="New quote" confirmLabel="Click again to clear" onConfirm={() => { setQ(blank(settings, firstPanel)); setImages({}); saving.reset(); }} />
           </div>
           <div className="grid">
             <label>Client / company<input value={q.project.clientName} onChange={(e) => setProject('clientName', e.target.value)} /></label>
@@ -243,7 +258,9 @@ export function CommercialQuote({ catalog, settings }: { catalog: Catalog | null
                 </div>
               </>
             )}
+            <SaveBar saving={saving} disabled={!result} content={content} />
             <GeneratePdfButton
+              onGenerated={() => { const c = content(); if (c) saving.save(c, { pdf: true }); }}
               project={q.project.siteName || q.project.clientName}
               disabled={!settings || !result.options.some((o) => o.kWp > 0)}
               build={() => (settings

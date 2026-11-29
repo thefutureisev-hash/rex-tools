@@ -186,3 +186,10 @@ button.primary:disabled { opacity: 0.6; cursor: default; }
 .cost-input.overridden input { font-weight: 600; color: var(--brand); border-color: var(--brand); }
 .internal .cost-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .site-visit { font-size: 13px; }
+.save-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
+.warn-text { color: #b45309; }
+.link.strong { font-weight: 600; text-decoration: none; text-align: left; }
+.tag { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--bg); color: var(--muted); white-space: nowrap; }
+.tag.issued { background: var(--tint); color: var(--brand); }
+.tag.pending { background: #fef3c7; color: #92400e; }
+table.saved td { vertical-align: top; }

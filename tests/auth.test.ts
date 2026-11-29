@@ -71,6 +71,27 @@ describe('login', () => {
     expect((await call('/api/admin/extra-products', { json: { products: [] }, cookie: staff })).status).toBe(403);
   });
 
+  it('saves, lists, reopens and deletes quotes, with images kept separately', async () => {
+    const add = await call('/api/users', { json: { name: 'Jo', email: 'jo@example.com', role: 'staff', password: 'staff-password-2' }, cookie: admin });
+    expect(add.status).toBe(200);
+    const jo = (await call('/api/auth/login', { json: { email: 'jo@example.com', password: 'staff-password-2' } })).cookie!;
+    const body = { kind: 'commercial', title: 'Test House', client: 'Test Ltd', reference: 'C-1', total: 1234.5, input: { a: 1 }, images: { x: { type: 'png', data: 'AAAA' } } };
+    const first = await call('/api/quotes/q-test-1', { method: 'PUT', json: body, cookie: jo });
+    expect(first.body).toMatchObject({ status: 'draft', createdBy: 'Jo', hasImages: true });
+    const issued = await call('/api/quotes/q-test-1', { method: 'PUT', json: { ...body, pdf: true, images: null }, cookie: admin });
+    expect(issued.body).toMatchObject({ status: 'issued', createdBy: 'Jo', updatedBy: 'Admin', hasImages: true });
+    const list = await call('/api/quotes', { cookie: jo });
+    expect(list.body).toHaveLength(1);
+    expect(list.body[0].input).toBeUndefined();
+    const one = await call('/api/quotes/q-test-1', { cookie: jo });
+    expect(one.body).toMatchObject({ input: { a: 1 }, images: { x: { data: 'AAAA' } } });
+    expect((await call('/api/quotes/q-test-1', { method: 'PUT', json: { ...body, kind: 'developer' }, cookie: jo })).status).toBe(409);
+    expect((await call('/api/quotes/../users', { method: 'PUT', json: body, cookie: jo })).status).not.toBe(200);
+    expect((await call('/api/quotes/q-test-1', { method: 'DELETE', cookie: admin })).status).toBe(200);
+    expect((await call('/api/quotes', { cookie: jo })).body).toHaveLength(0);
+    expect((await call('/api/quotes')).status).toBe(401);
+  });
+
   it('never returns password hashes', async () => {
     const r = await call('/api/users', { cookie: admin });
     expect(JSON.stringify(r.body)).not.toMatch(/hash|salt/);

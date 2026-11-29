@@ -1,4 +1,4 @@
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DATA_DIR } from './paths';
 
@@ -17,8 +17,11 @@ export async function readPrivateJson<T>(name: string): Promise<T | null> {
 }
 
 export async function writePrivateJson(name: string, data: unknown) {
-  await mkdir(PRIVATE_DIR, { recursive: true });
-  await writeFile(path.join(PRIVATE_DIR, name), JSON.stringify(data, null, 1));
+  const file = path.join(PRIVATE_DIR, name);
+  await mkdir(path.dirname(file), { recursive: true });
+  // Write to a temporary file first, so a crash never leaves half a file
+  await writeFile(`${file}.tmp`, JSON.stringify(data, null, 1));
+  await rename(`${file}.tmp`, file);
 }
 
 export async function readPrivateFile(name: string): Promise<Buffer | null> {
