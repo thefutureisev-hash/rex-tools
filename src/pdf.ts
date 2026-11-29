@@ -1,35 +1,32 @@
 import bold from 'roboto-fontface/fonts/roboto/Roboto-Bold.woff?inline';
 import medium from 'roboto-fontface/fonts/roboto/Roboto-Medium.woff?inline';
 import regular from 'roboto-fontface/fonts/roboto/Roboto-Regular.woff?inline';
+import { buildEvPdf, type EvPdfData } from '../shared/evPdf';
 import { buildQuotePdf, type QuotePdfData } from '../shared/quotePdf';
 
 /** Builds the quote PDF in the browser and saves it. */
 
 const fromDataUri = (uri: string) => Uint8Array.from(atob(uri.slice(uri.indexOf(',') + 1)), (c) => c.charCodeAt(0));
 
-let template: Uint8Array | null = null;
-async function loadTemplate(): Promise<Uint8Array> {
-  if (template) return template;
-  if (__STATIC__) {
-    // The test page publishes the template as a file next to it
-    const r = await fetch('solar-quote-template.pdf');
-    if (!r.ok) throw new Error('Could not load the quotation template.');
-    template = new Uint8Array(await r.arrayBuffer());
-  } else {
-    const r = await fetch('/api/template/solar');
-    if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? 'Could not load the quotation template.');
-    template = new Uint8Array(await r.arrayBuffer());
-  }
-  return template;
+const templates: Partial<Record<'solar' | 'ev', Uint8Array>> = {};
+async function loadTemplate(kind: 'solar' | 'ev' = 'solar'): Promise<Uint8Array> {
+  const cached = templates[kind];
+  if (cached) return cached;
+  // The test page publishes the template as a file next to it
+  const r = await fetch(__STATIC__ ? (kind === 'ev' ? 'ev-quote-template.pdf' : 'solar-quote-template.pdf') : `/api/template/${kind}`);
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? 'Could not load the quotation template.');
+  return (templates[kind] = new Uint8Array(await r.arrayBuffer()));
 }
 
+const fonts = () => ({ regular: fromDataUri(regular), medium: fromDataUri(medium), bold: fromDataUri(bold) });
+
 export async function makeQuotePdf(data: QuotePdfData): Promise<Blob> {
-  const bytes = await buildQuotePdf(data, {
-    template: await loadTemplate(),
-    regular: fromDataUri(regular),
-    medium: fromDataUri(medium),
-    bold: fromDataUri(bold),
-  });
+  const bytes = await buildQuotePdf(data, { template: await loadTemplate('solar'), ...fonts() });
+  return new Blob([bytes as BlobPart], { type: 'application/pdf' });
+}
+
+export async function makeEvPdf(data: EvPdfData): Promise<Blob> {
+  const bytes = await buildEvPdf(data, { template: await loadTemplate('ev'), ...fonts() });
   return new Blob([bytes as BlobPart], { type: 'application/pdf' });
 }
 

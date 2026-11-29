@@ -3,7 +3,7 @@
  * placeholder text, then saves it to PRICE_DATA_DIR/templates/solar-quote-template.pdf
  * (and prints where it went). Upload that file on the Team & data page.
  *
- *   PRICE_DATA_DIR=... npx tsx scripts/prepare-template.mts <template.pdf>
+ *   PRICE_DATA_DIR=... npx tsx scripts/prepare-template.mts <template.pdf> [solar|ev]
  *
  * Each area in TEMPLATE.patches (shared/quotePdf.ts) is rebuilt from the pixels just
  * left of it, which keeps flat backgrounds and horizontal edges intact.
@@ -17,18 +17,23 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PDFDocument } from 'pdf-lib';
 import { PRIVATE_DIR, writePrivateFile } from '../server/storage';
+import { EV_TEMPLATE } from '../shared/evPdf';
 import { pageTop, TEMPLATE } from '../shared/quotePdf';
 
 const src = process.argv[2];
-if (!src) throw new Error('Usage: prepare-template.mts <template.pdf>');
+if (!src) throw new Error('Usage: prepare-template.mts <template.pdf> [solar|ev]');
+const kind = process.argv[3] ?? 'solar';
+const T = kind === 'ev'
+  ? { id: EV_TEMPLATE.id, pageCount: EV_TEMPLATE.pageCount, patches: EV_TEMPLATE.patches, file: EV_TEMPLATE.file }
+  : { id: TEMPLATE.id, pageCount: 11, patches: TEMPLATE.patches, file: 'templates/solar-quote-template.pdf' };
 const work = await mkdtemp(path.join(tmpdir(), 'rex-template-'));
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 const doc = await PDFDocument.load(await readFile(src));
 const pages = doc.getPages();
-if (pages.length !== 11) console.warn(`Expected 11 pages, found ${pages.length}: check TEMPLATE.pages.`);
+if (pages.length !== T.pageCount) console.warn(`Expected ${T.pageCount} pages, found ${pages.length}: check the template layout.`);
 
-for (const [index, boxes] of Object.entries(TEMPLATE.patches)) {
+for (const [index, boxes] of Object.entries(T.patches)) {
   const i = Number(index);
   const png = path.join(work, `page-${i}`);
   execFileSync('pdftoppm', ['-r', '300', '-png', '-f', String(i + 1), '-l', String(i + 1), '-singlefile', src, png]);
@@ -44,6 +49,6 @@ for (const [index, boxes] of Object.entries(TEMPLATE.patches)) {
   }
 }
 
-doc.setSubject(TEMPLATE.id); // marks the file as the prepared template
-await writePrivateFile('templates/solar-quote-template.pdf', await doc.save({ updateFieldAppearances: false }));
-console.log(`Saved ${path.join(PRIVATE_DIR, 'templates/solar-quote-template.pdf')}`);
+doc.setSubject(T.id); // marks the file as the prepared template
+await writePrivateFile(T.file, await doc.save({ updateFieldAppearances: false }));
+console.log(`Saved ${path.join(PRIVATE_DIR, T.file)}`);

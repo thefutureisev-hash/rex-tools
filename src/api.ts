@@ -111,11 +111,12 @@ export interface DataStatus {
   midsummer: { priceDate: string | null; products: number; updatedAt?: string } | null;
   template: { bytes: number; updatedAt: string; problem: string | null } | null;
   extraProducts: { products: number; updatedAt?: string } | null;
+  evTemplate: { bytes: number; updatedAt: string; problem: string | null } | null;
 }
 export const getDataStatus = () => api<DataStatus>('/api/admin/data-status');
 
 export const uploadMidsummer = (file: File) => upload<UploadSummary>('/api/suppliers/midsummer/upload', file);
-export const uploadTemplate = (file: File) => upload<{ bytes: number }>('/api/admin/template', file);
+export const uploadTemplate = (file: File) => upload<{ bytes: number; kind: 'solar' | 'ev' }>('/api/admin/template', file);
 export const uploadExtraProducts = (file: File) => upload<{ products: number }>('/api/admin/extra-products', file);
 
 const gbp = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' });

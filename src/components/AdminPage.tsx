@@ -124,6 +124,7 @@ function DataFiles({ onDataChanged }: { onDataChanged: () => void }) {
   const ms = status?.midsummer;
   const tpl = status?.template;
   const extra = status?.extraProducts;
+  const evTpl = status?.evTemplate;
   return (
     <>
       {loadError && <p className="warn">Could not read what is loaded: {loadError}</p>}
@@ -138,10 +139,15 @@ function DataFiles({ onDataChanged }: { onDataChanged: () => void }) {
         after={() => { load(); onDataChanged(); }}
       />
       <UploadRow
-        label="Quotation template (prepared PDF)"
+        label="Quotation templates (prepared PDFs: solar or EV)"
         accept=".pdf,application/pdf"
-        current={status ? (tpl ? (tpl.problem ? `Wrong file loaded: ${tpl.problem}` : `Loaded: ${(tpl.bytes / 1_048_576).toFixed(1)} MB (uploaded ${when(tpl.updatedAt)})`) : 'Not uploaded yet') : 'Checking…'}
-        upload={async (f) => { await uploadTemplate(f); return 'Done: quotation template saved.'; }}
+        current={status
+          ? [
+              `Solar: ${tpl ? (tpl.problem ? `wrong file loaded: ${tpl.problem}` : `loaded ${(tpl.bytes / 1_048_576).toFixed(1)} MB (uploaded ${when(tpl.updatedAt)})`) : 'not uploaded yet'}`,
+              `EV: ${evTpl ? (evTpl.problem ? `wrong file loaded: ${evTpl.problem}` : `loaded ${(evTpl.bytes / 1_048_576).toFixed(1)} MB (uploaded ${when(evTpl.updatedAt)})`) : 'not uploaded yet'}`,
+            ].join(' · ')
+          : 'Checking…'}
+        upload={async (f) => { const r = await uploadTemplate(f); return `Done: ${r.kind === 'ev' ? 'EV' : 'solar'} quotation template saved.`; }}
         after={() => { load(); onDataChanged(); }}
       />
       <UploadRow

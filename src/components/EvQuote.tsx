@@ -4,6 +4,9 @@ import type { Settings } from '../../shared/types';
 import { money, num, uid } from '../api';
 import { ConfirmButton } from './ConfirmButton';
 import { CostInput, withOverride } from './CostInput';
+import { evPdfData } from '../../shared/quoteDocs';
+import { makeEvPdf } from '../pdf';
+import { GeneratePdfButton } from './GeneratePdfButton';
 import { PaymentScheduleEditor } from './PaymentScheduleEditor';
 import { SaveBar, takeIncoming, useQuoteSaving, type IncomingQuote, type SaveContent } from './SaveBar';
 
@@ -32,12 +35,15 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
   const [q, setQ] = useState<EvInput>(loadDraft);
   const [internal, setInternal] = useState(true);
   const saving = useQuoteSaving('ev');
+  // The site plan stays in memory (and is saved with the quote), not in the draft
+  const [image, setImage] = useState<{ bytes: Uint8Array; type: 'png' | 'jpg'; name?: string } | null>(null);
   const ev = settings?.ev;
 
   useEffect(() => {
     const inc = takeIncoming(incoming, 'ev');
     if (!inc) return;
     setQ({ ...blank(settings), ...(inc.input as EvInput) });
+    setImage(inc.images.sitePlan ?? null);
     saving.opened(inc.id);
   }, [incoming?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(q)); } catch { /* ignore */ } }, [q]);
@@ -50,7 +56,7 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
     set('extras', q.extras.map((x, j) => (j === i ? { ...x, [k]: k === 'description' ? v : +v } : x)));
   const content = (): SaveContent | null => (result ? {
     title: q.client.address || q.client.name || 'EV charger quote', client: q.client.name, reference: q.reference,
-    total: result.gross, input: q, images: {},
+    total: result.gross, input: q, images: { sitePlan: image },
   } : null);
 
   if (!ev) return <main className="layout"><p className="muted">Loading…</p></main>;
@@ -61,7 +67,7 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
         <section className="card">
           <div className="card-head">
             <h2>Client</h2>
-            <ConfirmButton label="New quote" confirmLabel="Click again to clear" onConfirm={() => { setQ(blank(settings)); saving.reset(); }} />
+            <ConfirmButton label="New quote" confirmLabel="Click again to clear" onConfirm={() => { setQ(blank(settings)); setImage(null); saving.reset(); }} />
           </div>
           <div className="grid">
             <label>Name<input value={q.client.name} onChange={(e) => setClient('name', e.target.value)} /></label>
@@ -92,6 +98,14 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
             </label>
             <label>Number of chargers
               <input type="number" min={1} value={q.qty} onChange={(e) => set('qty', Math.max(1, +e.target.value))} />
+            </label>
+            <label className="span2">Site plan for the quote (optional image)
+              <input type="file" accept="image/png,image/jpeg" onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) { setImage(null); return; }
+                setImage({ bytes: new Uint8Array(await file.arrayBuffer()), type: file.type === 'image/png' ? 'png' : 'jpg', name: file.name });
+              }} />
+              {image && <span className="small muted">{image.name ?? 'Site plan'} · <button type="button" className="link" onClick={() => setImage(null)}>Remove</button></span>}
             </label>
           </div>
           <p className="muted small">
@@ -200,7 +214,12 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
               </tbody>
             </table>
             <SaveBar saving={saving} content={content} />
-            <p className="muted small">The EV quote PDF is coming next, from the EV quotation template.</p>
+            <GeneratePdfButton
+              project={q.client.address || q.client.name || 'EV charger'}
+              disabled={!result.charger || !settings}
+              make={async () => (settings ? makeEvPdf(evPdfData(q, result, settings, image ? { bytes: image.bytes, type: image.type } : undefined)) : null)}
+              onGenerated={() => { const c = content(); if (c) saving.save(c, { pdf: true }); }}
+            />
             {result.warnings.map((w) => <p key={w} className="warn">{w}</p>)}
           </>
         )}

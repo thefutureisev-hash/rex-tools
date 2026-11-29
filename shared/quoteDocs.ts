@@ -1,6 +1,8 @@
 import { effectivePanels, ORIENTATION_LABELS, ROOF_LABELS } from './pricing';
 import type { QuotePdfData, QuoteSection, ScopeRow } from './quotePdf';
 import type { CommercialInput, CommercialResult } from './commercial';
+import type { EvInput, EvResult } from './ev';
+import type { EvPdfData } from './evPdf';
 import type { ResidentialInput, ResidentialResult } from './residential';
 import type { Catalog, Orientation, PaymentStage, Product, QuoteInput, QuoteResult, RoofType, Settings } from './types';
 
@@ -390,4 +392,69 @@ export function commercialPdfData(
       payment: paymentTerms(payments),
     },
   }, input);
+}
+
+export function evPdfData(input: EvInput, result: EvResult, settings: Settings, sitePlan?: Image, date = new Date()): EvPdfData {
+  const c = result.charger;
+  const qty = result.qty;
+  const phase = c?.power === 22 ? 'three-phase' : 'single-phase';
+  const chargers = c ? `${qty > 1 ? `${qty} × ` : ''}${c.brand} ${c.power} kW smart charger${qty > 1 ? 's' : ''}` : 'EV charger';
+  const extras = input.extras.filter((x) => x.description).map((x) => x.description);
+  const address = input.client.address;
+  const until = new Date(date.getTime() + settings.pdf.validityDays * 86_400_000);
+
+  let rows = result.lines.map((l) => ({ description: l.description, detail: l.detail, qty: l.qty, amount: l.amount }));
+  let { subtotal, discount, vat, gross: total } = result;
+  let payments = result.payments;
+  if (input.hideDiscount && discount && subtotal) {
+    const factor = (subtotal - discount) / subtotal;
+    rows = rows.map((r) => ({ ...r, amount: Math.round(r.amount * factor * 100) / 100 }));
+    subtotal = Math.round(rows.reduce((t, r) => t + r.amount, 0) * 100) / 100;
+    discount = 0;
+    vat = Math.round(subtotal * input.vatRate) / 100;
+    total = Math.round((subtotal + vat) * 100) / 100;
+    payments = payments.map((p) => ({ ...p, amount: Math.round(total * p.pct) / 100 }));
+  }
+
+  return {
+    clientName: input.client.name,
+    address,
+    date: longDate(date),
+    reference: input.reference,
+    scope: {
+      intro: [
+        `The client is looking to install ${chargers} at ${address || 'their property'}.`,
+        `The proposed ${c ? `${c.brand} ${c.power} kW` : ''} ${phase} charger is a smart charger with app control and scheduling, so charging can be timed for cheaper off-peak electricity.`,
+        `The charger will be connected to the property’s ${c?.power === 22 ? 'three-phase ' : ''}supply, with the installation including the required cabling, protection, testing, commissioning and certification.`,
+      ],
+      summary: [
+        { heading: 'Project summary', text: `Supply & install of ${chargers}, wall mounted at the agreed location${extras.length ? `, plus: ${extras.join('; ')}` : ''}.` },
+        { heading: 'Electrical works', text: 'A dedicated circuit from the consumer unit with the required protection, cabling to the charger location, testing, commissioning and certification, and notification to the DNO.' },
+        { heading: 'Warranty', text: 'All our works are guaranteed for 2 years from date of completion of installation; EV charging units covered by 3 years manufacturer warranty.' },
+      ],
+      works: [
+        `Supply and installation of ${chargers}.`,
+        'Dedicated circuit, cabling and protection from the consumer unit to the charger.',
+        ...extras.map((x) => `${x}.`),
+        'Testing, commissioning, certification, app set-up and handover.',
+        'DNO notification.',
+      ],
+      assumptions: [
+        input.siteVisitDone ? SITE_VISIT_NOTES.done : SITE_VISIT_NOTES.pending,
+        ...settings.ev.pdf.notes,
+      ].join(' '),
+    },
+    sitePlan,
+    rows,
+    subtotal,
+    discount,
+    vatRate: input.vatRate,
+    vat,
+    total,
+    pricingNotes: [
+      `This quotation is valid for ${settings.pdf.validityDays} days, until ${longDate(until)}.`,
+      input.siteVisitDone ? 'Final following our site visit, subject to DNO approval.' : 'Prepared without a site visit; the price may vary slightly once a visit has been carried out.',
+    ],
+    payments,
+  };
 }

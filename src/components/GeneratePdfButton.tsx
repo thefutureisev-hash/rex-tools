@@ -2,8 +2,11 @@ import { useState } from 'react';
 import type { QuotePdfData } from '../../shared/quotePdf';
 import { makeQuotePdf, pdfFileName, saveFile } from '../pdf';
 
-export function GeneratePdfButton({ build, project, disabled, onGenerated }: {
-  build: () => QuotePdfData | null; project: string; disabled?: boolean;
+export function GeneratePdfButton({ build, make, project, disabled, onGenerated }: {
+  build?: () => QuotePdfData | null;
+  /** Makes the PDF directly (EV quotes use their own template) */
+  make?: () => Promise<Blob | null>;
+  project: string; disabled?: boolean;
   /** Called once the PDF has been made (used to autosave the quote) */
   onGenerated?: () => void;
 }) {
@@ -16,12 +19,12 @@ export function GeneratePdfButton({ build, project, disabled, onGenerated }: {
         className="primary"
         disabled={disabled || busy}
         onClick={async () => {
-          const data = build();
-          if (!data) return;
           setBusy(true);
           setError('');
           try {
-            const pdf = await makeQuotePdf(data);
+            const data = build?.();
+            const pdf = make ? await make() : data ? await makeQuotePdf(data) : null;
+            if (!pdf) return;
             onGenerated?.();
             await saveFile(pdf, pdfFileName(project));
           } catch (e) {

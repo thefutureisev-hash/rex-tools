@@ -8,6 +8,7 @@ import {
   addUser, listUsers, login, logout, me, removeUser, requireAdmin, requireUser, setPassword, setup,
 } from './auth';
 import { checkTemplate } from '../shared/quotePdf';
+import { checkEvTemplate, EV_TEMPLATE } from '../shared/evPdf';
 import { DIST_DIR, WELL_KNOWN_DIRS } from './paths';
 import { deleteQuote, getQuote, listQuotes, saveQuote } from './quotes';
 import { getSettings } from './settings';
@@ -54,6 +55,15 @@ app.get('/api/catalog', async (req, res) => {
 
 app.get('/api/settings', async (_req, res) => {
   res.json(await getSettings());
+});
+
+app.get('/api/template/ev', async (_req, res) => {
+  const pdf = await readPrivateFile(EV_TEMPLATE.file);
+  if (!pdf) {
+    res.status(404).json({ error: 'The EV quotation template has not been uploaded yet (Team & data page).' });
+    return;
+  }
+  res.type('application/pdf').send(pdf);
 });
 
 app.get('/api/template/solar', async (_req, res) => {
@@ -107,13 +117,15 @@ app.post('/api/users/:id/password', requireAdmin, setPassword);
 app.get('/api/admin/data-status', requireAdmin, async (_req, res) => {
   const ms = await readPrivateJson<{ priceDate?: string; importedAt?: string; products: unknown[] }>('midsummer.json');
   const extra = await readPrivateJson<{ products: unknown[] }>('extra-products.json');
-  const [msFile, tpl, extraFile] = await Promise.all([
+  const [msFile, tpl, extraFile, evTpl] = await Promise.all([
     statPrivateFile('midsummer.json'), statPrivateFile('templates/solar-quote-template.pdf'), statPrivateFile('extra-products.json'),
+    statPrivateFile(EV_TEMPLATE.file),
   ]);
   res.json({
     midsummer: ms ? { priceDate: ms.priceDate ?? null, products: ms.products.length, updatedAt: ms.importedAt ?? msFile?.updatedAt } : null,
     template: tpl ? { ...tpl, problem: await checkTemplate(new Uint8Array((await readPrivateFile('templates/solar-quote-template.pdf'))!)) } : null,
     extraProducts: extra ? { products: extra.products.length, updatedAt: extraFile?.updatedAt } : null,
+    evTemplate: evTpl ? { ...evTpl, problem: await checkEvTemplate(new Uint8Array((await readPrivateFile(EV_TEMPLATE.file))!)) } : null,
   });
 });
 
@@ -141,13 +153,20 @@ app.post('/api/admin/template', requireAdmin, raw, async (req, res) => {
     res.status(400).json({ error: 'That is not a PDF file.' });
     return;
   }
-  const problem = await checkTemplate(new Uint8Array(body));
+  // Either prepared template: solar or EV, told apart by the mark prepare-template writes
+  const bytes = new Uint8Array(body);
+  if (!(await checkEvTemplate(bytes))) {
+    await writePrivateFile(EV_TEMPLATE.file, body);
+    res.json({ ok: true, bytes: body.length, kind: 'ev' });
+    return;
+  }
+  const problem = await checkTemplate(bytes);
   if (problem) {
-    res.status(400).json({ error: problem });
+    res.status(400).json({ error: `${problem} (or "REX EV template (prepared).pdf" for EV quotes)` });
     return;
   }
   await writePrivateFile('templates/solar-quote-template.pdf', body);
-  res.json({ ok: true, bytes: body.length });
+  res.json({ ok: true, bytes: body.length, kind: 'solar' });
 });
 
 // Products missing from the supplier sheet ({ priceDate, products: [...] })
