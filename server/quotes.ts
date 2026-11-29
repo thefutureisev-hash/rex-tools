@@ -9,7 +9,7 @@ import { PRIVATE_DIR, readPrivateJson, writePrivateJson } from './storage';
  * file so the list stays quick to read.
  */
 
-export type QuoteKind = 'developer' | 'residential' | 'commercial';
+export type QuoteKind = 'developer' | 'residential' | 'commercial' | 'ev';
 
 export interface SavedQuoteSummary {
   id: string;
@@ -36,7 +36,7 @@ export interface SavedQuote extends SavedQuoteSummary {
 
 export type SavedImages = Record<string, { type: 'png' | 'jpg'; name?: string; data: string }>;
 
-const KINDS: QuoteKind[] = ['developer', 'residential', 'commercial'];
+const KINDS: QuoteKind[] = ['developer', 'residential', 'commercial', 'ev'];
 const validId = (id: unknown): id is string => typeof id === 'string' && /^[a-z0-9-]{6,40}$/i.test(id);
 const file = (id: string) => `quotes/${id}.json`;
 const imageFile = (id: string) => `quotes/${id}.images.json`;

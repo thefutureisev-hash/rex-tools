@@ -44,7 +44,7 @@ export interface Catalog {
 
 export type RoofType = 'pitched_tile' | 'pitched_slate' | 'in_roof' | 'flat' | 'metal';
 export type Orientation = 'S' | 'SE_SW' | 'E_W' | 'E' | 'W' | 'N';
-export type ProjectType = 'developer' | 'residential' | 'commercial';
+export type ProjectType = 'developer' | 'residential' | 'commercial' | 'ev';
 
 export interface HouseTypeInput {
   id: string;
@@ -191,6 +191,7 @@ export interface Settings {
   g98LimitKw: number;
   residential: import('./residential').ResidentialSettings;
   commercial: import('./commercial').CommercialSettings;
+  ev: import('./ev').EvSettings;
 }
 
 // ---------- Result ----------

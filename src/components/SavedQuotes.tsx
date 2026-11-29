@@ -3,7 +3,7 @@ import { money } from '../api';
 import { deleteQuote, listQuotes, syncOutbox, type QuoteKind, type SavedQuoteSummary } from '../quoteStore';
 import { ConfirmButton } from './ConfirmButton';
 
-const KIND_LABEL: Record<QuoteKind, string> = { developer: 'Developer', residential: 'Residential', commercial: 'Commercial' };
+const KIND_LABEL: Record<QuoteKind, string> = { developer: 'Developer', residential: 'Residential', commercial: 'Commercial', ev: 'EV charging' };
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 export function SavedQuotes({ onOpen, isAdmin, me }: { onOpen: (q: SavedQuoteSummary) => void; isAdmin: boolean; me: string }) {

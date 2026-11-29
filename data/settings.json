@@ -514,5 +514,67 @@
         "Generation and savings are estimates, based on the stated assumptions; they are not guaranteed."
       ]
     }
+  },
+  "ev": {
+    "chargers": [
+      {
+        "id": "easee-7",
+        "brand": "Easee",
+        "name": "7kW smart charger",
+        "power": 7,
+        "cost": 385
+      },
+      {
+        "id": "nexblue-7",
+        "brand": "NexBlue",
+        "name": "7kW smart charger",
+        "power": 7,
+        "cost": 350
+      },
+      {
+        "id": "easee-22",
+        "brand": "Easee",
+        "name": "22kW smart charger",
+        "power": 22,
+        "cost": 580
+      },
+      {
+        "id": "nexblue-22",
+        "brand": "NexBlue",
+        "name": "22kW smart charger",
+        "power": 22,
+        "cost": 480
+      }
+    ],
+    "standard": {
+      "7": {
+        "materials": 100,
+        "labour": 220,
+        "profit": 250
+      },
+      "22": {
+        "materials": 200,
+        "labour": 220,
+        "profit": 350
+      }
+    },
+    "vatRate": 20,
+    "paymentSchedule": [
+      {
+        "pct": 50,
+        "label": "Deposit on acceptance"
+      },
+      {
+        "pct": 50,
+        "label": "On completion"
+      }
+    ],
+    "extrasPresets": [],
+    "pdf": {
+      "notes": [
+        "The charger is supplied as stated or an equivalent of equal or greater specification.",
+        "A standard installation assumes a suitable existing supply and consumer unit; any additional works are listed separately."
+      ]
+    }
   }
 }
