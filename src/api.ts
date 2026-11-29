@@ -12,14 +12,24 @@ export const IS_STATIC = !!staticData;
 /** Fired when the server says the session has ended, so the app can show the sign-in screen. */
 export const authEvents = new EventTarget();
 
+/** The server couldn't be reached (no connection) */
+export class OfflineError extends Error {
+  constructor() { super('You are offline, or the server cannot be reached.'); this.name = 'OfflineError'; }
+}
+
 /** fetch for the API: JSON in and out, readable errors, and sign-out on 401. */
 async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const { json, ...rest } = init;
-  const r = await fetch(path, {
+  let r: Response;
+  try {
+    r = await fetch(path, {
     credentials: 'same-origin',
     ...rest,
     ...(json !== undefined ? { method: rest.method ?? 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(json) } : {}),
-  });
+    });
+  } catch {
+    throw new OfflineError();
+  }
   if (r.status === 401 && !path.startsWith('/api/auth/')) authEvents.dispatchEvent(new Event('unauthorized'));
   const body = await r.json().catch(() => null);
   if (!r.ok) throw new Error(body?.error ?? `Request failed (${r.status})`);
@@ -32,7 +42,11 @@ export interface User { id: string; email: string; name: string; role: 'admin' |
 
 export const getMe = () => api<{ user: User | null; setupNeeded: boolean }>('/api/auth/me');
 export const signIn = (email: string, password: string) => api<{ user: User }>('/api/auth/login', { json: { email, password } });
-export const signOut = () => api('/api/auth/logout', { method: 'POST' });
+export const signOut = async () => {
+  // Forget the cached price list and sign-in on this device
+  navigator.serviceWorker?.controller?.postMessage('clear-data');
+  return api('/api/auth/logout', { method: 'POST' });
+};
 export const runSetup = (d: { code: string; name: string; email: string; password: string }) => api<{ user: User }>('/api/auth/setup', { json: d });
 export const changeOwnPassword = (current: string, password: string) => api('/api/auth/password', { json: { current, password } });
 export const listUsers = () => api<User[]>('/api/users');
@@ -42,30 +56,42 @@ export const resetPassword = (id: string, password: string) => api(`/api/users/$
 
 // ---------- pricing ----------
 
+// The last price list and settings loaded, so quotes can be priced on this device when offline
+let lastCatalog: Catalog | null = null;
+let lastSettings: Settings | null = null;
+const offlineError = (e: unknown) => e instanceof OfflineError;
+
+/** Price on the server; if it can't be reached, price here with the same rules */
+async function priceRemoteOrLocal<I, R>(path: string, input: I, local: (i: I, c: Catalog, s: Settings) => R): Promise<R> {
+  if (staticData) return local(input, staticData.catalog, staticData.settings);
+  try {
+    return await api<R>(path, { json: input });
+  } catch (e) {
+    if (offlineError(e) && lastCatalog && lastSettings) return local(input, lastCatalog, lastSettings);
+    throw e;
+  }
+}
+
 export async function fetchCatalog(refresh = false): Promise<Catalog> {
   if (staticData) return staticData.catalog;
-  return api<Catalog>(`/api/catalog${refresh ? '?refresh=1' : ''}`);
+  lastCatalog = await api<Catalog>(`/api/catalog${refresh ? '?refresh=1' : ''}`);
+  return lastCatalog;
 }
 
-export async function calculateResidential(input: ResidentialInput): Promise<ResidentialResult> {
-  if (staticData) return priceResidential(input, staticData.catalog, staticData.settings);
-  return api<ResidentialResult>('/api/residential/calculate', { json: input });
-}
+export const calculateResidential = (input: ResidentialInput) =>
+  priceRemoteOrLocal<ResidentialInput, ResidentialResult>('/api/residential/calculate', input, priceResidential);
 
-export async function calculateCommercial(input: CommercialInput): Promise<CommercialResult> {
-  if (staticData) return priceCommercial(input, staticData.catalog, staticData.settings);
-  return api<CommercialResult>('/api/commercial/calculate', { json: input });
-}
+export const calculateCommercial = (input: CommercialInput) =>
+  priceRemoteOrLocal<CommercialInput, CommercialResult>('/api/commercial/calculate', input, priceCommercial);
 
 export async function fetchSettings(): Promise<Settings> {
   if (staticData) return staticData.settings;
-  return api<Settings>('/api/settings');
+  lastSettings = await api<Settings>('/api/settings');
+  return lastSettings;
 }
 
-export async function calculate(input: QuoteInput): Promise<QuoteResult> {
-  if (staticData) return priceQuote(input, staticData.catalog, staticData.settings);
-  return api<QuoteResult>('/api/quote/calculate', { json: input });
-}
+export const calculate = (input: QuoteInput) =>
+  priceRemoteOrLocal<QuoteInput, QuoteResult>('/api/quote/calculate', input, priceQuote);
 
 // ---------- admin uploads ----------
 

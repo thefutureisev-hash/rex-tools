@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { IS_STATIC } from '../api';
 import { encodeImages, newQuoteId, saveQuote, type ImageData, type QuoteKind } from '../quoteStore';
 
 export interface SaveContent {
@@ -66,6 +67,7 @@ export function SaveBar({ saving, content, disabled }: {
   content: () => SaveContent | null;
   disabled?: boolean;
 }) {
+  if (IS_STATIC) return null;
   const run = (o: { asNew?: boolean } = {}) => { const c = content(); if (c) saving.save(c, o); };
   return (
     <div className="save-bar">

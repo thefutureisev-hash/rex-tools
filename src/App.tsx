@@ -5,6 +5,7 @@ import { HouseTypeCard } from './components/HouseTypeCard';
 import { developerPdfData } from '../shared/quoteDocs';
 import { AdminPage } from './components/AdminPage';
 import { ConfirmButton } from './components/ConfirmButton';
+import { ConnectionStatus } from './components/ConnectionStatus';
 import { withOverride } from './components/CostInput';
 import { GeneratePdfButton } from './components/GeneratePdfButton';
 import { PaymentScheduleEditor } from './components/PaymentScheduleEditor';
@@ -154,8 +155,9 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
           <button className={tab === 'residential' ? 'active' : ''} onClick={() => setTab('residential')}>Solar – Residential</button>
           <button className={tab === 'commercial' ? 'active' : ''} onClick={() => setTab('commercial')}>Solar – Commercial</button>
           <button disabled title="Coming next">EV charging</button>
-          <button className={tab === 'saved' ? 'active' : ''} onClick={() => setTab('saved')}>Saved quotes</button>
+          {!IS_STATIC && <button className={tab === 'saved' ? 'active' : ''} onClick={() => setTab('saved')}>Saved quotes</button>}
         </nav>
+        {!IS_STATIC && <ConnectionStatus />}
         {!IS_STATIC && (
           <div className="account">
             <button className={`link${tab === 'admin' ? ' current' : ''}`} onClick={() => setTab('admin')}>{isAdmin ? 'Team & data' : 'Account'}</button>
