@@ -6,12 +6,12 @@
  * - Price list, settings, template and sign-in state: network first, last copy offline.
  * - Everything else under /api: network only (saving offline is handled by the app).
  */
-const SHELL = 'rex-shell-v1';
+const SHELL = 'rex-shell-v2';
 const DATA = 'rex-data-v1';
 const OFFLINE_API = ['/api/catalog', '/api/settings', '/api/template/solar', '/api/auth/me'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'])).catch(() => {}));
+  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['/', '/manifest.json', '/icon-192.png', '/icon-512.png'])).catch(() => {}));
   self.skipWaiting();
 });
 
