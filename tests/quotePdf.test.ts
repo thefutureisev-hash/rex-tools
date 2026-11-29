@@ -94,6 +94,19 @@ describe('quote PDF', () => {
       .rejects.toThrow(/out of date or wrong/);
   });
 
+  it('can build the discount into the line prices instead of showing it', () => {
+    const q = { ...devQuote([house()]), discount: { type: 'percent' as const, value: 10 }, vatRate: 20 };
+    const r = priceQuote(q, catalog, settings);
+    const shown = developerPdfData(q, r, settings, catalog).sections[0];
+    const hidden = developerPdfData({ ...q, hideDiscount: true }, r, settings, catalog).sections[0];
+    expect(shown.discount).toBeGreaterThan(0);
+    expect(hidden.discount).toBe(0);
+    expect(hidden.subtotal).toBeCloseTo(r.totals.net, 0);
+    expect(hidden.rows.reduce((t, x) => t + x.amount, 0)).toBeCloseTo(hidden.subtotal, 2);
+    expect(hidden.total).toBeCloseTo(hidden.subtotal * 1.2, 2);
+    expect(hidden.payments.reduce((t, p) => t + p.amount, 0)).toBeCloseTo(hidden.total, 1);
+  });
+
   it('uses a custom payment schedule when agreed', () => {
     const q = { ...devQuote([house()]), paymentSchedule: [{ pct: 100, label: 'On completion' }] };
     const r = priceQuote(q, catalog, settings);

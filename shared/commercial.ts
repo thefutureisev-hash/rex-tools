@@ -79,6 +79,8 @@ export interface CommercialInput {
   importRate: number;
   exportRate: number;
   discount: { type: 'percent' | 'amount'; value: number };
+  /** Build the discount into the line prices on the PDF instead of showing it */
+  hideDiscount?: boolean;
   vatRate: number;
   paymentSchedule?: PaymentStage[] | null;
 }

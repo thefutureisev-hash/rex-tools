@@ -246,6 +246,9 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
                   </select>
                 </div>
               </label>
+            <label className="toggle span2">
+              <input type="checkbox" checked={!!quote.hideDiscount} onChange={(e) => setQuote((q) => ({ ...q, hideDiscount: e.target.checked }))} /> Hide the discount on the PDF (prices shown already reduced)
+            </label>
               <label>VAT rate
                 <select value={quote.vatRate} onChange={(e) => setQuote((q) => ({ ...q, vatRate: +e.target.value }))}>
                   <option value={0}>0% (new-build / energy-saving materials)</option>

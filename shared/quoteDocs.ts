@@ -51,6 +51,37 @@ const approvals = (g99: boolean): [string, string] => [
   'Planning and landlord permissions by the client, where needed',
 ];
 
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * "Hide discount": the discount is built into each line's price instead of being shown
+ * as a separate line. VAT and payments are worked out again from the reduced lines.
+ */
+export function hideDiscount(s: QuoteSection): QuoteSection {
+  if (!s.discount || !s.subtotal) return s;
+  const factor = (s.subtotal - s.discount) / s.subtotal;
+  const rows = s.rows.map((r) => {
+    const unit = round2(r.unit * factor);
+    return { ...r, unit, amount: round2(unit * r.qty) };
+  });
+  const subtotal = round2(rows.reduce((t, r) => t + r.amount, 0));
+  const vat = round2((subtotal * s.vatRate) / 100);
+  const total = round2(subtotal + vat);
+  return { ...s, rows, subtotal, discount: 0, vat, total, payments: s.payments.map((p) => ({ ...p, amount: round2((total * p.pct) / 100) })) };
+}
+
+function finish(d: QuotePdfData, hide?: boolean): QuotePdfData {
+  if (!hide) return d;
+  const sections = d.sections.map(hideDiscount);
+  const comparison = d.comparison && {
+    ...d.comparison,
+    rows: d.comparison.rows.map((r) =>
+      r.label === 'Price ex VAT' ? { ...r, values: sections.map((s) => `£${num(Math.round(s.subtotal))}`) }
+        : r.strong ? { ...r, values: sections.map((s) => `£${num(Math.round(s.total))}`) } : r),
+  };
+  return { ...d, sections, comparison };
+}
+
 export function developerPdfData(
   rawInput: QuoteInput, result: QuoteResult, settings: Settings, catalog: Catalog, layoutImage?: Image, date = new Date(),
 ): QuotePdfData {
@@ -122,7 +153,7 @@ export function developerPdfData(
   };
 
   const totalPanels = inputs.reduce((s, ht, i) => s + ht.panelCount * houseTypes[i].plots, 0);
-  return {
+  return finish({
     kind: 'developer',
     projectName: input.project.siteName || input.project.clientName,
     contact: input.project.contactName ?? '',
@@ -159,7 +190,7 @@ export function developerPdfData(
       vat: vatBasis(input.vatRate),
       payment: paymentTerms(result.payments),
     },
-  };
+  }, input.hideDiscount);
 }
 
 export function residentialPdfData(
@@ -174,7 +205,7 @@ export function residentialPdfData(
   const yieldPerKwp = settings.specificYield[orientation];
   const extras = input.extras.filter((x) => x.description).map((x) => x.description);
 
-  return {
+  return finish({
     kind: 'residential',
     projectName: input.client.address || input.client.name,
     contact: input.client.name,
@@ -227,7 +258,7 @@ export function residentialPdfData(
       vat: vatBasis(input.vatRate),
       payment: paymentTerms(result.payments),
     },
-  };
+  }, input.hideDiscount);
 }
 
 const gbp0 = (n: number) => `£${num(Math.round(n))}`;
@@ -329,7 +360,7 @@ export function commercialPdfData(
     : undefined;
 
   const payments = options[0]?.payments ?? [];
-  return {
+  return finish({
     kind: 'commercial',
     projectName: input.project.siteName || input.project.clientName,
     contact: input.project.contactName,
@@ -345,5 +376,5 @@ export function commercialPdfData(
       vat: vatBasis(input.vatRate),
       payment: paymentTerms(payments),
     },
-  };
+  }, input.hideDiscount);
 }

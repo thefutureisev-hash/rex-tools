@@ -180,6 +180,9 @@ export function ResidentialQuote({ catalog, settings }: { catalog: Catalog | nul
                 </select>
               </div>
             </label>
+            <label className="toggle span2">
+              <input type="checkbox" checked={!!q.hideDiscount} onChange={(e) => set('hideDiscount', e.target.checked)} /> Hide the discount on the PDF (prices shown already reduced)
+            </label>
             <label>VAT rate
               <select value={q.vatRate} onChange={(e) => set('vatRate', +e.target.value)}>
                 <option value={0}>0% (residential solar &amp; batteries)</option>

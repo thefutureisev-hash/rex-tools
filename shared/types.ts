@@ -98,6 +98,8 @@ export interface QuoteInput {
   houseTypes: HouseTypeInput[];
   extras: ExtraInput[];
   discount: { type: 'percent' | 'amount'; value: number };
+  /** Build the discount into the line prices on the PDF instead of showing it */
+  hideDiscount?: boolean;
   vatRate: number;
   /** Override the automatic multi-plot labour discount (percent); null = automatic */
   labourDiscountPct?: number | null;

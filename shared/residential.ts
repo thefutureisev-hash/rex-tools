@@ -63,6 +63,8 @@ export interface ResidentialInput {
   /** Extras at selling price */
   extras: { id: string; description: string; price: number }[];
   discount: { type: 'percent' | 'amount'; value: number };
+  /** Build the discount into the line prices on the PDF instead of showing it */
+  hideDiscount?: boolean;
   vatRate: number;
   /** Payment stages for this quote; null = the default residential schedule */
   paymentSchedule?: PaymentStage[] | null;
