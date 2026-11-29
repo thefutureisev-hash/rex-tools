@@ -88,6 +88,16 @@ describe('commercial pricing', () => {
     expect(r.warnings.some((w) => /Pylon/.test(w))).toBe(false);
   });
 
+  it('lets any cost line be overridden, including the commercial project costs', () => {
+    const r0 = priceCommercial(quote([option()]), catalog, settings).options[0];
+    const key = 'AC electrical works – labour';
+    expect(r0.costLines.find((l) => l.key === key)!.cost).toBe(2000);
+    const r = priceCommercial(quote([option({ costOverrides: { [key]: 3000, labour: 500 } })]), catalog, settings).options[0];
+    const lab0 = r0.costLines.find((l) => l.key === 'labour')!.cost;
+    expect(r.cost).toBeCloseTo(r0.cost + 1000 + 500 - lab0, 2);
+    expect(r.costLines.find((l) => l.key === key)!.overridden).toBe(true);
+  });
+
   it('builds a PDF with pages for each option and a comparison page', async () => {
     const q = quote([option(), option({ id: 'b', name: 'Option B', panelCount: 60 })]);
     const r = priceCommercial(q, catalog, settings);

@@ -1,8 +1,11 @@
 import { type ReactNode, useState } from 'react';
 import type { Catalog, Line, QuoteResult } from '../../shared/types';
 import { IS_STATIC, money, num } from '../api';
+import { CostInput } from './CostInput';
 
-function LineTable({ lines, internal, multiplier }: { lines: Line[]; internal: boolean; multiplier?: number }) {
+function LineTable({ lines, internal, multiplier, onOverride }: {
+  lines: Line[]; internal: boolean; multiplier?: number; onOverride?: (key: string, v: number | null) => void;
+}) {
   return (
     <table className="lines">
       <thead>
@@ -18,7 +21,13 @@ function LineTable({ lines, internal, multiplier }: { lines: Line[]; internal: b
           <tr key={i} className={l.category === 'package' ? 'pkg' : l.sell === 0 ? 'component' : ''}>
             <td>{l.description}</td>
             <td className="n">{num(l.qty)}</td>
-            {internal && <td className="n muted">{l.category === 'package' ? '' : money(l.cost)}</td>}
+            {internal && (
+              <td className="n muted">
+                {l.category === 'package' ? '' : onOverride && l.key
+                  ? <CostInput value={l.cost} overridden={l.overridden} standard={l.standardCost} onSet={(v) => onOverride(l.key!, v)} />
+                  : money(l.cost)}
+              </td>
+            )}
             <td className="n">{l.sell === 0 && l.cost > 0 ? 'incl.' : money(l.sell)}</td>
           </tr>
         ))}
@@ -35,9 +44,11 @@ interface Props {
   uploading: boolean;
   canUpload?: boolean;
   pdfButton?: ReactNode;
+  /** Override a cost line of a house type (per plot) */
+  onOverride?: (houseTypeId: string, key: string, v: number | null) => void;
 }
 
-export function Results({ result, catalog, onRefresh, onUpload, uploading, canUpload, pdfButton }: Props) {
+export function Results({ result, catalog, onRefresh, onUpload, uploading, canUpload, pdfButton, onOverride }: Props) {
   const [internal, setInternal] = useState(true);
   const [open, setOpen] = useState<string | null>(null);
   if (!result) return <aside className="results"><p className="muted">Calculating…</p></aside>;
@@ -66,7 +77,8 @@ export function Results({ result, catalog, onRefresh, onUpload, uploading, canUp
           </button>
           {open === h.id && (
             <>
-              <LineTable lines={h.lines} internal={internal} multiplier={h.plots} />
+              <LineTable lines={h.lines} internal={internal} multiplier={h.plots} onOverride={onOverride && ((k, v) => onOverride(h.id, k, v))} />
+              {internal && onOverride && <p className="muted small">Costs are per plot. Click a cost to change it for this quote; ↺ restores the standard figure.</p>}
               {internal && <p className="muted small">{h.inverterReason}</p>}
             </>
           )}

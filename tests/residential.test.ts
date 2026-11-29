@@ -97,3 +97,14 @@ describe('priceResidential', () => {
     expect(r.warnings.some((w) => w.includes('outside'))).toBe(true);
   });
 });
+
+describe('residential cost overrides', () => {
+  it('itemises the cost and lets a line be overridden', () => {
+    const r0 = priceResidential(input(), catalog, settings);
+    const labour = r0.cost!.breakdown.find((l) => l.key === 'labour')!;
+    const r = priceResidential(input({ costOverrides: { labour: 1500 } }), catalog, settings);
+    expect(r.cost!.breakdown.find((l) => l.key === 'labour')!.amount).toBe(1500);
+    expect(r.cost!.total).toBeCloseTo(r0.cost!.total + 1500 - labour.amount, 2);
+    expect(r.net).toBe(r0.net);
+  });
+});

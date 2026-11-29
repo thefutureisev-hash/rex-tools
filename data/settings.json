@@ -461,11 +461,15 @@
         "cost": 750
       },
       {
-        "description": "AC switchgear, protection and metering",
-        "cost": 625
+        "description": "AC electrical works – labour",
+        "cost": 2000
       },
       {
-        "description": "Additional cabling and containment allowance",
+        "description": "AC electrical materials (switchgear, protection, metering, AC cabling)",
+        "cost": 1000
+      },
+      {
+        "description": "DC containment, fixings and sundries allowance",
         "cost": 600
       },
       {

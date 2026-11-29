@@ -1,4 +1,4 @@
-import { effectivePanels, MIN_PANELS, priceHouseType, round2 } from './pricing';
+import { applyCostOverrides, effectivePanels, MIN_PANELS, priceHouseType, round2 } from './pricing';
 import type { Catalog, HouseTypeInput, Line, Orientation, PaymentStage, Product, RoofType, Settings } from './types';
 
 /**
@@ -67,6 +67,8 @@ export interface CommercialOptionInput {
   /** Share of generation used on site, percent; null = default */
   selfConsumptionPct: number | null;
   extras: CommercialExtra[];
+  /** Manual cost per line, by line key, replacing the standard cost */
+  costOverrides?: Record<string, number>;
 }
 
 export interface CommercialInput {
@@ -177,9 +179,11 @@ export function priceCommercialOption(
     const b = costLines.find((l) => l.category === 'battery' && l.sku === battery!.sku);
     if (b) { b.qty = batteryQty; b.cost = round2(b.unitCost * batteryQty); }
   }
+  const engineLines = costLines.length;
   for (const c of s.projectCosts) {
-    costLines.push({ description: c.description, category: 'labour', qty: 1, unitCost: c.cost, cost: c.cost, sell: 0 });
+    costLines.push({ description: c.description, category: 'labour', qty: 1, unitCost: c.cost, cost: c.cost, sell: 0, key: c.description });
   }
+  applyCostOverrides(costLines, o.costOverrides, engineSettings);
   warnings.push(...full.warnings.filter((w) => !/G99 application is needed/.test(w)));
 
   const kWp = full.kWp;
@@ -190,8 +194,9 @@ export function priceCommercialOption(
   let batteryCost = 0;
   if (battery) {
     const { result: solarOnly } = priceHouseType(ht(false), catalog, engineSettings, 0, 1);
+    applyCostOverrides(solarOnly.lines, o.costOverrides, engineSettings);
     const total = (ls: Line[]) => ls.reduce((t, l) => t + l.cost, 0);
-    batteryCost = round2(total(costLines) - total(solarOnly.lines) - s.projectCosts.reduce((t, c) => t + c.cost, 0));
+    batteryCost = round2(total(costLines.slice(0, engineLines)) - total(solarOnly.lines));
   }
 
   if (kWp > 0 && kWp < s.minKwp) warnings.push(`${kWp} kWp is under ${s.minKwp} kWp: this would normally be a residential quote.`);

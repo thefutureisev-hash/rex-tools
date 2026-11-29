@@ -69,6 +69,8 @@ export interface HouseTypeInput {
   scaffoldPerPlot: number;
   /** Who does the AC connection; default: the main contractor */
   acConnection?: AcConnection;
+  /** Manual cost per line (per plot), by line key, replacing the standard cost */
+  costOverrides?: Record<string, number>;
 }
 
 export type AcConnection = 'contractor' | 'existing_board' | 'new_board';
@@ -201,6 +203,11 @@ export interface Line {
   cost: number;
   sell: number;
   sku?: string;
+  /** Stable key for manual cost overrides */
+  key?: string;
+  /** The cost was entered manually; standardCost is what it would have been */
+  overridden?: boolean;
+  standardCost?: number;
 }
 
 export interface HouseTypeResult {

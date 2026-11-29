@@ -66,6 +66,8 @@ export interface ResidentialInput {
   /** Build the discount into the line prices on the PDF instead of showing it */
   hideDiscount?: boolean;
   vatRate: number;
+  /** Manual internal cost per line, by line key */
+  costOverrides?: Record<string, number>;
   /** Payment stages for this quote; null = the default residential schedule */
   paymentSchedule?: PaymentStage[] | null;
 }
@@ -73,6 +75,10 @@ export interface ResidentialInput {
 export interface ResidentialLine {
   description: string;
   amount: number;
+  /** Cost lines: key for a manual override, and the standard cost when overridden */
+  key?: string;
+  overridden?: boolean;
+  standard?: number;
 }
 
 export interface ResidentialResult {
@@ -188,17 +194,22 @@ export function priceResidential(
     const inv = dev.houseTypes[0].inverter;
     inverterName = inv ? `${inv.brand} ${inv.name}` : null;
     const breakdown: ResidentialLine[] = [
-      { description: 'Solar kit, mounting, electrical, labour' + (input.scaffoldNeeded ? ', scaffolding' : ''), amount: dev.totals.cost },
-      { description: 'MCS certification', amount: s.cost.mcs },
+      ...dev.houseTypes[0].lines.map((l) => ({ description: l.description, amount: l.cost, key: l.key ?? l.description })),
+      { description: 'MCS certification', amount: s.cost.mcs, key: 'mcs' },
     ];
     if (input.batteryKwh > 0) {
       breakdown.push({
+        key: 'battery-package',
         description: `Battery ${input.batteryKwh} kWh, hybrid inverter extra, battery installation`,
         amount: round2((input.batteryKwh / 5) * (s.cost.batteryPer5kWh[system.id] ?? 0)
           + (s.cost.hybridInverterExtra[system.id] ?? 0) + settings.labour.batteryInstall),
       });
     }
-    if (s.cost.systemExtra[system.id]) breakdown.push({ description: `${system.label} equipment extra`, amount: s.cost.systemExtra[system.id] });
+    if (s.cost.systemExtra[system.id]) breakdown.push({ description: `${system.label} equipment extra`, amount: s.cost.systemExtra[system.id], key: 'system-extra' });
+    for (const l of breakdown) {
+      const v = input.costOverrides?.[l.key ?? l.description];
+      if (v != null && Number.isFinite(v)) { l.standard = l.amount; l.amount = round2(v); l.overridden = true; }
+    }
     const extrasNote = input.extras.some((x) => x.price) ? ' Extras are not costed.' : '';
     if (dev.houseTypes[0].inverter && (dev.houseTypes[0].inverter.acKw ?? 0) > kWp * 1.6) {
       warnings.push(`Cost estimate uses a ${dev.houseTypes[0].inverter.acKw} kW inverter (the smallest in the price list), so it is overstated.${extrasNote}`);

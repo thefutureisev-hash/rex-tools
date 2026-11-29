@@ -8,6 +8,7 @@ import { commercialPdfData } from '../../shared/quoteDocs';
 import type { Catalog, Orientation, Product, RoofType, Settings } from '../../shared/types';
 import { calculateCommercial, money, num, uid } from '../api';
 import { ConfirmButton } from './ConfirmButton';
+import { CostInput, withOverride } from './CostInput';
 import { GeneratePdfButton } from './GeneratePdfButton';
 import { PaymentScheduleEditor } from './PaymentScheduleEditor';
 
@@ -216,7 +217,11 @@ export function CommercialQuote({ catalog, settings }: { catalog: Catalog | null
         </div>
         {!result ? <p className="muted">Calculating…</p> : (
           <>
-            {result.options.map((r) => <OptionResult key={r.id} r={r} internal={internal} />)}
+            {result.options.map((r) => (
+              <OptionResult key={r.id} r={r} internal={internal} onOverride={(key, v) => setQ((x) => ({
+                ...x, options: x.options.map((o) => (o.id === r.id ? { ...o, costOverrides: withOverride(o.costOverrides, key, v) } : o)),
+              }))} />
+            ))}
             {result.options.length > 1 && (
               <>
                 <h3>Comparison</h3>
@@ -249,7 +254,7 @@ export function CommercialQuote({ catalog, settings }: { catalog: Catalog | null
   );
 }
 
-function OptionResult({ r, internal }: { r: CommercialOptionResult; internal: boolean }) {
+function OptionResult({ r, internal, onOverride }: { r: CommercialOptionResult; internal: boolean; onOverride: (key: string, v: number | null) => void }) {
   const s = r.savings;
   return (
     <div className="option-result">
@@ -273,8 +278,12 @@ function OptionResult({ r, internal }: { r: CommercialOptionResult; internal: bo
         {internal && (
           <div className="internal">
             {r.costLines.map((c, i) => (
-              <div key={i} className="small muted"><span>{c.description}{c.qty > 1 ? ` × ${num(c.qty)}` : ''}</span><span>{money(c.cost)}</span></div>
+              <div key={i} className="small muted cost-row">
+                <span>{c.description}{c.qty > 1 ? ` × ${num(c.qty)}` : ''}</span>
+                <CostInput value={c.cost} overridden={c.overridden} standard={c.standardCost} onSet={(v) => onOverride(c.key ?? c.description, v)} />
+              </div>
             ))}
+            <p className="small muted">Click a cost to change it for this quote; ↺ restores the standard figure.</p>
             <div><span>Cost</span><span>{money(r.cost)}</span></div>
             <div><span>Safety net</span><span>{money(r.contingency)}</span></div>
             {r.topUp > 0 && <div><span>Minimum-profit top-up</span><span>{money(r.topUp)}</span></div>}

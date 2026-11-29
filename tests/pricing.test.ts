@@ -402,3 +402,23 @@ describe('multiPlotDiscount', () => {
     expect(multiPlotDiscount(10, settings)).toBeLessThanOrEqual(multiPlotDiscount(100, settings));
   });
 });
+
+describe('manual cost overrides', () => {
+  it('replaces a line cost per plot, keeps the standard for reference and feeds the totals', () => {
+    const base = priceQuote(quote([house({ plots: 2 })]), catalog, settings);
+    const labour = base.houseTypes[0].lines.find((l) => l.key === 'labour')!;
+    const r = priceQuote(quote([house({ plots: 2, costOverrides: { labour: 2500 } })]), catalog, settings);
+    const l = r.houseTypes[0].lines.find((x) => x.key === 'labour')!;
+    expect(l.cost).toBe(2500);
+    expect(l.overridden).toBe(true);
+    expect(l.standardCost).toBe(labour.cost);
+    expect(r.totals.cost).toBeCloseTo(base.totals.cost + (2500 - labour.cost) * 2, 2);
+  });
+
+  it('keeps the same key when the panel count changes, so the override sticks', () => {
+    const a = priceQuote(quote([house({ panelCount: 6 })]), catalog, settings).houseTypes[0].lines.find((l) => l.category === 'labour')!;
+    const b = priceQuote(quote([house({ panelCount: 12 })]), catalog, settings).houseTypes[0].lines.find((l) => l.category === 'labour')!;
+    expect(a.description).not.toBe(b.description);
+    expect(a.key).toBe(b.key);
+  });
+});

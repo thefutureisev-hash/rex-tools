@@ -6,6 +6,7 @@ import type { Catalog, Orientation, Settings } from '../../shared/types';
 import { calculateResidential, money, num, uid } from '../api';
 import { defaultPanel } from '../App';
 import { ConfirmButton } from './ConfirmButton';
+import { CostInput, withOverride } from './CostInput';
 import { GeneratePdfButton } from './GeneratePdfButton';
 import { PaymentScheduleEditor } from './PaymentScheduleEditor';
 
@@ -254,8 +255,13 @@ export function ResidentialQuote({ catalog, settings }: { catalog: Catalog | nul
               {internal && result.cost && (
                 <div className="internal">
                   {result.cost.breakdown.map((c) => (
-                    <div key={c.description} className="small muted"><span>{c.description}</span><span>{money(c.amount)}</span></div>
+                    <div key={c.key ?? c.description} className="small muted cost-row">
+                      <span>{c.description}</span>
+                      <CostInput value={c.amount} overridden={c.overridden} standard={c.standard}
+                        onSet={(v) => set('costOverrides', withOverride(q.costOverrides, c.key ?? c.description, v))} />
+                    </div>
                   ))}
+                  <p className="small muted">Click a cost to change it for this quote; ↺ restores the standard figure.</p>
                   <div><span>Estimated cost</span><span>{money(result.cost.total)}</span></div>
                   <div><span>Margin</span><span>{money(result.margin ?? 0)} ({num(result.marginPct ?? 0, 1)}%)</span></div>
                 </div>

@@ -5,6 +5,7 @@ import { HouseTypeCard } from './components/HouseTypeCard';
 import { developerPdfData } from '../shared/quoteDocs';
 import { AdminPage } from './components/AdminPage';
 import { ConfirmButton } from './components/ConfirmButton';
+import { withOverride } from './components/CostInput';
 import { GeneratePdfButton } from './components/GeneratePdfButton';
 import { PaymentScheduleEditor } from './components/PaymentScheduleEditor';
 import { CommercialQuote } from './components/CommercialQuote';
@@ -279,6 +280,9 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
           }
           result={result}
           catalog={catalog}
+          onOverride={(id, key, v) => setQuote((q) => ({
+            ...q, houseTypes: q.houseTypes.map((h) => (h.id === id ? { ...h, costOverrides: withOverride(h.costOverrides, key, v) } : h)),
+          }))}
           onRefresh={() => loadCatalog(true)}
           uploading={uploading}
           canUpload={isAdmin}

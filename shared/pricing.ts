@@ -56,10 +56,34 @@ function line(
   qty: number,
   unitCost: number,
   sku?: string,
+  key?: string,
 ): Line {
   const cost = round2(qty * unitCost);
   const sell = round2(cost * (1 + settings.markup[category] / 100));
-  return { description, category, qty, unitCost: round2(unitCost), cost, sell, sku };
+  return { description, category, qty, unitCost: round2(unitCost), cost, sell, sku, key: key ?? description };
+}
+
+/** Key for a cost line's manual override */
+export const lineKey = (l: Line) => l.key ?? l.description;
+
+/**
+ * Manual cost overrides, keyed by line key: the line's total cost is replaced
+ * (its standard cost is kept for reference). Lines priced at cost plus markup
+ * follow the new cost.
+ */
+export function applyCostOverrides(lines: Line[], overrides: Record<string, number> | undefined, settings: Settings) {
+  if (!overrides) return;
+  for (const l of lines) {
+    const v = overrides[lineKey(l)];
+    if (v == null || !Number.isFinite(v)) continue;
+    l.standardCost = l.cost;
+    l.cost = round2(v);
+    l.unitCost = l.qty ? round2(v / l.qty) : round2(v);
+    l.overridden = true;
+    if (l.sell && l.category !== 'connection' && l.category !== 'package') {
+      l.sell = round2(l.cost * (1 + settings.markup[l.category] / 100));
+    }
+  }
 }
 
 export const maxRatioFor = (orientation: Orientation, settings: Settings) =>
@@ -145,7 +169,7 @@ export function priceHouseType(
   const kWp = round2((ht.panelCount * watts) / 1000);
 
   if (panel && ht.panelCount > 0) {
-    lines.push(line(settings, 'panel', `${panel.brand} ${panel.name}`, ht.panelCount, panel.costPrice, panel.sku));
+    lines.push(line(settings, 'panel', `${panel.brand} ${panel.name}`, ht.panelCount, panel.costPrice, panel.sku, 'panels'));
   }
 
   // Inverter and battery. A bundle supplies both.
@@ -163,7 +187,7 @@ export function priceHouseType(
       warnings.push(`The bundle's ${bundle.acKw} kW inverter is too small for ${kWp.toFixed(2)} kWp; pick a larger bundle.`);
     }
     if (bundle.phase !== ht.phase) warnings.push('The bundle inverter does not match the supply phase.');
-    lines.push(line(settings, 'battery', `${bundle.brand} ${bundle.name}`, 1, bundle.costPrice, bundle.sku));
+    lines.push(line(settings, 'battery', `${bundle.brand} ${bundle.name}`, 1, bundle.costPrice, bundle.sku, 'battery'));
   } else {
     if (ht.inverterSku) {
       inverter = bySku.get(ht.inverterSku) ?? null;
@@ -180,12 +204,12 @@ export function priceHouseType(
       autoSelected = true;
     }
     if (inverter) {
-      lines.push(line(settings, 'inverter', `${inverter.brand} ${inverter.name}`, 1, inverter.costPrice, inverter.sku));
+      lines.push(line(settings, 'inverter', `${inverter.brand} ${inverter.name}`, 1, inverter.costPrice, inverter.sku, 'inverter'));
     } else if (kWp > 0) {
       warnings.push(inverterReason);
     }
     if (battery) {
-      lines.push(line(settings, 'battery', `${battery.brand} ${battery.name}`, 1, battery.costPrice, battery.sku));
+      lines.push(line(settings, 'battery', `${battery.brand} ${battery.name}`, 1, battery.costPrice, battery.sku, 'battery'));
     }
   }
 
@@ -203,21 +227,21 @@ export function priceHouseType(
   if (ht.panelCount > 0) {
     const flatEW = ht.roofType === 'flat' && ht.orientation === 'E_W';
     if (flatEW) {
-      lines.push(line(settings, 'mounting', 'Flat-roof east/west mounting (back-to-back)', ht.panelCount, settings.flatEastWestPerPanel));
+      lines.push(line(settings, 'mounting', 'Flat-roof east/west mounting (back-to-back)', ht.panelCount, settings.flatEastWestPerPanel, undefined, 'mounting'));
     } else {
       const m = settings.mounting[ht.roofType];
       const desc = ht.roofType === 'flat'
         ? 'Flat-roof south-facing mounting (incl. windbreakers)'
         : `Mounting kit – ${ROOF_LABELS[ht.roofType].toLowerCase()}`;
-      lines.push(line(settings, 'mounting', desc, ht.panelCount, m.perPanel));
+      lines.push(line(settings, 'mounting', desc, ht.panelCount, m.perPanel, undefined, 'mounting'));
       if (ht.arrays > 1) {
-        lines.push(line(settings, 'mounting', 'Additional array (rail offcuts, end clamps, caps)', ht.arrays - 1, m.perArray));
+        lines.push(line(settings, 'mounting', 'Additional array (rail offcuts, end clamps, caps)', ht.arrays - 1, m.perArray, undefined, 'arrays'));
       }
     }
     if (ht.roofType === 'flat') {
       const b = settings.ballast;
       const blocks = Math.ceil(ht.panelCount * (flatEW ? b.blocksPerPanelEW : b.blocksPerPanelSouth));
-      lines.push(line(settings, 'mounting', 'Ballast blocks', blocks, b.blockCost));
+      lines.push(line(settings, 'mounting', 'Ballast blocks', blocks, b.blockCost, undefined, 'ballast'));
     }
   }
 
@@ -226,8 +250,8 @@ export function priceHouseType(
     // DC cable: never less than the minimum run (default 100 m per unit)
     const minCable = settings.electrical.minDcCableMetres ?? 0;
     const cable = Math.max(minCable, ht.dcCableMetres || 0);
-    if (cable > 0) lines.push(line(settings, 'electrical', 'DC solar cable (m)', cable, settings.electrical.dcCablePer100m / 100));
-    lines.push(line(settings, 'electrical', 'DC isolator, generation meter, AC isolator & cabling', 1, settings.electrical.fixedPerPlot));
+    if (cable > 0) lines.push(line(settings, 'electrical', 'DC solar cable (m)', cable, settings.electrical.dcCablePer100m / 100, undefined, 'dc-cable'));
+    lines.push(line(settings, 'electrical', 'DC isolator, generation meter, AC isolator & cabling', 1, settings.electrical.fixedPerPlot, undefined, 'electrical'));
   }
 
   // Labour, from the labour curve, less any multi-plot discount
@@ -240,24 +264,24 @@ export function priceHouseType(
     lines.push(line(
       settings, 'labour',
       `Installation, testing & commissioning – ${ht.panelCount} panels${notes ? ` (${notes})` : ''}`,
-      1, round2(labourFor(ht.panelCount, ht.roofType, settings) * (1 - labourDiscountPct / 100)),
+      1, round2(labourFor(ht.panelCount, ht.roofType, settings) * (1 - labourDiscountPct / 100)), undefined, 'labour',
     ));
   }
-  if (battery) lines.push(line(settings, 'labour', 'Battery installation', 1, settings.labour.batteryInstall));
+  if (battery) lines.push(line(settings, 'labour', 'Battery installation', 1, settings.labour.batteryInstall, undefined, 'battery-install'));
   if (ht.panelCount > 0) {
-    for (const c of settings.perPlotCosts) lines.push(line(settings, 'labour', c.description, 1, c.cost));
+    for (const c of settings.perPlotCosts) lines.push(line(settings, 'labour', c.description, 1, c.cost, undefined, c.description));
   }
 
   // AC connection by REX (otherwise the main contractor connects at the AC isolator)
   const ac = ht.acConnection && ht.acConnection !== 'contractor' ? settings.acConnection?.[ht.acConnection] : undefined;
   if (ac && ht.panelCount > 0) {
     const rate = totalPlots > 1 ? ac.multiple : ac.single;
-    lines.push({ description: ac.label, category: 'connection', qty: 1, unitCost: rate.cost, cost: rate.cost, sell: rate.price });
+    lines.push({ description: ac.label, category: 'connection', qty: 1, unitCost: rate.cost, cost: rate.cost, sell: rate.price, key: 'ac-connection' });
   }
 
   // Scaffolding / access: entered per project, since it isn't always needed
   if (ht.panelCount > 0 && (ht.scaffoldPerPlot || 0) > 0) {
-    lines.push(line(settings, 'access', 'Scaffolding / access', 1, ht.scaffoldPerPlot));
+    lines.push(line(settings, 'access', 'Scaffolding / access', 1, ht.scaffoldPerPlot, undefined, 'access'));
   }
 
   // Checks
@@ -270,6 +294,8 @@ export function priceHouseType(
   if (ht.roofType === 'flat' && ht.arrays > 1 && ht.orientation === 'E_W') {
     warnings.push('Flat-roof E/W systems are priced per panel; additional arrays are not added.');
   }
+
+  applyCostOverrides(lines, ht.costOverrides, settings);
 
   let volumeDiscount = 0;
   let unitTopUp = 0;
