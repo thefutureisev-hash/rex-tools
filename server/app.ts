@@ -165,7 +165,15 @@ app.post('/api/admin/extra-products', requireAdmin, raw, async (req, res) => {
 
 // ---------- the app itself ----------
 if (process.env.NODE_ENV === 'production' || existsSync(DIST_DIR)) {
-  app.use(express.static(DIST_DIR, { index: false, maxAge: '1h' }));
+  app.use(express.static(DIST_DIR, {
+    index: false,
+    maxAge: '1h',
+    setHeaders: (res, file) => {
+      if (file.endsWith('.webmanifest')) res.setHeader('Content-Type', 'application/manifest+json');
+      // The offline worker must always be checked for updates
+      if (file.endsWith('sw.js')) res.setHeader('Cache-Control', 'no-cache');
+    },
+  }));
   app.get(/^(?!\/api).*/, (_req, res) => res.sendFile('index.html', { root: DIST_DIR }));
 }
 
