@@ -232,3 +232,4 @@ a.button:hover { filter: brightness(1.1); }
 .materials-table td.n input { width: 80px; text-align: right; }
 select.add-material { width: auto; max-width: 100%; }
 .role-select { width: auto; padding: 4px 8px; }
+.price-lock { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; background: #fef9e7; border: 1px solid #f3dc8b; color: #6b5310; border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-size: 13px; }

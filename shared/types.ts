@@ -110,6 +110,8 @@ export interface QuoteInput {
   scopeNotes?: string;
   /** The reference is the next quote number, not yet taken (it is when saved or a PDF is made) */
   referenceAuto?: boolean;
+  /** The price list and settings this quote was saved with; while set, it is priced with them */
+  priceLock?: PriceLock | null;
   vatRate: number;
   /** Override the automatic multi-plot labour discount (percent); null = automatic */
   labourDiscountPct?: number | null;
@@ -121,6 +123,22 @@ export interface PaymentStage {
   pct: number;
   label: string;
 }
+
+/**
+ * Prices frozen on a saved quote: the price list and settings it was priced with,
+ * so reopening it later shows the same figures even after new prices are uploaded.
+ */
+export interface PriceLock {
+  /** When the prices were locked */
+  at: string;
+  settings: Settings;
+  /** Not kept for EV-only quotes, which don't use the solar price list */
+  catalog?: Catalog;
+}
+
+/** Lock a quote to the current price list and settings */
+export const makePriceLock = (settings: Settings, catalog?: Catalog | null): PriceLock =>
+  ({ at: new Date().toISOString(), settings, ...(catalog ? { catalog } : {}) });
 
 // ---------- Settings ----------
 

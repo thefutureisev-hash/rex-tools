@@ -95,6 +95,8 @@ export interface CommercialInput {
   scopeNotes?: string;
   /** The reference is the next quote number, not yet taken (it is when saved or a PDF is made) */
   referenceAuto?: boolean;
+  /** The price list and settings this quote was saved with; while set, it is priced with them */
+  priceLock?: import('./types').PriceLock | null;
   vatRate: number;
   paymentSchedule?: PaymentStage[] | null;
   /** EV charging on the quote: added to every main option, included or as an optional extra */

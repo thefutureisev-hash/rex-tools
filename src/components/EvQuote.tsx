@@ -1,3 +1,5 @@
+import { makePriceLock } from '../../shared/types';
+import { PriceLockBanner } from './PriceLockBanner';
 import { useQuoteNumber } from '../reference';
 import { ScopeNotes } from './ScopeNotes';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -40,7 +42,8 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
   const saving = useQuoteSaving('ev');
   // The site plan stays in memory (and is saved with the quote), not in the draft
   const [image, setImage] = useState<{ bytes: Uint8Array; type: 'png' | 'jpg'; name?: string } | null>(null);
-  const ev = settings?.ev;
+  // A saved quote is priced with the settings it was saved with
+  const ev = (q.priceLock?.settings ?? settings)?.ev;
 
   useEffect(() => {
     const inc = takeIncoming(incoming, 'ev');
@@ -62,6 +65,8 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
     set('extras', q.extras.map((x, j) => (j === i ? { ...x, [k]: k === 'description' ? v : +v } : x)));
   const quoteNo = useQuoteNumber(q, setQ, (x) => x.reference, (x, reference) => ({ ...x, reference }));
   const pdfQuote = useRef(q);
+  // Saving (or making a PDF) locks the quote to today's charger and install prices
+  const lockPrices = (qq: EvInput): EvInput => (qq.priceLock || !settings ? qq : { ...qq, priceLock: makePriceLock(settings) });
   const content = (qq: EvInput = q): SaveContent | null => (result ? {
     title: qq.client.address || qq.client.name || 'EV charger quote', client: qq.client.name, reference: qq.reference,
     total: result.gross, input: qq, images: { sitePlan: image },
@@ -72,6 +77,7 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
   return (
     <main className="layout">
       <div className="form">
+        <PriceLockBanner lock={q.priceLock} onUnlock={() => setQ((x) => ({ ...x, priceLock: null }))} />
         <section className="card">
           <div className="card-head">
             <h2>Client</h2>
@@ -299,15 +305,20 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
                 {result.payments.map((p) => <tr key={p.label}><td>{p.pct}% · {p.label}</td><td className="n">{money(p.amount)}</td></tr>)}
               </tbody>
             </table>
-            <SaveBar saving={saving} content={async () => content(await quoteNo.take())} />
+            <SaveBar saving={saving} content={async () => {
+              const qq = lockPrices(await quoteNo.take());
+              setQ(() => qq);
+              return content(qq);
+            }} />
             <GeneratePdfButton
               project={q.client.address || q.client.name || 'EV charger'}
               kind="ev"
               disabled={!result.charger || !settings}
               make={async () => {
                 if (!settings) return null;
-                const qq = (pdfQuote.current = await quoteNo.take());
-                return makeEvPdf(evPdfData(qq, result, settings, image ? { bytes: image.bytes, type: image.type } : undefined));
+                const qq = (pdfQuote.current = lockPrices(await quoteNo.take()));
+                setQ(() => qq);
+                return makeEvPdf(evPdfData(qq, result, qq.priceLock?.settings ?? settings, image ? { bytes: image.bytes, type: image.type } : undefined));
               }}
               onGenerated={() => { const c = content(pdfQuote.current); if (c) saving.save(c, { pdf: true }); }}
             />

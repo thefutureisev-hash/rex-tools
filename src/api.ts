@@ -1,7 +1,7 @@
 import { priceCommercial, type CommercialInput, type CommercialResult } from '../shared/commercial';
 import { priceQuote } from '../shared/pricing';
 import { priceResidential, type ResidentialInput, type ResidentialResult } from '../shared/residential';
-import type { Catalog, QuoteInput, QuoteResult, Settings } from '../shared/types';
+import type { Catalog, PriceLock, QuoteInput, QuoteResult, Settings } from '../shared/types';
 
 // In the self-contained build the data is compiled in and prices are worked out in the browser.
 // The glob is empty in normal builds, so the JSON is only bundled when it exists.
@@ -65,6 +65,9 @@ const offlineError = (e: unknown) => e instanceof OfflineError;
 /** Price on the server; if it can't be reached, price here with the same rules */
 async function priceRemoteOrLocal<I, R>(path: string, input: I, local: (i: I, c: Catalog, s: Settings) => R): Promise<R> {
   if (staticData) return local(input, staticData.catalog, staticData.settings);
+  // A saved quote with locked prices is priced here, with the prices it was saved with
+  const lock = (input as { priceLock?: PriceLock | null }).priceLock;
+  if (lock?.catalog) return local(input, lock.catalog, lock.settings);
   try {
     return await api<R>(path, { json: input });
   } catch (e) {

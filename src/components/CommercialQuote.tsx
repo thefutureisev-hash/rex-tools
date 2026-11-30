@@ -1,3 +1,5 @@
+import { makePriceLock } from '../../shared/types';
+import { PriceLockBanner } from './PriceLockBanner';
 import { isCustomSku } from '../../shared/custom';
 import { choose, MANUAL, ManualFields, selectValue } from './ManualProduct';
 import { useQuoteNumber } from '../reference';
@@ -112,6 +114,8 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
   const firstPanel = commercialPanel(products);
   const quoteNo = useQuoteNumber(q, setQ, (x) => x.project.reference, (x, reference) => ({ ...x, project: { ...x.project, reference } }));
   const pdfQuote = useRef(q);
+  // Saving (or making a PDF) locks the quote to today's prices, unless it already is
+  const lockPrices = (qq: CommercialInput): CommercialInput => (qq.priceLock || !settings || !catalog ? qq : { ...qq, priceLock: makePriceLock(settings, catalog) });
   const content = (qq: CommercialInput = q): SaveContent | null => (result ? {
     title: qq.project.siteName || qq.project.siteAddress || qq.project.clientName || 'Commercial quote',
     client: qq.project.clientName, reference: qq.project.reference,
@@ -121,6 +125,7 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
   return (
     <main className="layout">
       <div className="form">
+        <PriceLockBanner lock={q.priceLock} onUnlock={() => setQ((x) => ({ ...x, priceLock: null }))} />
         {error && <p className="error">{error}</p>}
         <section className="card">
           <div className="card-head">
@@ -271,7 +276,11 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
                 </div>
               </>
             )}
-            <SaveBar saving={saving} disabled={!result} content={async () => content(await quoteNo.take())} />
+            <SaveBar saving={saving} disabled={!result} content={async () => {
+              const qq = lockPrices(await quoteNo.take());
+              setQ(() => qq);
+              return content(qq);
+            }} />
             <GeneratePdfButton
               onGenerated={() => { const c = content(pdfQuote.current); if (c) saving.save(c, { pdf: true }); }}
               project={q.project.siteName || q.project.clientName}
@@ -279,8 +288,9 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
               disabled={!settings || !result.options.some((o) => o.kWp > 0)}
               make={async () => {
                 if (!settings) return null;
-                const qq = (pdfQuote.current = await quoteNo.take());
-                return makeQuotePdf(commercialPdfData(qq, result, settings, Object.fromEntries(Object.entries(images).map(([k, v]) => [k, { bytes: v.bytes, type: v.type }]))));
+                const qq = (pdfQuote.current = lockPrices(await quoteNo.take()));
+                setQ(() => qq);
+                return makeQuotePdf(commercialPdfData(qq, result, qq.priceLock?.settings ?? settings, Object.fromEntries(Object.entries(images).map(([k, v]) => [k, { bytes: v.bytes, type: v.type }]))));
               }}
             />
             {result.warnings.map((w) => <p key={w} className="warn">{w}</p>)}

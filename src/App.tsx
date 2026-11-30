@@ -1,3 +1,5 @@
+import { makePriceLock } from '../shared/types';
+import { PriceLockBanner } from './components/PriceLockBanner';
 import { isCustomSku } from '../shared/custom';
 import { useQuoteNumber } from './reference';
 import { makeQuotePdf } from './pdf';
@@ -123,6 +125,8 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
   const [incoming, setIncoming] = useState<IncomingQuote | null>(null);
   const devNum = useQuoteNumber(quote, setQuote, (x) => x.project.reference, (x, reference) => ({ ...x, project: { ...x.project, reference } }));
   const pdfQuote = useRef(quote);
+  // Saving (or making a PDF) locks the quote to today's prices, unless it already is
+  const lockPrices = (qq: QuoteInput): QuoteInput => (qq.priceLock || !settings || !catalog ? qq : { ...qq, priceLock: makePriceLock(settings, catalog) });
   const devContent = (qq: QuoteInput = quote): SaveContent | null => (result ? {
     title: qq.project.siteName || qq.project.siteAddress || qq.project.clientName || 'Developer quote',
     client: qq.project.clientName, reference: qq.project.reference, total: result.totals.gross,
@@ -194,6 +198,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
       {tab === 'developer' && (
       <main className="layout">
         <div className="form">
+          <PriceLockBanner lock={quote.priceLock} onUnlock={() => setQuote((q) => ({ ...q, priceLock: null }))} />
           <section className="card">
             <h2>Project</h2>
             <div className="grid">
@@ -316,15 +321,20 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
         <Results
           pdfButton={
             <>
-            <SaveBar saving={devSaving} disabled={!result} content={async () => devContent(await devNum.take())} />
+            <SaveBar saving={devSaving} disabled={!result} content={async () => {
+              const qq = lockPrices(await devNum.take());
+              setQuote(() => qq);
+              return devContent(qq);
+            }} />
             <GeneratePdfButton
               onGenerated={() => { const c = devContent(pdfQuote.current); if (c) devSaving.save(c, { pdf: true }); }}
               project={quote.project.siteName || quote.project.clientName}
               disabled={!result || !catalog || !settings || result.totals.plots === 0}
               make={async () => {
                 if (!result || !catalog || !settings) return null;
-                const qq = (pdfQuote.current = await devNum.take());
-                return makeQuotePdf(developerPdfData(qq, result, settings, catalog, layout ? { bytes: layout.bytes, type: layout.type } : undefined));
+                const qq = (pdfQuote.current = lockPrices(await devNum.take()));
+                setQuote(() => qq);
+                return makeQuotePdf(developerPdfData(qq, result, qq.priceLock?.settings ?? settings, qq.priceLock?.catalog ?? catalog, layout ? { bytes: layout.bytes, type: layout.type } : undefined));
               }}
             />
             </>

@@ -1,3 +1,5 @@
+import { makePriceLock } from '../../shared/types';
+import { PriceLockBanner } from './PriceLockBanner';
 import { isCustomSku, newCustom } from '../../shared/custom';
 import { choose, MANUAL, ManualFields, selectValue } from './ManualProduct';
 import { useQuoteNumber } from '../reference';
@@ -82,6 +84,8 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
   const setClient = (k: keyof ResidentialInput['client'], v: string) => setQ((x) => ({ ...x, client: { ...x.client, [k]: v } }));
   const quoteNo = useQuoteNumber(q, setQ, (x) => x.reference, (x, reference) => ({ ...x, reference }));
   const pdfQuote = useRef(q);
+  // Saving (or making a PDF) locks the quote to today's prices, unless it already is
+  const lockPrices = (qq: ResidentialInput): ResidentialInput => (qq.priceLock || !settings || !catalog ? qq : { ...qq, priceLock: makePriceLock(settings, catalog) });
   const content = (qq: ResidentialInput = q): SaveContent | null => (result ? {
     title: qq.client.address || qq.client.name || 'Residential quote', client: qq.client.name, reference: qq.reference,
     total: result.gross, input: qq, images: { layout: image }, ev: !!qq.ev,
@@ -93,6 +97,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
   return (
     <main className="layout">
       <div className="form">
+        <PriceLockBanner lock={q.priceLock} onUnlock={() => setQ((x) => ({ ...x, priceLock: null }))} />
         {error && <p className="error">{error}</p>}
         <section className="card">
           <div className="card-head">
@@ -340,7 +345,11 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
                 ))}
               </tbody>
             </table>
-            <SaveBar saving={saving} disabled={!result} content={async () => content(await quoteNo.take())} />
+            <SaveBar saving={saving} disabled={!result} content={async () => {
+              const qq = lockPrices(await quoteNo.take());
+              setQ(() => qq);
+              return content(qq);
+            }} />
             <GeneratePdfButton
               onGenerated={() => { const c = content(pdfQuote.current); if (c) saving.save(c, { pdf: true }); }}
               project={q.client.address || q.client.name}
@@ -348,8 +357,9 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
               disabled={!catalog || !settings || result.kWp <= 0}
               make={async () => {
                 if (!catalog || !settings) return null;
-                const qq = (pdfQuote.current = await quoteNo.take());
-                return makeQuotePdf(residentialPdfData(qq, result, settings, catalog, image ? { bytes: image.bytes, type: image.type } : undefined));
+                const qq = (pdfQuote.current = lockPrices(await quoteNo.take()));
+                setQ(() => qq);
+                return makeQuotePdf(residentialPdfData(qq, result, qq.priceLock?.settings ?? settings, qq.priceLock?.catalog ?? catalog, image ? { bytes: image.bytes, type: image.type } : undefined));
               }}
             />
             {result.warnings.map((w) => <p key={w} className="warn">{w}</p>)}
