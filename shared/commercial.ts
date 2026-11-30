@@ -35,6 +35,11 @@ export interface CommercialSettings {
   accessMarkupPct: number;
   /** Internal costs on every commercial job, included in the £/kWp price */
   projectCosts: { description: string; cost: number }[];
+  /**
+   * AC electrical works scale with the system: [kWp, labour £, materials £] points,
+   * interpolated between (below the first / above the last, those figures apply).
+   */
+  acWorks?: [number, number, number][];
   batteryInstall: number;
   /** Share of generation used on site, percent, when the team doesn't enter one */
   selfConsumptionPct: { solar: number; battery: number };
@@ -185,6 +190,28 @@ export function commercialRate(kWp: number, s: CommercialSettings): number {
   return p0 + ((kWp - k0) / (k1 - k0)) * (p1 - p0);
 }
 
+/** AC labour and materials for a system of this size (smaller jobs cost less) */
+export function acWorksFor(kWp: number, s: CommercialSettings): { description: string; cost: number }[] {
+  const pts = [...(s.acWorks ?? [])].sort((a, b) => a[0] - b[0]);
+  if (!pts.length || kWp <= 0) return [];
+  let labour: number;
+  let materials: number;
+  if (kWp <= pts[0][0]) [, labour, materials] = pts[0];
+  else if (kWp >= pts[pts.length - 1][0]) [, labour, materials] = pts[pts.length - 1];
+  else {
+    const i = pts.findIndex(([k]) => k >= kWp);
+    const [k0, l0, m0] = pts[i - 1];
+    const [k1, l1, m1] = pts[i];
+    const f = (kWp - k0) / (k1 - k0);
+    labour = l0 + f * (l1 - l0);
+    materials = m0 + f * (m1 - m0);
+  }
+  return [
+    { description: 'AC electrical works – labour', cost: Math.round(labour / 10) * 10 },
+    { description: 'AC electrical materials (switchgear, protection, metering, AC cabling)', cost: Math.round(materials / 10) * 10 },
+  ];
+}
+
 /** Solar price, ex VAT, before any minimum-profit top-up */
 export const commercialSolarPrice = (kWp: number, s: CommercialSettings) => roundUp(kWp * commercialRate(kWp, s), s.rounding);
 
@@ -215,7 +242,8 @@ export function priceCommercialOption(
     if (b) { b.qty = batteryQty; b.cost = round2(b.unitCost * batteryQty); }
   }
   const engineLines = costLines.length;
-  for (const c of s.projectCosts) {
+  const ac = acWorksFor(full.kWp, s);
+  for (const c of [...ac, ...s.projectCosts]) {
     costLines.push({ description: c.description, category: 'labour', qty: 1, unitCost: c.cost, cost: c.cost, sell: 0, key: c.description });
   }
   applyCostOverrides(costLines, o.costOverrides, engineSettings);

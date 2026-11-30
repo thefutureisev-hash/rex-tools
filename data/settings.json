@@ -461,14 +461,6 @@
         "cost": 750
       },
       {
-        "description": "AC electrical works – labour",
-        "cost": 2000
-      },
-      {
-        "description": "AC electrical materials (switchgear, protection, metering, AC cabling)",
-        "cost": 1000
-      },
-      {
         "description": "DC containment, fixings and sundries allowance",
         "cost": 600
       },
@@ -480,6 +472,23 @@
         "description": "MCS certification",
         "cost": 400
       }
+    ],
+    "acWorks": [
+      [
+        8,
+        800,
+        400
+      ],
+      [
+        20,
+        1400,
+        700
+      ],
+      [
+        40,
+        2000,
+        1000
+      ]
     ],
     "selfConsumptionPct": {
       "solar": 80,

@@ -3,7 +3,7 @@ import { PDFDocument } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 import catalogProducts from '../data/sample-catalog.json';
 import settingsJson from '../data/settings.json';
-import { commercialRate, commercialSolarPrice, priceCommercial, type CommercialInput, type CommercialOptionInput } from '../shared/commercial';
+import { acWorksFor, commercialRate, commercialSolarPrice, priceCommercial, type CommercialInput, type CommercialOptionInput } from '../shared/commercial';
 import { commercialPdfData } from '../shared/quoteDocs';
 import { buildQuotePdf, TEMPLATE } from '../shared/quotePdf';
 import type { Catalog, Product, Settings } from '../shared/types';
@@ -114,13 +114,23 @@ describe('commercial pricing', () => {
     expect(r.warnings.some((w) => /Pylon/.test(w))).toBe(false);
   });
 
+  it('scales AC works with the size of the system', () => {
+    const at = (k: number) => acWorksFor(k, cs).map((x) => x.cost);
+    expect(at(5)).toEqual([800, 400]);
+    expect(at(8)).toEqual([800, 400]);
+    expect(at(20)).toEqual([1400, 700]);
+    expect(at(30)).toEqual([1700, 850]);
+    expect(at(60)).toEqual([2000, 1000]);
+  });
+
   it('lets any cost line be overridden, including the commercial project costs', () => {
     const r0 = priceCommercial(quote([option()]), catalog, settings).options[0];
     const key = 'AC electrical works – labour';
-    expect(r0.costLines.find((l) => l.key === key)!.cost).toBe(2000);
+    const ac0 = r0.costLines.find((l) => l.key === key)!.cost;
+    expect(ac0).toBe(acWorksFor(r0.kWp, cs)[0].cost);
     const r = priceCommercial(quote([option({ costOverrides: { [key]: 3000, labour: 500 } })]), catalog, settings).options[0];
     const lab0 = r0.costLines.find((l) => l.key === 'labour')!.cost;
-    expect(r.cost).toBeCloseTo(r0.cost + 1000 + 500 - lab0, 2);
+    expect(r.cost).toBeCloseTo(r0.cost + 3000 - ac0 + 500 - lab0, 2);
     expect(r.costLines.find((l) => l.key === key)!.overridden).toBe(true);
   });
 
