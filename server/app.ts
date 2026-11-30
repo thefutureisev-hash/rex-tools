@@ -16,6 +16,7 @@ import { getSettings } from './settings';
 import { readPrivateFile, readPrivateJson, statPrivateFile, writePrivateFile, writePrivateJson } from './storage';
 import { clearCatalogCache, getCatalog } from './suppliers';
 import { importMidsummerSheet } from './suppliers/midsummerProvider';
+import { importPriceList, listSupplierFiles, removeSupplier } from './suppliers/priceList';
 
 export const app = express();
 app.disable('x-powered-by');
@@ -128,6 +129,7 @@ app.get('/api/admin/data-status', requireAdmin, async (_req, res) => {
     midsummer: ms ? { priceDate: ms.priceDate ?? null, products: ms.products.length, updatedAt: ms.importedAt ?? msFile?.updatedAt } : null,
     template: tpl ? { ...tpl, problem: await checkTemplate(new Uint8Array((await readPrivateFile('templates/solar-quote-template.pdf'))!)) } : null,
     extraProducts: extra ? { products: extra.products.length, updatedAt: extraFile?.updatedAt } : null,
+    suppliers: (await listSupplierFiles()).map((f) => ({ name: f.name, slug: f.slug, products: f.products.length, priceDate: f.priceDate ?? null, updatedAt: f.importedAt })),
     evTemplate: evTpl ? { ...evTpl, problem: await checkEvTemplate(new Uint8Array((await readPrivateFile(EV_TEMPLATE.file))!)) } : null,
   });
 });
@@ -170,6 +172,27 @@ app.post('/api/admin/template', requireAdmin, raw, async (req, res) => {
   }
   await writePrivateFile('templates/solar-quote-template.pdf', body);
   res.json({ ok: true, bytes: body.length, kind: 'solar' });
+});
+
+// Any supplier's prices on the REX price list template (.xlsx)
+app.post('/api/admin/price-list', requireAdmin, raw, async (req, res) => {
+  try {
+    const parsed = await importPriceList(req.body as Buffer);
+    clearCatalogCache();
+    res.json({ suppliers: parsed.suppliers.map((s) => ({ name: s.name, products: s.products.length })), skipped: parsed.skipped });
+  } catch (e) {
+    res.status(400).json({ error: (e as Error).message });
+  }
+});
+
+app.delete('/api/admin/suppliers/:slug', requireAdmin, async (req, res) => {
+  try {
+    await removeSupplier(String(req.params.slug));
+    clearCatalogCache();
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(400).json({ error: (e as Error).message });
+  }
 });
 
 // Products missing from the supplier sheet ({ priceDate, products: [...] })

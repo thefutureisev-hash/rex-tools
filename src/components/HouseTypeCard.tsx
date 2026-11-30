@@ -2,7 +2,7 @@ import { isCustomSku } from '../../shared/custom';
 import { choose, MANUAL, ManualFields, selectValue } from './ManualProduct';
 import { ORIENTATION_LABELS, ROOF_LABELS } from '../../shared/pricing';
 import type { AcConnection, HouseTypeInput, HouseTypeResult, Orientation, Product, RoofType } from '../../shared/types';
-import { num } from '../api';
+import { num, supplierLabel } from '../api';
 
 interface Props {
   value: HouseTypeInput;
@@ -21,6 +21,7 @@ const by = <T,>(f: (x: T) => number) => (a: T, b: T) => f(a) - f(b);
 export function HouseTypeCard({ value, products, result, onChange, onRemove, onDuplicate }: Props) {
   const set = <K extends keyof HouseTypeInput>(k: K, v: HouseTypeInput[K]) => onChange({ ...value, [k]: v });
   const panels = products.filter((p) => p.category === 'panel').sort(by((p) => (p.watts ?? 0) * 1e4 + p.costPrice));
+  const sup = supplierLabel(products);
   const inverters = products.filter((p) => p.category === 'inverter').sort(by((p) => (p.acKw ?? 0) * 1e4 + p.costPrice));
   const batteries = products.filter((p) => p.category === 'battery').sort(by((p) => (p.capacityKwh ?? 0) * 1e4 + p.costPrice));
   // Only offer bundles on the right phase, to keep the list manageable
@@ -58,7 +59,7 @@ export function HouseTypeCard({ value, products, result, onChange, onRemove, onD
           <select value={selectValue(value.panelSku)} onChange={(e) => onChange(choose(value, value.id, 'panel', e.target.value, 'panelSku'))}>
             <option value={MANUAL}>Enter manually…</option>
             {panels.map((p) => (
-              <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}{stockLabel(p)})</option>
+              <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}{stockLabel(p)}){sup(p)}</option>
             ))}
           </select>
         </label>
@@ -96,12 +97,12 @@ export function HouseTypeCard({ value, products, result, onChange, onRemove, onD
             <option value="">No battery</option>
             {batteries.length > 0 && (
               <optgroup label="Battery only (matching hybrid inverter auto-selected)">
-                {batteries.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}{stockLabel(p)})</option>)}
+                {batteries.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}{stockLabel(p)}){sup(p)}</option>)}
               </optgroup>
             )}
             {bundles.length > 0 && (
               <optgroup label={`Inverter + battery bundles (${value.phase}-phase)`}>
-                {bundles.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)})</option>)}
+                {bundles.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>)}
               </optgroup>
             )}
           </select>
@@ -122,7 +123,7 @@ export function HouseTypeCard({ value, products, result, onChange, onRemove, onD
           >
             <option value="">Auto-select</option>
             <option value={MANUAL}>Enter manually…</option>
-            {inverters.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)})</option>)}
+            {inverters.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>)}
           </select>
         </label>
         {isCustomSku(value.inverterSku) && <ManualFields kind="inverter" custom={value.custom} onChange={(c) => set('custom', c)} />}

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
-  addUser, changeOwnPassword, getDataStatus, listUsers, removeUser, resetPassword, uploadExtraProducts, uploadMidsummer, uploadTemplate,
+  addUser, changeOwnPassword, getDataStatus, listUsers, removeSupplierList, removeUser, resetPassword, uploadExtraProducts, uploadMidsummer, uploadPriceList, uploadTemplate,
   type DataStatus, type User,
 } from '../api';
 import { ConfirmButton } from './ConfirmButton';
@@ -138,6 +138,31 @@ function DataFiles({ onDataChanged }: { onDataChanged: () => void }) {
         }}
         after={() => { load(); onDataChanged(); }}
       />
+      <UploadRow
+        label="Other suppliers' price lists (REX template .xlsx)"
+        accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        current={status
+          ? (status.suppliers.length
+            ? `Loaded: ${status.suppliers.map((s) => `${s.name} (${s.products} products, prices ${s.priceDate ?? 'undated'})`).join('; ')}`
+            : 'None yet')
+          : 'Checking…'}
+        upload={async (f) => {
+          const r = await uploadPriceList(f);
+          const done = r.suppliers.map((s) => `${s.name}: ${s.products} products`).join('; ');
+          return `Done: ${done}.${r.skipped.length ? ` Skipped ${r.skipped.length} row${r.skipped.length > 1 ? 's' : ''}: ${r.skipped.slice(0, 8).join('; ')}${r.skipped.length > 8 ? '…' : ''}` : ''}`;
+        }}
+        after={() => { load(); onDataChanged(); }}
+      />
+      <p className="small muted">
+        <a href="/rex-price-list-template.xlsx" download>Download the price list template</a>: one row per product; several suppliers can share a file.
+        Uploading replaces the prices of each supplier in the file and leaves the others.
+      </p>
+      {status?.suppliers.map((s) => (
+        <div key={s.slug} className="supplier-row small">
+          <span><b>{s.name}</b> · {s.products} products · prices {s.priceDate ?? 'undated'} · uploaded {when(s.updatedAt)}</span>
+          <ConfirmButton label="Remove" confirmLabel={`Remove ${s.name}?`} onConfirm={async () => { await removeSupplierList(s.slug); load(); onDataChanged(); }} />
+        </div>
+      ))}
       <UploadRow
         label="Quotation templates (prepared PDFs: solar or EV)"
         accept=".pdf,application/pdf"

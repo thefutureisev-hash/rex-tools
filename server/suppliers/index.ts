@@ -1,6 +1,7 @@
 import type { Catalog } from '../../shared/types';
 import { extraProducts } from './extraProducts';
 import { midsummerSupplier } from './midsummerProvider';
+import { priceListProviders } from './priceList';
 import { sampleSupplier } from './sample';
 import type { SupplierProvider } from './types';
 
@@ -17,7 +18,8 @@ export function clearCatalogCache() {
 export async function getCatalog(force = false): Promise<Catalog> {
   if (!force && cache && Date.now() - cache.at < CACHE_MS) return cache.catalog;
 
-  const loaded = (await Promise.all(providers.map(async (p) => ({ p, data: await p.load() }))))
+  const all = [...providers, ...(await priceListProviders())];
+  const loaded = (await Promise.all(all.map(async (p) => ({ p, data: await p.load() }))))
     .filter((x) => x.data && x.data.products.length);
   // Fall back to the fictional sample list until a supplier has data
   const sources = loaded.length ? loaded : [{ p: sampleSupplier, data: await sampleSupplier.load() }];

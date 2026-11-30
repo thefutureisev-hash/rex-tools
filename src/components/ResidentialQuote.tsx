@@ -9,7 +9,7 @@ import { solarPrice, type ResidentialInput, type ResidentialResult } from '../..
 import { ORIENTATION_LABELS } from '../../shared/pricing';
 import { residentialPdfData } from '../../shared/quoteDocs';
 import type { Catalog, Orientation, Settings } from '../../shared/types';
-import { calculateResidential, money, num, uid } from '../api';
+import { calculateResidential, money, num, supplierLabel, uid } from '../api';
 import { defaultPanel } from '../App';
 import { ConfirmButton } from './ConfirmButton';
 import { CostInput, withOverride } from './CostInput';
@@ -60,6 +60,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
 
   const products = catalog?.products ?? [];
   const panels = products.filter((p) => p.category === 'panel').sort((a, b) => (a.watts ?? 0) - (b.watts ?? 0) || a.costPrice - b.costPrice);
+  const sup = supplierLabel(products);
   const rs = settings?.residential;
 
   // Default or repair the panel when the catalogue loads
@@ -117,7 +118,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
             <label className="span2">Panel
               <select value={selectValue(q.panelSku)} onChange={(e) => setQ((x) => choose(x, 'r', 'panel', e.target.value, 'panelSku'))}>
                 <option value={MANUAL}>Enter manually…</option>
-                {panels.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name}</option>)}
+                {panels.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name}{sup(p)}</option>)}
               </select>
             </label>
             {isCustomSku(q.panelSku) && <ManualFields kind="panel" custom={q.custom} onChange={(c) => set('custom', c)} />}

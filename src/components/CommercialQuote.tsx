@@ -12,7 +12,7 @@ import {
 import { ORIENTATION_LABELS, ROOF_LABELS } from '../../shared/pricing';
 import { commercialPdfData } from '../../shared/quoteDocs';
 import type { Catalog, Orientation, Product, RoofType, Settings } from '../../shared/types';
-import { calculateCommercial, money, num, uid } from '../api';
+import { calculateCommercial, money, num, supplierLabel, uid } from '../api';
 import { ConfirmButton } from './ConfirmButton';
 import { CostInput, withOverride } from './CostInput';
 import { GeneratePdfButton } from './GeneratePdfButton';
@@ -351,6 +351,7 @@ function OptionCard({ value, first, products, result, image, onImage, onChange, 
 }) {
   const set = <K extends keyof CommercialOptionInput>(k: K, v: CommercialOptionInput[K]) => onChange({ ...value, [k]: v });
   const panels = products.filter((p) => p.category === 'panel').sort(by((p) => (p.watts ?? 0) * 1e4 + p.costPrice));
+  const sup = supplierLabel(products);
   const inverters = products.filter((p) => p.category === 'inverter').sort(by((p) => (p.acKw ?? 0) * 1e4 + p.costPrice));
   const batteries = products.filter((p) => p.category === 'battery').sort(by((p) => (p.capacityKwh ?? 0) * 1e4 + p.costPrice));
   const bundles = products.filter((p) => p.category === 'bundle').sort(by((p) => (p.acKw ?? 0) * 1e4 + (p.capacityKwh ?? 0)));
@@ -385,7 +386,7 @@ function OptionCard({ value, first, products, result, image, onImage, onChange, 
         <label className="span2">Panel
           <select value={selectValue(value.panelSku)} onChange={(e) => onChange(choose(value, value.id, 'panel', e.target.value, 'panelSku'))}>
             <option value={MANUAL}>Enter manually…</option>
-            {panels.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)})</option>)}
+            {panels.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>)}
           </select>
         </label>
         {isCustomSku(value.panelSku) && <ManualFields kind="panel" custom={value.custom} onChange={(c) => set('custom', c)} />}
@@ -417,12 +418,12 @@ function OptionCard({ value, first, products, result, image, onImage, onChange, 
             <option value={MANUAL}>Enter manually…</option>
             {batteries.length > 0 && (
               <optgroup label="Battery modules (matching hybrid inverter auto-selected)">
-                {batteries.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)})</option>)}
+                {batteries.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>)}
               </optgroup>
             )}
             {bundles.length > 0 && (
               <optgroup label="Inverter + battery bundles">
-                {bundles.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)})</option>)}
+                {bundles.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>)}
               </optgroup>
             )}
           </select>
@@ -437,7 +438,7 @@ function OptionCard({ value, first, products, result, image, onImage, onChange, 
           <select value={selectValue(value.inverterSku)} disabled={battery?.category === 'bundle'} onChange={(e) => onChange(choose(value, value.id, 'inverter', e.target.value, 'inverterSku'))}>
             <option value="">Auto-select</option>
             <option value={MANUAL}>Enter manually…</option>
-            {inverters.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)})</option>)}
+            {inverters.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>)}
           </select>
         </label>
         {isCustomSku(value.inverterSku) && <ManualFields kind="inverter" custom={value.custom} onChange={(c) => set('custom', c)} />}

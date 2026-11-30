@@ -112,11 +112,15 @@ export interface DataStatus {
   template: { bytes: number; updatedAt: string; problem: string | null } | null;
   extraProducts: { products: number; updatedAt?: string } | null;
   evTemplate: { bytes: number; updatedAt: string; problem: string | null } | null;
+  suppliers: { name: string; slug: string; products: number; priceDate: string | null; updatedAt: string }[];
 }
 export const getDataStatus = () => api<DataStatus>('/api/admin/data-status');
 
 export const uploadMidsummer = (file: File) => upload<UploadSummary>('/api/suppliers/midsummer/upload', file);
 export const uploadTemplate = (file: File) => upload<{ bytes: number; kind: 'solar' | 'ev' }>('/api/admin/template', file);
+export const uploadPriceList = (file: File) =>
+  upload<{ suppliers: { name: string; products: number }[]; skipped: string[] }>('/api/admin/price-list', file);
+export const removeSupplierList = (slug: string) => api(`/api/admin/suppliers/${encodeURIComponent(slug)}`, { method: 'DELETE' });
 export const uploadExtraProducts = (file: File) => upload<{ products: number }>('/api/admin/extra-products', file);
 
 const gbp = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' });
@@ -124,3 +128,9 @@ export const money = (n: number) => gbp.format(n);
 export const num = (n: number, dp = 0) =>
   n.toLocaleString('en-GB', { minimumFractionDigits: dp, maximumFractionDigits: dp });
 export const uid = () => Math.random().toString(36).slice(2, 10);
+
+/** " · Supplier" after a product name, only when the price list has more than one supplier */
+export function supplierLabel(products: { supplier: string }[]) {
+  const names = new Set(products.map((p) => p.supplier).filter((s) => s !== 'Additional products' && s !== 'Entered manually'));
+  return (p: { supplier: string }) => (names.size > 1 ? ` · ${p.supplier}` : '');
+}
