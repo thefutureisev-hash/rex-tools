@@ -1,3 +1,4 @@
+import { type CustomProducts, customSku, customWarnings, productName, withCustom } from './custom';
 import { optionalExtra, priceEvAddOn, splitVat, type EvAddOn, type EvAddOnResult } from './ev';
 import { effectivePanels, MIN_PANELS, priceQuote, round2 } from './pricing';
 import type { Catalog, Orientation, PaymentStage, Settings } from './types';
@@ -77,6 +78,8 @@ export interface ResidentialInput {
   costOverrides?: Record<string, number>;
   /** EV charging added to the quote, included or as an optional extra */
   ev?: EvAddOn | null;
+  /** Panel / inverter / battery typed in by hand (owner id "r") */
+  custom?: CustomProducts;
   /** Payment stages for this quote; null = the default residential schedule */
   paymentSchedule?: PaymentStage[] | null;
 }
@@ -146,9 +149,10 @@ export function solarPrice(kWp: number, roof: ResidentialRoof, s: ResidentialSet
 
 export function priceResidential(
   rawInput: ResidentialInput,
-  catalog: Catalog,
+  rawCatalog: Catalog,
   settings: Settings,
 ): ResidentialResult {
+  const catalog = withCustom(rawCatalog, [{ id: 'r', custom: rawInput.custom, phase: 1 }]);
   const input: ResidentialInput = { ...rawInput, panelCount: effectivePanels(rawInput.panelCount) };
   const s = settings.residential;
   const warnings: string[] = [];
@@ -162,6 +166,7 @@ export function priceResidential(
     warnings.push(`${kWp} kWp is outside the residential model's range (${s.kwpRange[0]}–${s.kwpRange[1]} kWp); check the price.`);
   }
   if (system.unconfirmed) warnings.push(`${system.label} prices are placeholders until confirmed.`);
+  warnings.push(...customWarnings(rawInput.custom));
 
   const lines: ResidentialLine[] = [];
   if (kWp > 0) {
@@ -215,22 +220,23 @@ export function priceResidential(
       houseTypes: [{
         id: 'r', name: '', plots: 1, panelSku: input.panelSku, panelCount: input.panelCount,
         roofType: input.roof === 'flat' ? 'flat' : 'pitched_tile', orientation, arrays: orientation === 'E_W' && input.roof !== 'flat' ? 2 : 1, phase: 1,
-        batterySku: null, inverterSku: null, dcCableMetres: s.cost.dcCableMetres,
-        scaffoldPerPlot: input.scaffoldNeeded ? s.cost.scaffold : 0,
+        batterySku: null, inverterSku: input.custom?.inverter ? customSku('r', 'inverter') : null, dcCableMetres: s.cost.dcCableMetres,
+        scaffoldPerPlot: input.scaffoldNeeded ? s.cost.scaffold : 0, custom: input.custom,
       }],
       extras: [], discount: { type: 'percent', value: 0 }, vatRate: 0, labourDiscountPct: 0,
     }, catalog, settings);
     const inv = dev.houseTypes[0].inverter;
-    inverterName = inv ? `${inv.brand} ${inv.name}` : null;
+    inverterName = inv ? `${productName(inv)}` : null;
     const breakdown: ResidentialLine[] = [
-      ...dev.houseTypes[0].lines.map((l) => ({ description: l.description, amount: l.cost, key: l.key ?? l.description })),
+      ...dev.houseTypes[0].lines.filter((l) => l.category !== 'package').map((l) => ({ description: l.description, amount: l.cost, key: l.key ?? l.description })),
       { description: 'MCS certification', amount: s.cost.mcs, key: 'mcs' },
     ];
     if (input.batteryKwh > 0) {
       breakdown.push({
         key: 'battery-package',
         description: `Battery ${input.batteryKwh} kWh, hybrid inverter extra, battery installation`,
-        amount: round2((input.batteryKwh / 5) * (s.cost.batteryPer5kWh[system.id] ?? 0)
+        // A battery typed in by hand uses its own cost
+        amount: round2((input.custom?.battery ? input.custom.battery.cost || 0 : (input.batteryKwh / 5) * (s.cost.batteryPer5kWh[system.id] ?? 0))
           + (s.cost.hybridInverterExtra[system.id] ?? 0) + settings.labour.batteryInstall),
       });
     }

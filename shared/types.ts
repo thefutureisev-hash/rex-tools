@@ -71,6 +71,8 @@ export interface HouseTypeInput {
   acConnection?: AcConnection;
   /** Manual cost per line (per plot), by line key, replacing the standard cost */
   costOverrides?: Record<string, number>;
+  /** Panel / inverter / battery typed in by hand (used when the SKU is custom:<id>:<kind>) */
+  custom?: import('./custom').CustomProducts;
 }
 
 export type AcConnection = 'contractor' | 'existing_board' | 'new_board';

@@ -209,3 +209,7 @@ table.saved td { vertical-align: top; }
 .seg.relation { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
 .optional-line { background: var(--tint); border-radius: 6px; padding: 6px 8px; }
 h3 .tag { margin-left: 8px; vertical-align: middle; }
+.manual-product { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--tint); border-radius: 8px; padding: 8px; margin-top: -4px; }
+.manual-product > input { flex: 1 1 200px; }
+.manual-product label.inline { display: flex; flex-direction: row; align-items: center; gap: 4px; font-size: 12px; }
+.manual-product label.inline input[type=number] { width: 80px; }

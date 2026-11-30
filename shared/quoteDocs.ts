@@ -1,3 +1,4 @@
+import { productName, withCustom } from './custom';
 import { effectivePanels, ORIENTATION_LABELS, ROOF_LABELS } from './pricing';
 import type { QuotePdfData, QuoteSection, ScopeRow } from './quotePdf';
 import type { CommercialInput, CommercialResult } from './commercial';
@@ -20,7 +21,13 @@ const range = (xs: number[], unit: string, dp = 0) => {
   const hi = Math.max(...xs);
   return lo === hi ? `${num(lo, dp)}${unit}` : `${num(lo, dp)}–${num(hi, dp)}${unit}`;
 };
-const name = (p?: Product | null) => (p ? `${p.brand} ${p.name}` : '');
+const name = (p?: Product | null) => (p ? `${productName(p)}` : '');
+
+/** Panel name with its wattage, unless the name already says it */
+const panelLabel = (p?: Product | null) => {
+  const n = name(p);
+  return p?.watts && !new RegExp(`\\b${p.watts}\\s?W\\b`, 'i').test(n) ? `${n} ${p.watts}W` : n;
+};
 
 /** Third line for the "Included works" scope row when EV charging is on the quote */
 const evScopeLine = (ev: EvAddOnResult | null | undefined): string[] =>
@@ -107,7 +114,8 @@ export function developerPdfData(
   rawInput: QuoteInput, result: QuoteResult, settings: Settings, catalog: Catalog, layoutImage?: Image, date = new Date(),
 ): QuotePdfData {
   const input: QuoteInput = { ...rawInput, houseTypes: rawInput.houseTypes.map((h) => ({ ...h, panelCount: effectivePanels(h.panelCount) })) };
-  const bySku = new Map(catalog.products.map((p) => [p.sku, p]));
+  const all = withCustom(catalog, input.houseTypes.map((h) => ({ id: h.id, custom: h.custom, phase: h.phase })));
+  const bySku = new Map(all.products.map((p) => [p.sku, p]));
   const t = result.totals;
   const houseTypes = result.houseTypes.filter((h) => h.plots > 0);
   const inputs = houseTypes.map((h) => input.houseTypes.find((x) => x.id === h.id)!);
@@ -148,7 +156,7 @@ export function developerPdfData(
       uniq(inputs.map((ht) => mountingSystem(ht.roofType, ht.orientation))).join('; '),
     ],
     modules: [
-      `${range(inputs.map((ht) => ht.panelCount), '')} × ${uniq(panels.map(name)).join(' / ')} ${watts.join('/')}W or equivalent`,
+      `${range(inputs.map((ht) => ht.panelCount), '')} × ${uniq(panels.map(panelLabel)).join(' / ')} or equivalent`,
       `${range(kwps, ' kWp', 2)} DC per system (${num(t.kWp, 2)} kWp in total)`,
     ],
     inverter: [
@@ -219,8 +227,10 @@ export function residentialPdfData(
   layoutImage?: Image, date = new Date(),
 ): QuotePdfData {
   const input: ResidentialInput = { ...rawInput, panelCount: effectivePanels(rawInput.panelCount) };
-  const panel = catalog.products.find((p) => p.sku === input.panelSku);
+  const panel = withCustom(catalog, [{ id: 'r', custom: input.custom }]).products.find((p) => p.sku === input.panelSku);
   const system = settings.residential.systemTypes.find((t) => t.id === input.systemTypeId);
+  const inv = input.custom?.inverter;
+  const bat = input.custom?.battery;
   const orientation = input.orientation ?? 'S';
   const roof: RoofType = input.roof === 'flat' ? 'flat' : 'pitched_tile';
   const yieldPerKwp = settings.specificYield[orientation];
@@ -240,9 +250,13 @@ export function residentialPdfData(
       rows: {
         address: [input.client.address || '—', ''],
         roof: [`${input.roof === 'flat' ? 'Flat' : 'Pitched'} roof, ${ORIENTATION_LABELS[orientation].toLowerCase()} facing`, mountingSystem(roof, orientation)],
-        modules: [`${input.panelCount} × ${name(panel)} ${panel?.watts ?? ''}W or equivalent`, `${num(result.kWp, 2)} kWp DC`],
-        inverter: [`${system?.label ?? ''} inverter or equivalent`, 'Single phase, sized to the array'],
-        battery: input.batteryKwh ? [`${system?.label ?? 'Battery'} storage or equivalent`, `${input.batteryKwh} kWh capacity`] : ['Not included', 'Can be added later'],
+        modules: [`${input.panelCount} × ${panelLabel(panel)} or equivalent`, `${num(result.kWp, 2)} kWp DC`],
+        inverter: inv
+          ? [`${inv.name || 'Inverter'} or equivalent`, `${num(inv.acKw, 1)} kW${inv.hybrid ? ' hybrid' : ''}, single phase`]
+          : [`${system?.label ?? ''} inverter or equivalent`, 'Single phase, sized to the array'],
+        battery: input.batteryKwh
+          ? [`${bat?.name || `${system?.label ?? 'Battery'} storage`} or equivalent`, `${num(input.batteryKwh, 1)} kWh capacity`]
+          : ['Not included', 'Can be added later'],
         included: [
           'PV equipment, mounting, DC and AC cabling, isolators and generation meter',
           'Installation, testing, commissioning, monitoring app and handover',
@@ -311,7 +325,7 @@ export function commercialPdfData(
         rows: {
           address: [address || input.project.siteName || '—', input.project.siteName && address ? input.project.siteName : ''],
           roof: [`${ROOF_LABELS[o.roofType]}, ${ORIENTATION_LABELS[o.orientation].toLowerCase()} facing`, mountingSystem(o.roofType, o.orientation)],
-          modules: [`${r.panelCount} × ${name(r.panel)} ${r.panel?.watts ?? ''}W or equivalent`, `${num(r.kWp, 2)} kWp DC`],
+          modules: [`${r.panelCount} × ${panelLabel(r.panel)} or equivalent`, `${num(r.kWp, 2)} kWp DC`],
           inverter: [`${name(r.inverter) || 'Inverter sized to the array'} or equivalent`, `${r.inverter?.acKw ? `${num(r.inverter.acKw, 1)} kW AC, ` : ''}${phase}`],
           battery: r.battery
             ? [`${r.batteryQty > 1 ? `${r.batteryQty} × ` : ''}${name(r.battery)} or equivalent`, `${num(r.batteryKwh, 2)} kWh capacity`]

@@ -164,3 +164,22 @@ describe('EV charging on solar quotes, and options in addition', () => {
     expect(data.sections[0].scope.rows.included.join(' ')).toMatch(/EV charging: Easee 7 kW/);
   });
 });
+
+describe('panels, inverters and batteries entered by hand', () => {
+  it('prices a typed-in panel, inverter and battery like price-list kit', () => {
+    const o = option({
+      panelSku: 'custom:a:panel', panelCount: 40, inverterSku: 'custom:a:inverter', batterySku: 'custom:a:battery',
+      custom: { panel: { name: 'Aiko Neostar 500W', watts: 500, cost: 80 }, inverter: { name: 'Sungrow 20 kW', acKw: 20, hybrid: true, cost: 2100 }, battery: { name: 'Sungrow SBR 19.2', kWh: 19.2, cost: 5200 } },
+    });
+    const r = priceCommercial(quote([o]), catalog, settings).options[0];
+    expect(r.kWp).toBe(20);
+    expect(r.panel?.name).toBe('Aiko Neostar 500W');
+    expect(r.inverter?.acKw).toBe(20);
+    expect(r.batteryKwh).toBe(19.2);
+    expect(r.costLines.find((l) => l.category === 'panel')!.cost).toBe(3200);
+    expect(r.costLines.find((l) => l.category === 'inverter')!.cost).toBe(2100);
+    expect(r.rows[0].amount).toBeGreaterThanOrEqual(commercialSolarPrice(20, cs));
+    const data = commercialPdfData(quote([o]), priceCommercial(quote([o]), catalog, settings), settings);
+    expect(data.sections[0].scope.rows.modules[0]).toBe('40 × Aiko Neostar 500W or equivalent');
+  });
+});

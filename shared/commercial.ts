@@ -1,3 +1,4 @@
+import { type CustomProducts, customWarnings, productName, withCustom } from './custom';
 import { optionalExtra, priceEvAddOn, splitVat, type EvAddOn, type EvAddOnResult } from './ev';
 import { applyCostOverrides, effectivePanels, MIN_PANELS, priceHouseType, round2 } from './pricing';
 import type { Catalog, HouseTypeInput, Line, Orientation, PaymentStage, Product, RoofType, Settings } from './types';
@@ -72,6 +73,8 @@ export interface CommercialOptionInput {
   costOverrides?: Record<string, number>;
   /** An alternative to the other options (OR), or an addition to them (AND). The first option is always the main one. */
   relation?: 'alternative' | 'addition';
+  /** Panel / inverter / battery typed in by hand */
+  custom?: CustomProducts;
 }
 
 export interface CommercialInput {
@@ -221,6 +224,7 @@ export function priceCommercialOption(
     warnings.push(`The inverter is ${acKw} kW: above ${s.maxAcKw} kW the simple G99 route no longer applies. Check the DNO process before quoting.`);
   }
   if (input.phase === 1 && kWp > 0) warnings.push('Commercial systems are normally three-phase; check the supply.');
+  warnings.push(...customWarnings(o.custom));
 
   // ----- selling price -----
   const ratePerKwp = round2(commercialRate(kWp, s));
@@ -270,14 +274,14 @@ export function priceCommercialOption(
   if (kWp > 0) {
     rows.push({
       description: `Solar PV system – ${kWp.toFixed(2)} kWp`,
-      detail: `${o.panelCount} × ${panel?.watts ?? ''}W panels, ${inverter ? `${inverter.brand} ${inverter.name}` : 'inverter'}, mounting, cabling, installation and commissioning; structural survey, G99 application and MCS certification included`,
+      detail: `${o.panelCount} × ${panel?.watts ?? ''}W panels, ${inverter ? `${productName(inverter)}` : 'inverter'}, mounting, cabling, installation and commissioning; structural survey, G99 application and MCS certification included`,
       amount: solarPrice,
     });
   }
   if (battery) {
     rows.push({
       description: `Battery storage – ${round2((battery.capacityKwh ?? 0) * batteryQty)} kWh`,
-      detail: `${batteryQty > 1 ? `${batteryQty} × ` : ''}${battery.brand} ${battery.name}${battery.category === 'bundle' ? '' : ', with hybrid inverter'}, installed and commissioned`,
+      detail: `${batteryQty > 1 ? `${batteryQty} × ` : ''}${productName(battery)}${battery.category === 'bundle' ? '' : ', with hybrid inverter'}, installed and commissioned`,
       amount: batteryPrice,
     });
   }
@@ -322,7 +326,8 @@ export function priceCommercialOption(
   };
 }
 
-export function priceCommercial(input: CommercialInput, catalog: Catalog, settings: Settings): CommercialResult {
+export function priceCommercial(input: CommercialInput, rawCatalog: Catalog, settings: Settings): CommercialResult {
+  const catalog = withCustom(rawCatalog, input.options.map((o) => ({ id: o.id, custom: o.custom, phase: input.phase })));
   const options = input.options.map((o, i) => priceCommercialOption(o, input, catalog, settings, i > 0 && o.relation === 'addition'));
   const warnings: string[] = [];
   if (!catalog.live) {

@@ -1,3 +1,5 @@
+import { isCustomSku, newCustom } from '../../shared/custom';
+import { choose, MANUAL, ManualFields, selectValue } from './ManualProduct';
 import { useQuoteNumber } from '../reference';
 import { makeQuotePdf } from '../pdf';
 import { ScopeNotes } from './ScopeNotes';
@@ -63,7 +65,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
   // Default or repair the panel when the catalogue loads
   useEffect(() => {
     if (!catalog) return;
-    if (!catalog.products.some((p) => p.sku === q.panelSku)) setQ((x) => ({ ...x, panelSku: defaultPanel(catalog.products) }));
+    if (!isCustomSku(q.panelSku) && !catalog.products.some((p) => p.sku === q.panelSku)) setQ((x) => ({ ...x, panelSku: defaultPanel(catalog.products) }));
   }, [catalog]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -84,7 +86,8 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
     total: result.gross, input: qq, images: { layout: image }, ev: !!qq.ev,
   } : null);
   const panel = products.find((p) => p.sku === q.panelSku);
-  const kWp = ((panel?.watts ?? 0) * Math.max(2, q.panelCount)) / 1000;
+  const watts = isCustomSku(q.panelSku) ? q.custom?.panel?.watts ?? 0 : panel?.watts ?? 0;
+  const kWp = (watts * Math.max(2, q.panelCount)) / 1000;
 
   return (
     <main className="layout">
@@ -112,10 +115,12 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
           <h2>System</h2>
           <div className="grid">
             <label className="span2">Panel
-              <select value={q.panelSku} onChange={(e) => set('panelSku', e.target.value)}>
+              <select value={selectValue(q.panelSku)} onChange={(e) => setQ((x) => choose(x, 'r', 'panel', e.target.value, 'panelSku'))}>
+                <option value={MANUAL}>Enter manually…</option>
                 {panels.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name}</option>)}
               </select>
             </label>
+            {isCustomSku(q.panelSku) && <ManualFields kind="panel" custom={q.custom} onChange={(c) => set('custom', c)} />}
             <label>Number of panels
               <input type="number" min={2} value={q.panelCount} onChange={(e) => set('panelCount', +e.target.value)}
                 onBlur={() => { if (q.panelCount < 2) set('panelCount', 2); }} />
@@ -150,10 +155,36 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
               </select>
             </label>
             <label>Battery
-              <select value={q.batteryKwh} onChange={(e) => set('batteryKwh', +e.target.value)}>
+              <select
+                value={q.custom?.battery ? MANUAL : String(q.batteryKwh)}
+                onChange={(e) => setQ((x) => {
+                  if (e.target.value === MANUAL) {
+                    const battery = x.custom?.battery ?? { name: '', kWh: x.batteryKwh || 5, cost: 0 };
+                    return { ...x, batteryKwh: battery.kWh, custom: { ...(x.custom ?? {}), battery } };
+                  }
+                  const { battery: _drop, ...rest } = x.custom ?? {};
+                  return { ...x, batteryKwh: +e.target.value, custom: rest };
+                })}
+              >
                 {[0, 5, 10, 15, 20].map((k) => <option key={k} value={k}>{k ? `${k} kWh` : 'No battery'}</option>)}
+                <option value={MANUAL}>Other / enter manually…</option>
               </select>
             </label>
+            <label>Inverter
+              <select
+                value={q.custom?.inverter ? MANUAL : ''}
+                onChange={(e) => setQ((x) => {
+                  if (e.target.value === MANUAL) return { ...x, custom: { ...(x.custom ?? {}), inverter: x.custom?.inverter ?? newCustom.inverter() } };
+                  const { inverter: _drop, ...rest } = x.custom ?? {};
+                  return { ...x, custom: rest };
+                })}
+              >
+                <option value="">Standard (sized to the array)</option>
+                <option value={MANUAL}>Enter manually…</option>
+              </select>
+            </label>
+            {q.custom?.battery && <ManualFields kind="battery" custom={q.custom} onChange={(c) => setQ((x) => ({ ...x, custom: c, batteryKwh: c.battery?.kWh ?? x.batteryKwh }))} />}
+            {q.custom?.inverter && <ManualFields kind="inverter" custom={q.custom} onChange={(c) => set('custom', c)} />}
             <label>Orientation
               <select value={q.orientation ?? 'S'} onChange={(e) => set('orientation', e.target.value as Orientation)}>
                 {Object.entries(ORIENTATION_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}

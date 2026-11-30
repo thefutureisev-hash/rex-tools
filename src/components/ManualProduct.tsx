@@ -1,0 +1,49 @@
+import { customSku, isCustomSku, newCustom, type CustomKind, type CustomProducts } from '../../shared/custom';
+
+/** Value of the "Enter manually…" choice in the panel / inverter / battery lists */
+export const MANUAL = '__manual__';
+
+/** What a product list should show as selected */
+export const selectValue = (sku: string | null | undefined) => (isCustomSku(sku) ? MANUAL : sku ?? '');
+
+/**
+ * Handles a choice in a product list: "Enter manually…" switches to a hand-entered
+ * product (kept on the quote); anything else is a normal price-list product.
+ */
+export function choose<T extends { custom?: CustomProducts }>(obj: T, owner: string, kind: CustomKind, value: string, skuKey: keyof T): T {
+  if (value === MANUAL) {
+    const custom = { ...(obj.custom ?? {}), [kind]: obj.custom?.[kind] ?? newCustom[kind]() };
+    return { ...obj, [skuKey]: customSku(owner, kind), custom };
+  }
+  return { ...obj, [skuKey]: value || null };
+}
+
+/** The fields for a hand-entered panel, inverter or battery */
+export function ManualFields({ kind, custom, onChange }: {
+  kind: CustomKind;
+  custom: CustomProducts | undefined;
+  onChange: (c: CustomProducts) => void;
+}) {
+  const v = custom?.[kind];
+  if (!v) return null;
+  const set = (k: string, val: string | number | boolean) => onChange({ ...(custom ?? {}), [kind]: { ...v, [k]: val } });
+  const label = kind === 'panel' ? 'Panel' : kind === 'inverter' ? 'Inverter' : 'Battery';
+  return (
+    <div className="manual-product span2">
+      <input placeholder={`${label} make and model`} value={v.name} onChange={(e) => set('name', e.target.value)} />
+      {kind === 'panel' && 'watts' in v && (
+        <label className="inline">W<input type="number" min={1} value={v.watts || ''} onChange={(e) => set('watts', +e.target.value)} /></label>
+      )}
+      {kind === 'inverter' && 'acKw' in v && (
+        <>
+          <label className="inline">kW<input type="number" min={0} step="0.1" value={v.acKw || ''} onChange={(e) => set('acKw', +e.target.value)} /></label>
+          <label className="inline toggle"><input type="checkbox" checked={v.hybrid} onChange={(e) => set('hybrid', e.target.checked)} /> Hybrid</label>
+        </>
+      )}
+      {kind === 'battery' && 'kWh' in v && (
+        <label className="inline">kWh<input type="number" min={0} step="0.1" value={v.kWh || ''} onChange={(e) => set('kWh', +e.target.value)} /></label>
+      )}
+      <label className="inline">Our cost £<input type="number" min={0} step="0.01" value={v.cost || ''} onChange={(e) => set('cost', +e.target.value)} /></label>
+    </div>
+  );
+}

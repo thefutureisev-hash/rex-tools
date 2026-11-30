@@ -1,3 +1,4 @@
+import { customWarnings, productName, withCustom } from './custom';
 import type {
   AvailabilityRow,
   RoofType,
@@ -169,7 +170,7 @@ export function priceHouseType(
   const kWp = round2((ht.panelCount * watts) / 1000);
 
   if (panel && ht.panelCount > 0) {
-    lines.push(line(settings, 'panel', `${panel.brand} ${panel.name}`, ht.panelCount, panel.costPrice, panel.sku, 'panels'));
+    lines.push(line(settings, 'panel', `${productName(panel)}`, ht.panelCount, panel.costPrice, panel.sku, 'panels'));
   }
 
   // Inverter and battery. A bundle supplies both.
@@ -187,7 +188,7 @@ export function priceHouseType(
       warnings.push(`The bundle's ${bundle.acKw} kW inverter is too small for ${kWp.toFixed(2)} kWp; pick a larger bundle.`);
     }
     if (bundle.phase !== ht.phase) warnings.push('The bundle inverter does not match the supply phase.');
-    lines.push(line(settings, 'battery', `${bundle.brand} ${bundle.name}`, 1, bundle.costPrice, bundle.sku, 'battery'));
+    lines.push(line(settings, 'battery', `${productName(bundle)}`, 1, bundle.costPrice, bundle.sku, 'battery'));
   } else {
     if (ht.inverterSku) {
       inverter = bySku.get(ht.inverterSku) ?? null;
@@ -204,12 +205,12 @@ export function priceHouseType(
       autoSelected = true;
     }
     if (inverter) {
-      lines.push(line(settings, 'inverter', `${inverter.brand} ${inverter.name}`, 1, inverter.costPrice, inverter.sku, 'inverter'));
+      lines.push(line(settings, 'inverter', `${productName(inverter)}`, 1, inverter.costPrice, inverter.sku, 'inverter'));
     } else if (kWp > 0) {
       warnings.push(inverterReason);
     }
     if (battery) {
-      lines.push(line(settings, 'battery', `${battery.brand} ${battery.name}`, 1, battery.costPrice, battery.sku, 'battery'));
+      lines.push(line(settings, 'battery', `${productName(battery)}`, 1, battery.costPrice, battery.sku, 'battery'));
     }
   }
 
@@ -219,7 +220,7 @@ export function priceHouseType(
     );
   }
   for (const p of new Set([panel, inverter, battery])) {
-    if (p?.notes && !warnings.includes(p.notes)) warnings.push(`${p.brand} ${p.name}: ${p.notes}`);
+    if (p?.notes && !warnings.includes(p.notes)) warnings.push(`${productName(p)}: ${p.notes}`);
   }
 
   // Mounting: kit per panel by roof type. Flat roofs also need ballast; east/west
@@ -356,7 +357,8 @@ export function priceHouseType(
 export const MIN_PANELS = 2;
 export const effectivePanels = (n: number) => Math.max(MIN_PANELS, Math.round(n || 0));
 
-export function priceQuote(rawInput: QuoteInput, catalog: Catalog, settings: Settings): QuoteResult {
+export function priceQuote(rawInput: QuoteInput, rawCatalog: Catalog, settings: Settings): QuoteResult {
+  const catalog = withCustom(rawCatalog, rawInput.houseTypes.map((h) => ({ id: h.id, custom: h.custom, phase: h.phase })));
   const input: QuoteInput = { ...rawInput, houseTypes: rawInput.houseTypes.map((h) => ({ ...h, panelCount: effectivePanels(h.panelCount) })) };
   const plots = input.houseTypes.reduce((s, h) => s + Math.max(0, h.plots), 0);
   const labourDiscountPct = input.labourDiscountPct ?? multiPlotDiscount(plots, settings);
@@ -364,6 +366,7 @@ export function priceQuote(rawInput: QuoteInput, catalog: Catalog, settings: Set
   rawInput.houseTypes.forEach((h, i) => {
     if (h.panelCount < MIN_PANELS) priced[i].result.warnings.push(`Minimum ${MIN_PANELS} panels per unit; priced as ${MIN_PANELS}.`);
   });
+  input.houseTypes.forEach((h, i) => priced[i].result.warnings.push(...customWarnings(h.custom)));
   const houseTypes = priced.map((p) => p.result);
 
   // Project-level lines (once per project, or multiplied across every plot)
@@ -428,7 +431,7 @@ export function priceQuote(rawInput: QuoteInput, catalog: Catalog, settings: Set
       const p = bySku.get(sku)!;
       const status: AvailabilityRow['status'] =
         p.stock === null ? 'unknown' : p.stock >= required ? 'in_stock' : p.stock > 0 ? 'partial' : 'out_of_stock';
-      return { sku, name: `${p.brand} ${p.name}`, required, stock: p.stock, leadTimeDays: p.leadTimeDays, status };
+      return { sku, name: `${productName(p)}`, required, stock: p.stock, leadTimeDays: p.leadTimeDays, status };
     });
 
   const warnings: string[] = [];

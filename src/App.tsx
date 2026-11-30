@@ -1,3 +1,4 @@
+import { isCustomSku } from '../shared/custom';
 import { useQuoteNumber } from './reference';
 import { makeQuotePdf } from './pdf';
 import { ScopeNotes } from './components/ScopeNotes';
@@ -92,9 +93,10 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
         ...q,
         houseTypes: q.houseTypes.map((h) => ({
           ...h,
-          panelSku: skus.has(h.panelSku) ? h.panelSku : firstPanel,
-          batterySku: h.batterySku && skus.has(h.batterySku) ? h.batterySku : null,
-          inverterSku: h.inverterSku && skus.has(h.inverterSku) ? h.inverterSku : null,
+          // Hand-entered products (custom:…) are kept
+          panelSku: skus.has(h.panelSku) || isCustomSku(h.panelSku) ? h.panelSku : firstPanel,
+          batterySku: h.batterySku && (skus.has(h.batterySku) || isCustomSku(h.batterySku)) ? h.batterySku : null,
+          inverterSku: h.inverterSku && (skus.has(h.inverterSku) || isCustomSku(h.inverterSku)) ? h.inverterSku : null,
         })),
       }));
     } catch (e) {

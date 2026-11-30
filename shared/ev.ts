@@ -1,3 +1,4 @@
+import { productName } from './custom';
 import { round2 } from './pricing';
 import type { PaymentStage } from './types';
 
@@ -85,7 +86,7 @@ export function priceEv(input: EvInput, s: EvSettings): EvResult {
 
   const costLines: EvCostLine[] = charger
     ? [
-        { key: 'charger', description: `${charger.brand} ${charger.name}`, amount: charger.cost },
+        { key: 'charger', description: `${productName(charger)}`, amount: charger.cost },
         { key: 'materials', description: 'Materials (cable, protection, fixings)', amount: std.materials },
         { key: 'labour', description: 'Labour – standard installation', amount: std.labour },
       ]
@@ -107,7 +108,7 @@ export function priceEv(input: EvInput, s: EvSettings): EvResult {
   const lines: EvResult['lines'] = [];
   if (charger) {
     lines.push({
-      description: `${charger.brand} ${charger.name} – supplied and installed`,
+      description: `${productName(charger)} – supplied and installed`,
       detail: `${charger.power} kW ${charger.power === 22 ? 'three-phase' : 'single-phase'} smart charger, cabling, protection, installation, testing, commissioning and app set-up`,
       qty, unit, amount: round2(unit * qty),
     });

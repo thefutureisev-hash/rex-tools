@@ -1,3 +1,5 @@
+import { isCustomSku } from '../../shared/custom';
+import { choose, MANUAL, ManualFields, selectValue } from './ManualProduct';
 import { ORIENTATION_LABELS, ROOF_LABELS } from '../../shared/pricing';
 import type { AcConnection, HouseTypeInput, HouseTypeResult, Orientation, Product, RoofType } from '../../shared/types';
 import { num } from '../api';
@@ -53,12 +55,14 @@ export function HouseTypeCard({ value, products, result, onChange, onRemove, onD
         </label>
 
         <label className="span2">Panel
-          <select value={value.panelSku} onChange={(e) => set('panelSku', e.target.value)}>
+          <select value={selectValue(value.panelSku)} onChange={(e) => onChange(choose(value, value.id, 'panel', e.target.value, 'panelSku'))}>
+            <option value={MANUAL}>Enter manually…</option>
             {panels.map((p) => (
               <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}{stockLabel(p)})</option>
             ))}
           </select>
         </label>
+        {isCustomSku(value.panelSku) && <ManualFields kind="panel" custom={value.custom} onChange={(c) => set('custom', c)} />}
         <label>Panels per plot
           <input type="number" min={2} value={value.panelCount} onChange={(e) => set('panelCount', +e.target.value)}
             onBlur={() => { if (value.panelCount < 2) set('panelCount', 2); }} />
@@ -87,7 +91,8 @@ export function HouseTypeCard({ value, products, result, onChange, onRemove, onD
         </label>
 
         <label className="span2">Battery
-          <select value={value.batterySku ?? ''} onChange={(e) => set('batterySku', e.target.value || null)}>
+          <select value={selectValue(value.batterySku)} onChange={(e) => onChange(choose(value, value.id, 'battery', e.target.value, 'batterySku'))}>
+            <option value={MANUAL}>Enter manually…</option>
             <option value="">No battery</option>
             {batteries.length > 0 && (
               <optgroup label="Battery only (matching hybrid inverter auto-selected)">
@@ -101,6 +106,7 @@ export function HouseTypeCard({ value, products, result, onChange, onRemove, onD
             )}
           </select>
         </label>
+        {isCustomSku(value.batterySku) && <ManualFields kind="battery" custom={value.custom} onChange={(c) => set('custom', c)} />}
         <label className="span2">AC connection
           <select value={value.acConnection ?? 'contractor'} onChange={(e) => set('acConnection', e.target.value as AcConnection)}>
             <option value="contractor">By main contractor (at the AC isolator)</option>
@@ -110,14 +116,16 @@ export function HouseTypeCard({ value, products, result, onChange, onRemove, onD
         </label>
         <label className="span2">Inverter
           <select
-            value={value.inverterSku ?? ''}
+            value={selectValue(value.inverterSku)}
             disabled={products.find((p) => p.sku === value.batterySku)?.category === 'bundle'}
-            onChange={(e) => set('inverterSku', e.target.value || null)}
+            onChange={(e) => onChange(choose(value, value.id, 'inverter', e.target.value, 'inverterSku'))}
           >
             <option value="">Auto-select</option>
+            <option value={MANUAL}>Enter manually…</option>
             {inverters.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)})</option>)}
           </select>
         </label>
+        {isCustomSku(value.inverterSku) && <ManualFields kind="inverter" custom={value.custom} onChange={(c) => set('custom', c)} />}
       </div>
 
       {result && (
