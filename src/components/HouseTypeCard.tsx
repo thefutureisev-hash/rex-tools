@@ -1,5 +1,5 @@
 import { isCustomSku } from '../../shared/custom';
-import { choose, MANUAL, ManualFields, selectValue } from './ManualProduct';
+import { choose, MANUAL, ManualFields, ProductOptions, selectValue } from './ManualProduct';
 import { ORIENTATION_LABELS, ROOF_LABELS } from '../../shared/pricing';
 import type { AcConnection, HouseTypeInput, HouseTypeResult, Orientation, Product, RoofType } from '../../shared/types';
 import { num, supplierLabel } from '../api';
@@ -11,6 +11,8 @@ interface Props {
   onChange: (v: HouseTypeInput) => void;
   onRemove?: () => void;
   onDuplicate: () => void;
+  /** Products picked in this quote's house types, listed first */
+  used: { panel: Set<string>; inverter: Set<string>; battery: Set<string> };
 }
 
 const gbp = (n: number) => `£${n.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -18,7 +20,7 @@ const stockLabel = (p: Product) =>
   p.stock === null ? '' : p.stock > 0 ? `, ${p.stock} in stock` : `, out of stock ${p.leadTimeDays}d`;
 const by = <T,>(f: (x: T) => number) => (a: T, b: T) => f(a) - f(b);
 
-export function HouseTypeCard({ value, products, result, onChange, onRemove, onDuplicate }: Props) {
+export function HouseTypeCard({ value, products, result, onChange, onRemove, onDuplicate, used }: Props) {
   const set = <K extends keyof HouseTypeInput>(k: K, v: HouseTypeInput[K]) => onChange({ ...value, [k]: v });
   const panels = products.filter((p) => p.category === 'panel').sort(by((p) => (p.watts ?? 0) * 1e4 + p.costPrice));
   const sup = supplierLabel(products);
@@ -58,9 +60,9 @@ export function HouseTypeCard({ value, products, result, onChange, onRemove, onD
         <label className="span2">Panel
           <select value={selectValue(value.panelSku)} onChange={(e) => onChange(choose(value, value.id, 'panel', e.target.value, 'panelSku'))}>
             <option value={MANUAL}>Enter manually…</option>
-            {panels.map((p) => (
+            <ProductOptions items={panels} used={used.panel} label="All panels" render={(p) => (
               <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}{stockLabel(p)}){sup(p)}</option>
-            ))}
+            )} />
           </select>
         </label>
         {isCustomSku(value.panelSku) && <ManualFields kind="panel" custom={value.custom} onChange={(c) => set('custom', c)} />}
@@ -95,6 +97,11 @@ export function HouseTypeCard({ value, products, result, onChange, onRemove, onD
           <select value={selectValue(value.batterySku)} onChange={(e) => onChange(choose(value, value.id, 'battery', e.target.value, 'batterySku'))}>
             <option value={MANUAL}>Enter manually…</option>
             <option value="">No battery</option>
+            {[...batteries, ...bundles].some((p) => used.battery.has(p.sku)) && (
+              <optgroup label="Used in this quote">
+                {[...batteries, ...bundles].filter((p) => used.battery.has(p.sku)).map((p) => <option key={`u-${p.sku}`} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>)}
+              </optgroup>
+            )}
             {batteries.length > 0 && (
               <optgroup label="Battery only (matching hybrid inverter auto-selected)">
                 {batteries.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}{stockLabel(p)}){sup(p)}</option>)}
@@ -123,7 +130,7 @@ export function HouseTypeCard({ value, products, result, onChange, onRemove, onD
           >
             <option value="">Auto-select</option>
             <option value={MANUAL}>Enter manually…</option>
-            {inverters.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>)}
+            <ProductOptions items={inverters} used={used.inverter} label="All inverters" render={(p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>} />
           </select>
         </label>
         {isCustomSku(value.inverterSku) && <ManualFields kind="inverter" custom={value.custom} onChange={(c) => set('custom', c)} />}

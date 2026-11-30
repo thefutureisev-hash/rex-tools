@@ -1,7 +1,7 @@
 import { makePriceLock } from '../../shared/types';
 import { PriceLockBanner } from './PriceLockBanner';
-import { isCustomSku } from '../../shared/custom';
-import { choose, MANUAL, ManualFields, selectValue } from './ManualProduct';
+import { customSku, isCustomSku } from '../../shared/custom';
+import { choose, MANUAL, ManualFields, ProductOptions, selectValue } from './ManualProduct';
 import { useQuoteNumber } from '../reference';
 import { makeQuotePdf } from '../pdf';
 import { ScopeNotes } from './ScopeNotes';
@@ -112,6 +112,12 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
   const setProject = (k: keyof CommercialInput['project'], v: string) => setQ((x) => ({ ...x, project: { ...x.project, [k]: v } }));
   const setOption = (i: number, o: CommercialOptionInput) => setQ((x) => ({ ...x, options: x.options.map((y, j) => (j === i ? o : y)) }));
   const firstPanel = commercialPanel(products);
+  // Products already picked in this quote, shown first in every option's lists
+  const used = {
+    panel: new Set(q.options.map((o) => o.panelSku).filter((s) => s && !isCustomSku(s))),
+    inverter: new Set([...q.options.map((o) => o.inverterSku), ...(result?.options.map((r) => r.inverter?.sku) ?? [])].filter((s): s is string => !!s && !isCustomSku(s))),
+    battery: new Set(q.options.map((o) => o.batterySku).filter((s): s is string => !!s && !isCustomSku(s))),
+  };
   const quoteNo = useQuoteNumber(q, setQ, (x) => x.project.reference, (x, reference) => ({ ...x, project: { ...x.project, reference } }));
   const pdfQuote = useRef(q);
   // Saving (or making a PDF) locks the quote to today's prices, unless it already is
@@ -157,6 +163,7 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
           <OptionCard
             key={o.id}
             value={o}
+            used={used}
             first={i === 0}
             products={products}
             result={result?.options.find((r) => r.id === o.id)}
@@ -171,7 +178,13 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
             onRemove={q.options.length > 1 ? () => setQ((x) => ({ ...x, options: x.options.filter((y) => y.id !== o.id) })) : undefined}
           />
         ))}
-        <button className="add" onClick={() => setQ((x) => ({ ...x, options: [...x.options, newOption(x.options.length, firstPanel)] }))}>+ Add option</button>
+        <button className="add" onClick={() => setQ((x) => {
+          // A new option starts with Option A's panel (and its typed-in details, if any)
+          const a = x.options[0];
+          const o = newOption(x.options.length, a?.panelSku && !isCustomSku(a.panelSku) ? a.panelSku : firstPanel);
+          if (a && isCustomSku(a.panelSku) && a.custom?.panel) { o.panelSku = customSku(o.id, 'panel'); o.custom = { panel: { ...a.custom.panel } }; }
+          return { ...x, options: [...x.options, o] };
+        })}>+ Add option</button>
 
         <section className="card">
           <h2>Site access &amp; savings</h2>
@@ -355,7 +368,9 @@ function OptionResult({ r, internal, onOverride }: { r: CommercialOptionResult; 
   );
 }
 
-function OptionCard({ value, first, products, result, image, onImage, onChange, onRemove, onDuplicate }: {
+function OptionCard({ value, first, products, used, result, image, onImage, onChange, onRemove, onDuplicate }: {
+  /** Products picked in this quote's options, listed first */
+  used: { panel: Set<string>; inverter: Set<string>; battery: Set<string> };
   value: CommercialOptionInput;
   /** The first option is always the main one */
   first: boolean;
@@ -404,7 +419,7 @@ function OptionCard({ value, first, products, result, image, onImage, onChange, 
         <label className="span2">Panel
           <select value={selectValue(value.panelSku)} onChange={(e) => onChange(choose(value, value.id, 'panel', e.target.value, 'panelSku'))}>
             <option value={MANUAL}>Enter manually…</option>
-            {panels.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>)}
+            <ProductOptions items={panels} used={used.panel} label="All panels" render={(p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>} />
           </select>
         </label>
         {isCustomSku(value.panelSku) && <ManualFields kind="panel" custom={value.custom} onChange={(c) => set('custom', c)} />}
@@ -434,6 +449,11 @@ function OptionCard({ value, first, products, result, image, onImage, onChange, 
           <select value={selectValue(value.batterySku)} onChange={(e) => onChange(choose(value, value.id, 'battery', e.target.value, 'batterySku'))}>
             <option value="">No battery</option>
             <option value={MANUAL}>Enter manually…</option>
+            {[...batteries, ...bundles].some((p) => used.battery.has(p.sku)) && (
+              <optgroup label="Used in this quote">
+                {[...batteries, ...bundles].filter((p) => used.battery.has(p.sku)).map((p) => <option key={`u-${p.sku}`} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>)}
+              </optgroup>
+            )}
             {batteries.length > 0 && (
               <optgroup label="Battery modules (matching hybrid inverter auto-selected)">
                 {batteries.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>)}
@@ -456,7 +476,7 @@ function OptionCard({ value, first, products, result, image, onImage, onChange, 
           <select value={selectValue(value.inverterSku)} disabled={battery?.category === 'bundle'} onChange={(e) => onChange(choose(value, value.id, 'inverter', e.target.value, 'inverterSku'))}>
             <option value="">Auto-select</option>
             <option value={MANUAL}>Enter manually…</option>
-            {inverters.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>)}
+            <ProductOptions items={inverters} used={used.inverter} label="All inverters" render={(p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>} />
           </select>
         </label>
         {isCustomSku(value.inverterSku) && <ManualFields kind="inverter" custom={value.custom} onChange={(c) => set('custom', c)} />}

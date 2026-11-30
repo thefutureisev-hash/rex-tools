@@ -1,6 +1,6 @@
 import { makePriceLock } from '../shared/types';
 import { PriceLockBanner } from './components/PriceLockBanner';
-import { isCustomSku } from '../shared/custom';
+import { customSku, isCustomSku } from '../shared/custom';
 import { useQuoteNumber } from './reference';
 import { makeQuotePdf } from './pdf';
 import { ScopeNotes } from './components/ScopeNotes';
@@ -157,6 +157,12 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
 
   const products = catalog?.products ?? [];
   const firstPanel = defaultPanel(products);
+  // Products already picked in this quote, shown first in every house type's lists
+  const usedProducts = {
+    panel: new Set(quote.houseTypes.map((h) => h.panelSku).filter((s) => s && !isCustomSku(s))),
+    inverter: new Set([...quote.houseTypes.map((h) => h.inverterSku), ...(result?.houseTypes.map((r) => r.inverter?.sku) ?? [])].filter((s): s is string => !!s && !isCustomSku(s))),
+    battery: new Set(quote.houseTypes.map((h) => h.batterySku).filter((s): s is string => !!s && !isCustomSku(s))),
+  };
 
   return (
     <div className="app">
@@ -227,6 +233,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
             <HouseTypeCard
               key={h.id}
               value={h}
+              used={usedProducts}
               products={products}
               result={result?.houseTypes.find((r) => r.id === h.id)}
               onChange={(v) => setHouse(i, v)}
@@ -243,7 +250,13 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
           ))}
           <button
             className="add"
-            onClick={() => setQuote((q) => ({ ...q, houseTypes: [...q.houseTypes, newHouseType(q.houseTypes.length + 1, firstPanel)] }))}
+            onClick={() => setQuote((q) => {
+              // A new house type starts with the first one's panel
+              const first = q.houseTypes[0];
+              const h = newHouseType(q.houseTypes.length + 1, first?.panelSku && !isCustomSku(first.panelSku) ? first.panelSku : firstPanel);
+              if (first && isCustomSku(first.panelSku) && first.custom?.panel) { h.panelSku = customSku(h.id, 'panel'); h.custom = { panel: { ...first.custom.panel } }; }
+              return { ...q, houseTypes: [...q.houseTypes, h] };
+            })}
           >+ Add house type</button>
 
           <section className="card">

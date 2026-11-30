@@ -1,3 +1,4 @@
+import type React from 'react';
 import { customSku, isCustomSku, newCustom, type CustomKind, type CustomProducts } from '../../shared/custom';
 
 /** Value of the "Enter manually…" choice in the panel / inverter / battery lists */
@@ -45,5 +46,26 @@ export function ManualFields({ kind, custom, onChange }: {
       )}
       <label className="inline">Our cost £<input type="number" min={0} step="0.01" value={v.cost || ''} onChange={(e) => set('cost', +e.target.value)} /></label>
     </div>
+  );
+}
+
+/**
+ * Options for a product list with the products already used elsewhere in the quote
+ * at the top ("Used in this quote"), then the rest under their own heading.
+ */
+export function ProductOptions<P extends { sku: string }>({ items, used, label, render }: {
+  items: P[];
+  used: Set<string>;
+  label: string;
+  render: (p: P) => React.ReactNode;
+}) {
+  const top = items.filter((p) => used.has(p.sku));
+  const rest = items.filter((p) => !used.has(p.sku));
+  if (!top.length) return <optgroup label={label}>{rest.map(render)}</optgroup>;
+  return (
+    <>
+      <optgroup label="Used in this quote">{top.map(render)}</optgroup>
+      <optgroup label={label}>{rest.map(render)}</optgroup>
+    </>
   );
 }
