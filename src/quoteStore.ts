@@ -7,7 +7,7 @@
  * so they can be reopened offline.
  */
 
-export type QuoteKind = 'developer' | 'residential' | 'commercial' | 'ev';
+export type QuoteKind = 'developer' | 'residential' | 'commercial' | 'ev' | 'ev-commercial';
 export type ImageData = { bytes: Uint8Array; type: 'png' | 'jpg'; name?: string };
 
 export interface SavedQuoteSummary {

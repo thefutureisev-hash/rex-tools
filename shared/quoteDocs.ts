@@ -4,6 +4,7 @@ import type { QuotePdfData, QuoteSection, ScopeRow } from './quotePdf';
 import type { CommercialInput, CommercialResult } from './commercial';
 import { isThreePhase, priceEvOptions, type EvAddOnResult, type EvInput, type EvResult } from './ev';
 import type { EvPdfData } from './evPdf';
+import type { EvCommercialInput, EvCommercialResult } from './evCommercial';
 import type { ResidentialInput, ResidentialResult } from './residential';
 import type { Catalog, Orientation, PaymentStage, Product, QuoteInput, QuoteResult, RoofType, Settings } from './types';
 
@@ -549,6 +550,76 @@ export function evPdfData(input: EvInput, result: EvResult, settings: Settings, 
     costingLabel: others.length ? `${mainName}: ${chargerName(result)}` : undefined,
     moreCostings,
     comparison: evComparison(),
+    pricingNotes: [
+      `This quotation is valid for ${settings.pdf.validityDays} days, until ${longDate(until)}.`,
+      input.estimate ? 'Prepared without a site visit; the price may vary slightly once a visit has been carried out.' : 'Final price, subject to DNO approval.',
+    ],
+    payments,
+  };
+}
+
+/** Commercial EV: one costing, on the EV template */
+export function evCommercialPdfData(input: EvCommercialInput, result: EvCommercialResult, settings: Settings, sitePlan?: Image, date = new Date()): EvPdfData {
+  const c = result.charger;
+  const n = result.chargers;
+  const phase = input.phase === 3 ? 'three-phase' : 'single-phase';
+  const chargers = c ? `${n > 1 ? `${n} × ` : ''}${c.brand} ${c.power} kW smart charger${n > 1 ? 's' : ''}` : 'EV chargers';
+  const mounting = input.mounting === 'post'
+    ? `on ${result.posts} ${input.perPost === 2 ? 'double (two chargers per post)' : 'single'} post${result.posts > 1 ? 's' : ''}`
+    : 'wall mounted';
+  const circuits = `${result.circuits} dedicated circuit${result.circuits > 1 ? 's' : ''} (${result.cableM} m of armoured cable in total)`;
+  const extras = input.extras.filter((x) => x.description).map((x) => x.description);
+  const address = input.client.address;
+  const until = new Date(date.getTime() + settings.pdf.validityDays * 86_400_000);
+
+  let rows = result.lines.map((l) => ({ description: l.description, detail: l.detail, qty: l.qty, amount: l.amount }));
+  let { subtotal, discount, vat, gross: total, payments } = result;
+  if (input.hideDiscount && discount && subtotal) {
+    const factor = (subtotal - discount) / subtotal;
+    rows = rows.map((x) => ({ ...x, amount: Math.round(x.amount * factor * 100) / 100 }));
+    subtotal = Math.round(rows.reduce((s, x) => s + x.amount, 0) * 100) / 100;
+    discount = 0;
+    total = Math.round((subtotal + vat) * 100) / 100;
+    payments = payments.map((p) => ({ ...p, amount: Math.round(total * p.pct) / 100 }));
+  }
+  const s = settings.evCommercial;
+  return {
+    clientName: input.client.company || input.client.contact,
+    address,
+    date: longDate(date),
+    reference: input.reference,
+    scope: {
+      intro: [
+        `${input.client.company || 'The client'} is looking to install ${chargers} at ${address || 'their site'}.`,
+        `The chargers are smart chargers with app control, load management and scheduling, ${mounting}, and run on ${circuits} from the site’s ${phase} supply.`,
+        input.board === 'new'
+          ? `A new ${phase} distribution board will be installed to serve the charging circuits.`
+          : 'The circuits will be served from the existing distribution board, which is assumed to have the capacity and space required.',
+      ],
+      summary: [
+        { heading: 'Project summary', text: `Supply & install of ${chargers}, ${mounting}${extras.length ? `, plus: ${extras.join('; ')}` : ''}.` },
+        { heading: 'Electrical works', text: `${circuits[0].toUpperCase()}${circuits.slice(1)} with protection and isolation${input.board === 'new' ? `, a new ${phase} distribution board` : ''}, testing, commissioning, certification and notification to the DNO.` },
+        { heading: 'Warranty', text: 'All our works are guaranteed for 2 years from date of completion of installation; EV charging units covered by 3 years manufacturer warranty.' },
+      ],
+      works: [
+        `Supply and installation of ${chargers}, ${mounting}.`,
+        ...(input.mounting === 'post' ? [`Supply of ${result.posts} charging post${result.posts > 1 ? 's' : ''} with bases and groundworks.`] : []),
+        `${circuits[0].toUpperCase()}${circuits.slice(1)}, with protection and isolation.`,
+        ...(input.board === 'new' ? [`New ${phase} distribution board.`] : []),
+        ...extras.map((x) => `${x}.`),
+        'Testing, commissioning, certification, app set-up and handover.',
+        'DNO notification.',
+      ],
+      assumptions: [input.estimate ? SITE_VISIT_NOTES.pending : SITE_VISIT_NOTES.done, ...s.pdf.notes].join(' '),
+      notes: input.scopeNotes?.trim() || undefined,
+    },
+    sitePlan,
+    rows,
+    subtotal,
+    discount,
+    vatRate: input.vatRate,
+    vat,
+    total,
     pricingNotes: [
       `This quotation is valid for ${settings.pdf.validityDays} days, until ${longDate(until)}.`,
       input.estimate ? 'Prepared without a site visit; the price may vary slightly once a visit has been carried out.' : 'Final price, subject to DNO approval.',

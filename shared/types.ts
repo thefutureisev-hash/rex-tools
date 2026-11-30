@@ -218,6 +218,7 @@ export interface Settings {
   residential: import('./residential').ResidentialSettings;
   commercial: import('./commercial').CommercialSettings;
   ev: import('./ev').EvSettings;
+  evCommercial: import('./evCommercial').EvCommercialSettings;
   /** Quote numbers: prefix and first number, e.g. REX-1001 */
   references?: { prefix: string; start: number };
 }

@@ -589,5 +589,68 @@
   "references": {
     "prefix": "REX-",
     "start": 1001
+  },
+  "evCommercial": {
+    "materialsPerCharger": {
+      "single": 100,
+      "three": 200
+    },
+    "cablePerMetre": {
+      "single": 3.5,
+      "three": 6
+    },
+    "protectionPerCircuit": {
+      "single": 80,
+      "three": 180
+    },
+    "newBoard": {
+      "single": 250,
+      "three": 650
+    },
+    "post": {
+      "single": 180,
+      "double": 250
+    },
+    "groundworksPerPost": 150,
+    "labour": {
+      "perCharger": 220,
+      "perCircuit": 150,
+      "perMetre": 4,
+      "perPost": 120,
+      "newBoard": {
+        "single": 250,
+        "three": 450
+      }
+    },
+    "profitPerCharger": 500,
+    "vatRate": 20,
+    "paymentSchedule": [
+      {
+        "pct": 50,
+        "label": "Deposit on acceptance"
+      },
+      {
+        "pct": 40,
+        "label": "On delivery of materials / start on site"
+      },
+      {
+        "pct": 10,
+        "label": "On completion and commissioning"
+      }
+    ],
+    "unconfirmed": [
+      "cable per metre",
+      "protection per circuit",
+      "new board",
+      "posts and groundworks",
+      "labour rates",
+      "payment terms"
+    ],
+    "pdf": {
+      "notes": [
+        "Chargers are supplied as stated or an equivalent of equal or greater specification.",
+        "Prices assume connection to the existing supply with sufficient capacity; any supply upgrade or DNO works are excluded unless listed."
+      ]
+    }
   }
 }
