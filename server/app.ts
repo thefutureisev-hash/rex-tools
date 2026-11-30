@@ -10,6 +10,7 @@ import {
 import { checkTemplate } from '../shared/quotePdf';
 import { checkEvTemplate, EV_TEMPLATE } from '../shared/evPdf';
 import { DIST_DIR, WELL_KNOWN_DIRS } from './paths';
+import { listChanges, undoLatest, withHistory } from './history';
 import { deleteQuote, getQuote, listQuotes, saveQuote } from './quotes';
 import { allocateReference, peekReference } from './references';
 import { getSettings } from './settings';
@@ -20,6 +21,7 @@ import { importPriceList, listSupplierFiles, removeSupplier } from './suppliers/
 import { importEvPriceList, listEvSupplierFiles, removeEvSupplier } from './suppliers/evPriceList';
 
 export const app = express();
+const who = (req: express.Request) => req.user?.name || req.user?.email || 'admin';
 app.disable('x-powered-by');
 app.set('trust proxy', 1); // behind Hostinger's proxy: real client IPs and HTTPS
 // Saved quotes can carry site plan images, so they get a larger limit
@@ -140,7 +142,7 @@ app.get('/api/admin/data-status', requireAdmin, async (_req, res) => {
 // Midsummer trade price sheet (.xlsx)
 app.post('/api/suppliers/midsummer/upload', requireAdmin, raw, async (req, res) => {
   try {
-    const parsed = await importMidsummerSheet(req.body as Buffer);
+    const parsed = await withHistory('Midsummer price sheet uploaded', who(req), [], () => importMidsummerSheet(req.body as Buffer));
     clearCatalogCache();
     const count = (c: string) => parsed.products.filter((p) => p.category === c).length;
     res.json({
@@ -164,7 +166,7 @@ app.post('/api/admin/template', requireAdmin, raw, async (req, res) => {
   // Either prepared template: solar or EV, told apart by the mark prepare-template writes
   const bytes = new Uint8Array(body);
   if (!(await checkEvTemplate(bytes))) {
-    await writePrivateFile(EV_TEMPLATE.file, body);
+    await withHistory('EV quotation template uploaded', who(req), [EV_TEMPLATE.file], () => writePrivateFile(EV_TEMPLATE.file, body));
     res.json({ ok: true, bytes: body.length, kind: 'ev' });
     return;
   }
@@ -173,14 +175,14 @@ app.post('/api/admin/template', requireAdmin, raw, async (req, res) => {
     res.status(400).json({ error: `${problem} (or "REX EV template (prepared).pdf" for EV quotes)` });
     return;
   }
-  await writePrivateFile('templates/solar-quote-template.pdf', body);
+  await withHistory('Solar quotation template uploaded', who(req), ['templates/solar-quote-template.pdf'], () => writePrivateFile('templates/solar-quote-template.pdf', body));
   res.json({ ok: true, bytes: body.length, kind: 'solar' });
 });
 
 // Any supplier's prices on the REX price list template (.xlsx)
 app.post('/api/admin/price-list', requireAdmin, raw, async (req, res) => {
   try {
-    const parsed = await importPriceList(req.body as Buffer);
+    const parsed = await withHistory('Supplier price list uploaded', who(req), [], () => importPriceList(req.body as Buffer));
     clearCatalogCache();
     res.json({ suppliers: parsed.suppliers.map((s) => ({ name: s.name, products: s.products.length })), skipped: parsed.skipped });
   } catch (e) {
@@ -190,7 +192,7 @@ app.post('/api/admin/price-list', requireAdmin, raw, async (req, res) => {
 
 app.post('/api/admin/ev-price-list', requireAdmin, raw, async (req, res) => {
   try {
-    const parsed = await importEvPriceList(req.body as Buffer);
+    const parsed = await withHistory('EV charger & materials list uploaded', who(req), [], () => importEvPriceList(req.body as Buffer));
     res.json({ suppliers: parsed.suppliers.map((s) => ({ name: s.name, chargers: s.chargers.length, materials: s.materials.length })), skipped: parsed.skipped });
   } catch (e) {
     res.status(400).json({ error: (e as Error).message });
@@ -199,7 +201,7 @@ app.post('/api/admin/ev-price-list', requireAdmin, raw, async (req, res) => {
 
 app.delete('/api/admin/ev-suppliers/:slug', requireAdmin, async (req, res) => {
   try {
-    await removeEvSupplier(String(req.params.slug));
+    await withHistory(`EV supplier removed (${req.params.slug})`, who(req), [], () => removeEvSupplier(String(req.params.slug)));
     res.json({ ok: true });
   } catch (e) {
     res.status(400).json({ error: (e as Error).message });
@@ -208,7 +210,7 @@ app.delete('/api/admin/ev-suppliers/:slug', requireAdmin, async (req, res) => {
 
 app.delete('/api/admin/suppliers/:slug', requireAdmin, async (req, res) => {
   try {
-    await removeSupplier(String(req.params.slug));
+    await withHistory(`Supplier removed (${req.params.slug})`, who(req), [], () => removeSupplier(String(req.params.slug)));
     clearCatalogCache();
     res.json({ ok: true });
   } catch (e) {
@@ -216,12 +218,26 @@ app.delete('/api/admin/suppliers/:slug', requireAdmin, async (req, res) => {
   }
 });
 
+// Recent changes to the price data and templates, and undoing the latest
+app.get('/api/admin/changes', requireAdmin, async (_req, res) => {
+  res.json(await listChanges());
+});
+app.post('/api/admin/changes/undo', requireAdmin, async (_req, res) => {
+  const undone = await undoLatest();
+  clearCatalogCache();
+  if (!undone) {
+    res.status(404).json({ error: 'There is nothing to undo.' });
+    return;
+  }
+  res.json({ undone });
+});
+
 // Products missing from the supplier sheet ({ priceDate, products: [...] })
 app.post('/api/admin/extra-products', requireAdmin, raw, async (req, res) => {
   try {
     const data = JSON.parse((req.body as Buffer).toString('utf8'));
     if (!Array.isArray(data?.products)) throw new Error('Expected { "products": [...] }');
-    await writePrivateJson('extra-products.json', data);
+    await withHistory('Extra products uploaded', who(req), [], () => writePrivateJson('extra-products.json', data));
     clearCatalogCache();
     res.json({ ok: true, products: data.products.length });
   } catch (e) {

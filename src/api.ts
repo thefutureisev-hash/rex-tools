@@ -126,6 +126,9 @@ export const removeSupplierList = (slug: string) => api(`/api/admin/suppliers/${
 export const uploadEvPriceList = (file: File) =>
   upload<{ suppliers: { name: string; chargers: number; materials: number }[]; skipped: string[] }>('/api/admin/ev-price-list', file);
 export const removeEvSupplierList = (slug: string) => api(`/api/admin/ev-suppliers/${encodeURIComponent(slug)}`, { method: 'DELETE' });
+export interface DataChange { id: string; at: string; by: string; label: string }
+export const listDataChanges = () => api<DataChange[]>('/api/admin/changes');
+export const undoDataChange = () => api<{ undone: DataChange }>('/api/admin/changes/undo', { method: 'POST' });
 export const uploadExtraProducts = (file: File) => upload<{ products: number }>('/api/admin/extra-products', file);
 
 const gbp = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' });

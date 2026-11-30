@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
-  addUser, changeOwnPassword, getDataStatus, listUsers, removeEvSupplierList, removeSupplierList, removeUser, resetPassword, setUserRole, uploadExtraProducts, uploadEvPriceList, uploadMidsummer, uploadPriceList, uploadTemplate,
+  addUser, changeOwnPassword, getDataStatus, listDataChanges, undoDataChange, type DataChange, listUsers, removeEvSupplierList, removeSupplierList, removeUser, resetPassword, setUserRole, uploadExtraProducts, uploadEvPriceList, uploadMidsummer, uploadPriceList, uploadTemplate,
   type DataStatus, type User,
 } from '../api';
 import { ConfirmButton } from './ConfirmButton';
@@ -144,7 +144,12 @@ const when = (iso?: string | null) =>
 function DataFiles({ onDataChanged }: { onDataChanged: () => void }) {
   const [status, setStatus] = useState<DataStatus | null>(null);
   const [loadError, setLoadError] = useState('');
-  const load = () => getDataStatus().then((s) => { setStatus(s); setLoadError(''); }).catch((e) => setLoadError(e.message));
+  const [changes, setChanges] = useState<DataChange[]>([]);
+  const [undoNote, setUndoNote] = useState('');
+  const load = () => {
+    listDataChanges().then(setChanges).catch(() => {});
+    return getDataStatus().then((s) => { setStatus(s); setLoadError(''); }).catch((e) => setLoadError(e.message));
+  };
   useEffect(() => { load(); }, []);
 
   const ms = status?.midsummer;
@@ -229,6 +234,33 @@ function DataFiles({ onDataChanged }: { onDataChanged: () => void }) {
         upload={async (f) => { const r = await uploadExtraProducts(f); return `Done: ${r.products} extra products loaded.`; }}
         after={() => { load(); onDataChanged(); }}
       />
+      <h3>Recent changes</h3>
+      <p className="muted small">The price lists and templates as they were before each of the last 10 changes are kept, so the latest change can be undone.</p>
+      {undoNote && <p className="notice-inline small">{undoNote}</p>}
+      {changes.length === 0 ? <p className="muted small">No changes recorded yet.</p> : (
+        <table className="lines">
+          <tbody>
+            {changes.map((c, i) => (
+              <tr key={c.id}>
+                <td>{c.label}<div className="small muted">{when(c.at)} · {c.by}</div></td>
+                <td className="n">
+                  {i === 0 && (
+                    <ConfirmButton label="Undo" confirmLabel="Click again to undo" onConfirm={async () => {
+                      try {
+                        const r = await undoDataChange();
+                        setUndoNote(`Undone: ${r.undone.label}. The previous data is back.`);
+                      } catch (e) {
+                        setUndoNote((e as Error).message);
+                      }
+                      load(); onDataChanged();
+                    }} />
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </>
   );
 }
