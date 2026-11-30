@@ -210,3 +210,24 @@ describe('panels, inverters and batteries entered by hand', () => {
     expect(data.sections[0].scope.rows.modules[0]).toBe('40 × Aiko Neostar 500W or equivalent');
   });
 });
+
+describe('savings from the client’s annual electricity use', () => {
+  it('caps the solar used on site at what the building uses each month', () => {
+    const big = priceCommercial(quote([option({ annualKwh: 24000, selfConsumptionPct: 90 })], { annualUsageKwh: 120000 }), catalog, settings).options[0].savings;
+    const small = priceCommercial(quote([option({ annualKwh: 24000, selfConsumptionPct: 90 })], { annualUsageKwh: 12000 }), catalog, settings).options[0].savings;
+    expect(big.usedKwh).toBe(21600); // never short of demand: 90% used
+    expect(small.usedKwh).toBeLessThan(12000); // capped at 1,000 kWh a month
+    expect(small.annualSaving).toBeLessThan(big.annualSaving);
+    expect(small.monthly).toHaveLength(12);
+    expect(small.monthly.reduce((t, m) => t + m.saving, 0)).toBeCloseTo(small.annualSaving, 0);
+    expect(small.monthlySaving).toBeCloseTo(small.annualSaving / 12, 2);
+    expect(big.bill).toMatchObject({ usageKwh: 120000, before: 120000 * 0.24 });
+    expect(big.bill!.reductionPct).toBe(Math.round((21600 / 120000) * 100));
+  });
+
+  it('works as before without usage', () => {
+    const s = priceCommercial(quote([option({ annualKwh: 20000, selfConsumptionPct: 75 })]), catalog, settings).options[0].savings;
+    expect(s.bill).toBeNull();
+    expect(s.usedKwh).toBe(15000);
+  });
+});

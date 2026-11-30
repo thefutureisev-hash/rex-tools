@@ -356,21 +356,29 @@ export function commercialPdfData(
       production: sv.annualKwh > 0
         ? {
             heading: `${num(sv.annualKwh)} kWh estimated annual generation`,
-            line: `${num(r.kWp, 2)} kWp | ${num(sv.selfConsumptionPct)}% used on site | electricity £${input.importRate.toFixed(3)}/kWh, export £${input.exportRate.toFixed(3)}/kWh`,
-            monthlyKwh: settings.monthlyShare.map((s) => sv.annualKwh * s),
+            line: `${num(r.kWp, 2)} kWp | ${sv.bill ? `client uses ${num(sv.bill.usageKwh)} kWh a year | ` : `${num(sv.selfConsumptionPct)}% used on site | `}electricity £${input.importRate.toFixed(3)}/kWh, export £${input.exportRate.toFixed(3)}/kWh`,
+            monthlyKwh: sv.monthly.map((m) => m.kwh),
+            monthlyLabels: sv.monthly.map((m) => gbp0(m.saving)),
             stats: [
               { label: 'Used on site', value: `${num(sv.usedKwh)} kWh/yr` },
               { label: 'Exported', value: `${num(sv.exportedKwh)} kWh/yr` },
               { label: 'Estimated annual saving', value: gbp0(sv.annualSaving) },
+              { label: 'Average monthly saving', value: gbp0(sv.monthlySaving) },
               { label: 'Simple payback', value: sv.paybackYears ? `${num(sv.paybackYears, 1)} years` : '—' },
-              { label: 'Estimated 25-year saving', value: gbp0(sv.saving25) },
-              { label: 'Price ex VAT', value: gbp0(r.net) },
+              sv.bill
+                ? { label: 'Electricity bill reduced by', value: `${sv.bill.reductionPct}%` }
+                : { label: 'Estimated 25-year saving', value: gbp0(sv.saving25) },
             ],
             notes: [
               sv.annualKwhEntered
                 ? 'Annual generation is taken from the system design model for this roof, including the shading recorded at the time of design.'
                 : `Annual generation is estimated at ${num(settings.specificYield[o.orientation])} kWh per kWp for a ${ORIENTATION_LABELS[o.orientation].toLowerCase()} facing array, before shading.`,
-              `Savings assume ${num(sv.selfConsumptionPct)}% of generation is used on site at the electricity rate shown, the rest exported. Payback uses the price ex VAT; the 25-year figure allows ${settings.commercial.degradationPct}% panel degradation a year at today's prices.`,
+              sv.bill
+                ? `Savings are worked out month by month from the client's annual use of ${num(sv.bill.usageKwh)} kWh: up to ${num(sv.selfConsumptionPct)}% of each month's generation is used on site, but never more than the building uses that month; the rest is exported. That takes about ${gbp0(sv.bill.before - sv.bill.after)} a year off an electricity cost of ${gbp0(sv.bill.before)} (energy only, excluding standing charges). Figures under each month are that month's estimated saving.`
+                : `Savings assume ${num(sv.selfConsumptionPct)}% of generation is used on site at the electricity rate shown, the rest exported; figures under each month are that month's estimated saving.`,
+              sv.bill
+                ? 'Payback uses the price ex VAT.'
+                : `Payback uses the price ex VAT; the 25-year figure allows ${settings.commercial.degradationPct}% panel degradation a year at today's prices.`,
               'Estimates depend on final design, site conditions and future energy prices, and are not guaranteed.',
             ],
           }
@@ -407,6 +415,8 @@ export function commercialPdfData(
           ...(mains.some((r) => r.ev?.mode === 'included') ? [{ label: 'EV charging', values: col((r) => (r.ev?.mode === 'included' ? 'Included' : '—')) }] : []),
           { label: 'Annual generation', values: col((r) => `${num(r.savings.annualKwh)} kWh`) },
           { label: 'Estimated annual saving', values: col((r) => gbp0(r.savings.annualSaving)) },
+          { label: 'Average monthly saving', values: col((r) => gbp0(r.savings.monthlySaving)) },
+          ...(all.some((r) => r.savings.bill) ? [{ label: 'Electricity bill reduced by', values: col((r) => (r.savings.bill ? `${r.savings.bill.reductionPct}%` : '—')) }] : []),
           { label: 'Simple payback', values: col((r) => (r.savings.paybackYears ? `${num(r.savings.paybackYears, 1)} years` : '—')) },
           { label: 'Estimated 25-year saving', values: col((r) => gbp0(r.savings.saving25)) },
           { label: 'Price ex VAT', values: col((r) => gbp0(r.net)) },

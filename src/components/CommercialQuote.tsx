@@ -210,6 +210,9 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
             <label>Electricity unit rate (£/kWh)
               <input type="number" min={0} step="0.001" value={q.importRate} onChange={(e) => set('importRate', +e.target.value)} />
             </label>
+            <label>Client's annual electricity use (kWh)
+              <input type="number" min={0} value={q.annualUsageKwh ?? ''} placeholder="From their bills (optional)" onChange={(e) => set('annualUsageKwh', e.target.value === '' ? null : +e.target.value)} />
+            </label>
             <label>Export rate (£/kWh)
               <input type="number" min={0} step="0.001" value={q.exportRate} onChange={(e) => set('exportRate', +e.target.value)} />
             </label>
@@ -331,7 +334,7 @@ function OptionResult({ r, internal, onOverride }: { r: CommercialOptionResult; 
       <div className="kpis">
         <div><b>{num(r.kWp, 2)} kWp</b><span>{money(r.ratePerKwp)}/kWp</span></div>
         <div><b>{num(s.annualKwh)}</b><span>kWh/yr{s.annualKwhEntered ? '' : ' (est.)'}</span></div>
-        <div><b>{s.paybackYears ? `${num(s.paybackYears, 1)} yrs` : '—'}</b><span>Payback · {money(s.annualSaving)}/yr</span></div>
+        <div><b>{s.paybackYears ? `${num(s.paybackYears, 1)} yrs` : '—'}</b><span>Payback · {money(s.annualSaving)}/yr · {money(s.monthlySaving)}/month{s.bill ? ` · bill −${s.bill.reductionPct}%` : ''}</span></div>
       </div>
       <table className="lines">
         <tbody>

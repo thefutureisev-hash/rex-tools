@@ -73,6 +73,8 @@ export interface QuoteSection {
     heading: string;
     line: string;
     monthlyKwh: number[];
+    /** A second label under each month, e.g. the saving that month */
+    monthlyLabels?: string[];
     /** Key figures shown as tiles under the chart */
     stats?: { label: string; value: string }[];
     notes: string[];
@@ -308,6 +310,7 @@ function drawProduction(page: PDFPage, p: NonNullable<QuoteSection['production']
     roundRect(page, bx, base - h, bx + bw, base, { fill: i >= 3 && i <= 8 ? C.lime : C.heading, r: 2 });
     text(page, Math.round(v).toLocaleString('en-GB'), bx + bw / 2, base - h - 12, 7.5, f.medium, C.body, { align: 'center' });
     text(page, MONTHS[i], bx + bw / 2, base + 6, 8, f.regular, C.muted, { align: 'center' });
+    if (p.monthlyLabels?.[i]) text(page, p.monthlyLabels[i], bx + bw / 2, base + 16, 7, f.medium, C.green, { align: 'center' });
   });
 
   let y = 532;
