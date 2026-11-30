@@ -20,12 +20,12 @@ export interface SupplierFile {
   products: Omit<Product, 'supplier'>[];
 }
 
-type Row = Record<string, unknown>;
+export type Row = Record<string, unknown>;
 
 const DIR = 'suppliers';
 export const supplierSlug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'supplier';
 
-function cellValue(v: ExcelJS.CellValue): unknown {
+export function cellValue(v: ExcelJS.CellValue): unknown {
   if (v instanceof Date) return v.toISOString().slice(0, 10);
   if (v && typeof v === 'object') {
     if ('result' in v) return v.result;
@@ -34,13 +34,13 @@ function cellValue(v: ExcelJS.CellValue): unknown {
   }
   return v;
 }
-const str = (v: unknown) => (v == null ? '' : String(v).trim());
-const num = (v: unknown) => {
+export const str = (v: unknown) => (v == null ? '' : String(v).trim());
+export const num = (v: unknown) => {
   const n = typeof v === 'number' ? v : parseFloat(str(v).replace(/[£,\s]/g, ''));
   return Number.isFinite(n) ? n : null;
 };
 /** Value of the first column whose header starts with any of the names (case-insensitive) */
-const col = (r: Row, ...names: string[]) => {
+export const col = (r: Row, ...names: string[]) => {
   const key = Object.keys(r).find((k) => names.some((n) => k.toLowerCase().startsWith(n.toLowerCase())));
   return key ? r[key] : undefined;
 };

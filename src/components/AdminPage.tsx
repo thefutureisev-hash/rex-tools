@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
-  addUser, changeOwnPassword, getDataStatus, listUsers, removeSupplierList, removeUser, resetPassword, uploadExtraProducts, uploadMidsummer, uploadPriceList, uploadTemplate,
+  addUser, changeOwnPassword, getDataStatus, listUsers, removeEvSupplierList, removeSupplierList, removeUser, resetPassword, uploadExtraProducts, uploadEvPriceList, uploadMidsummer, uploadPriceList, uploadTemplate,
   type DataStatus, type User,
 } from '../api';
 import { ConfirmButton } from './ConfirmButton';
@@ -34,6 +34,17 @@ export function AdminPage({ me, onDataChanged }: { me: User; onDataChanged: () =
     <main className="admin">
       {notice && <p className="notice">{notice}</p>}
       {error && <p className="error">{error}</p>}
+
+      {isAdmin && (
+        <section className="card">
+          <h2>Templates</h2>
+          <p className="muted small">Fill one of these in with a supplier's prices, then upload it under Data files below. Each has a "How to fill in" tab.</p>
+          <div className="template-links">
+            <a className="button" href="/rex-price-list-template.xlsx" download="REX price list template.xlsx">⬇ Solar price list template (panels, inverters, batteries)</a>
+            <a className="button" href="/rex-ev-price-list-template.xlsx" download="REX EV charger price list template.xlsx">⬇ EV charger price list template</a>
+          </div>
+        </section>
+      )}
 
       {isAdmin && (
         <section className="card">
@@ -154,13 +165,34 @@ function DataFiles({ onDataChanged }: { onDataChanged: () => void }) {
         after={() => { load(); onDataChanged(); }}
       />
       <p className="small muted">
-        <a href="/rex-price-list-template.xlsx" download>Download the price list template</a>: one row per product; several suppliers can share a file.
+        Use the solar price list template (see Templates above): one row per product; several suppliers can share a file.
         Uploading replaces the prices of each supplier in the file and leaves the others.
       </p>
       {status?.suppliers.map((s) => (
         <div key={s.slug} className="supplier-row small">
           <span><b>{s.name}</b> · {s.products} products · prices {s.priceDate ?? 'undated'} · uploaded {when(s.updatedAt)}</span>
           <ConfirmButton label="Remove" confirmLabel={`Remove ${s.name}?`} onConfirm={async () => { await removeSupplierList(s.slug); load(); onDataChanged(); }} />
+        </div>
+      ))}
+      <UploadRow
+        label="EV charger price lists (REX EV template .xlsx)"
+        accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        current={status
+          ? (status.evSuppliers.length
+            ? `Loaded: ${status.evSuppliers.map((s) => `${s.name} (${s.chargers} chargers, prices ${s.priceDate ?? 'undated'})`).join('; ')}`
+            : 'None yet: EV quotes use the 4 built-in chargers (Easee and NexBlue, 7 and 22 kW)')
+          : 'Checking…'}
+        upload={async (f) => {
+          const r = await uploadEvPriceList(f);
+          const done = r.suppliers.map((s) => `${s.name}: ${s.chargers} chargers`).join('; ');
+          return `Done: ${done}.${r.skipped.length ? ` Skipped ${r.skipped.length} row${r.skipped.length > 1 ? 's' : ''}: ${r.skipped.slice(0, 8).join('; ')}` : ''}`;
+        }}
+        after={() => { load(); onDataChanged(); }}
+      />
+      {status?.evSuppliers.map((s) => (
+        <div key={s.slug} className="supplier-row small">
+          <span><b>{s.name}</b> · {s.chargers} chargers · prices {s.priceDate ?? 'undated'} · uploaded {when(s.updatedAt)}</span>
+          <ConfirmButton label="Remove" confirmLabel={`Remove ${s.name}?`} onConfirm={async () => { await removeEvSupplierList(s.slug); load(); onDataChanged(); }} />
         </div>
       ))}
       <UploadRow

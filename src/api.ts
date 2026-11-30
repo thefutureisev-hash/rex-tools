@@ -113,6 +113,7 @@ export interface DataStatus {
   extraProducts: { products: number; updatedAt?: string } | null;
   evTemplate: { bytes: number; updatedAt: string; problem: string | null } | null;
   suppliers: { name: string; slug: string; products: number; priceDate: string | null; updatedAt: string }[];
+  evSuppliers: { name: string; slug: string; chargers: number; priceDate: string | null; updatedAt: string }[];
 }
 export const getDataStatus = () => api<DataStatus>('/api/admin/data-status');
 
@@ -121,6 +122,9 @@ export const uploadTemplate = (file: File) => upload<{ bytes: number; kind: 'sol
 export const uploadPriceList = (file: File) =>
   upload<{ suppliers: { name: string; products: number }[]; skipped: string[] }>('/api/admin/price-list', file);
 export const removeSupplierList = (slug: string) => api(`/api/admin/suppliers/${encodeURIComponent(slug)}`, { method: 'DELETE' });
+export const uploadEvPriceList = (file: File) =>
+  upload<{ suppliers: { name: string; chargers: number }[]; skipped: string[] }>('/api/admin/ev-price-list', file);
+export const removeEvSupplierList = (slug: string) => api(`/api/admin/ev-suppliers/${encodeURIComponent(slug)}`, { method: 'DELETE' });
 export const uploadExtraProducts = (file: File) => upload<{ products: number }>('/api/admin/extra-products', file);
 
 const gbp = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' });

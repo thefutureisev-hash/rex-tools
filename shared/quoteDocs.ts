@@ -2,7 +2,7 @@ import { productName, withCustom } from './custom';
 import { effectivePanels, ORIENTATION_LABELS, ROOF_LABELS } from './pricing';
 import type { QuotePdfData, QuoteSection, ScopeRow } from './quotePdf';
 import type { CommercialInput, CommercialResult } from './commercial';
-import { priceEvOptions, type EvAddOnResult, type EvInput, type EvResult } from './ev';
+import { isThreePhase, priceEvOptions, type EvAddOnResult, type EvInput, type EvResult } from './ev';
 import type { EvPdfData } from './evPdf';
 import type { ResidentialInput, ResidentialResult } from './residential';
 import type { Catalog, Orientation, PaymentStage, Product, QuoteInput, QuoteResult, RoofType, Settings } from './types';
@@ -437,7 +437,7 @@ export function commercialPdfData(
 export function evPdfData(input: EvInput, result: EvResult, settings: Settings, sitePlan?: Image, date = new Date()): EvPdfData {
   const c = result.charger;
   const qty = result.qty;
-  const phase = c?.power === 22 ? 'three-phase' : 'single-phase';
+  const phase = isThreePhase(c) ? 'three-phase' : 'single-phase';
   const chargers = c ? `${qty > 1 ? `${qty} × ` : ''}${c.brand} ${c.power} kW smart charger${qty > 1 ? 's' : ''}` : 'EV charger';
   const extras = input.extras.filter((x) => x.description).map((x) => x.description);
   const address = input.client.address;
@@ -476,7 +476,7 @@ export function evPdfData(input: EvInput, result: EvResult, settings: Settings, 
       intro: [
         `The client is looking to install ${chargers} at ${address || 'their property'}.`,
         `The proposed ${c ? `${c.brand} ${c.power} kW` : ''} ${phase} charger is a smart charger with app control and scheduling, so charging can be timed for cheaper off-peak electricity.`,
-        `The charger will be connected to the property’s ${c?.power === 22 ? 'three-phase ' : ''}supply, with the installation including the required cabling, protection, testing, commissioning and certification.`,
+        `The charger will be connected to the property’s ${isThreePhase(c) ? 'three-phase ' : ''}supply, with the installation including the required cabling, protection, testing, commissioning and certification.`,
         ...(others.length ? [`This describes ${mainName}; ${others.map((o) => `${o.name} (${o.relation === 'addition' ? 'in addition' : 'alternative'})`).join(' and ')} ${others.length > 1 ? 'are' : 'is'} priced on the following cost pages.`] : []),
       ],
       summary: [

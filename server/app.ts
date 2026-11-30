@@ -17,6 +17,7 @@ import { readPrivateFile, readPrivateJson, statPrivateFile, writePrivateFile, wr
 import { clearCatalogCache, getCatalog } from './suppliers';
 import { importMidsummerSheet } from './suppliers/midsummerProvider';
 import { importPriceList, listSupplierFiles, removeSupplier } from './suppliers/priceList';
+import { importEvPriceList, listEvSupplierFiles, removeEvSupplier } from './suppliers/evPriceList';
 
 export const app = express();
 app.disable('x-powered-by');
@@ -129,6 +130,7 @@ app.get('/api/admin/data-status', requireAdmin, async (_req, res) => {
     midsummer: ms ? { priceDate: ms.priceDate ?? null, products: ms.products.length, updatedAt: ms.importedAt ?? msFile?.updatedAt } : null,
     template: tpl ? { ...tpl, problem: await checkTemplate(new Uint8Array((await readPrivateFile('templates/solar-quote-template.pdf'))!)) } : null,
     extraProducts: extra ? { products: extra.products.length, updatedAt: extraFile?.updatedAt } : null,
+    evSuppliers: (await listEvSupplierFiles()).map((f) => ({ name: f.name, slug: f.slug, chargers: f.chargers.length, priceDate: f.priceDate ?? null, updatedAt: f.importedAt })),
     suppliers: (await listSupplierFiles()).map((f) => ({ name: f.name, slug: f.slug, products: f.products.length, priceDate: f.priceDate ?? null, updatedAt: f.importedAt })),
     evTemplate: evTpl ? { ...evTpl, problem: await checkEvTemplate(new Uint8Array((await readPrivateFile(EV_TEMPLATE.file))!)) } : null,
   });
@@ -180,6 +182,24 @@ app.post('/api/admin/price-list', requireAdmin, raw, async (req, res) => {
     const parsed = await importPriceList(req.body as Buffer);
     clearCatalogCache();
     res.json({ suppliers: parsed.suppliers.map((s) => ({ name: s.name, products: s.products.length })), skipped: parsed.skipped });
+  } catch (e) {
+    res.status(400).json({ error: (e as Error).message });
+  }
+});
+
+app.post('/api/admin/ev-price-list', requireAdmin, raw, async (req, res) => {
+  try {
+    const parsed = await importEvPriceList(req.body as Buffer);
+    res.json({ suppliers: parsed.suppliers.map((s) => ({ name: s.name, chargers: s.chargers.length })), skipped: parsed.skipped });
+  } catch (e) {
+    res.status(400).json({ error: (e as Error).message });
+  }
+});
+
+app.delete('/api/admin/ev-suppliers/:slug', requireAdmin, async (req, res) => {
+  try {
+    await removeEvSupplier(String(req.params.slug));
+    res.json({ ok: true });
   } catch (e) {
     res.status(400).json({ error: (e as Error).message });
   }

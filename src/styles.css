@@ -222,3 +222,6 @@ h3 .tag { margin-left: 8px; vertical-align: middle; }
 .ev-option label.inline input { width: 70px; }
 .inline-name { display: flex; flex-direction: row; align-items: center; gap: 6px; font-size: 13px; }
 .inline-name input { width: 130px; }
+.template-links { display: flex; flex-wrap: wrap; gap: 10px; }
+a.button { display: inline-block; padding: 9px 14px; border-radius: 8px; background: var(--brand); color: #fff; text-decoration: none; font-weight: 600; font-size: 14px; }
+a.button:hover { filter: brightness(1.1); }

@@ -80,3 +80,53 @@ lines.forEach(([text, bold], i) => {
 
 await wb.xlsx.writeFile('public/rex-price-list-template.xlsx');
 console.log('Wrote public/rex-price-list-template.xlsx');
+
+// ---------- EV charger price list ----------
+const ev = new ExcelJS.Workbook();
+ev.creator = 'REX Quote Builder';
+const evs = ev.addWorksheet('Chargers', { views: [{ state: 'frozen', ySplit: 1 }] });
+evs.columns = [
+  { header: 'Supplier', key: 'supplier', width: 22 },
+  { header: 'Supplier code', key: 'code', width: 16 },
+  { header: 'Brand', key: 'brand', width: 14 },
+  { header: 'Model', key: 'model', width: 40 },
+  { header: 'Power kW', key: 'power', width: 11 },
+  { header: 'Cost ex VAT (£)', key: 'cost', width: 15 },
+  { header: 'Price date (YYYY-MM-DD)', key: 'date', width: 16 },
+  { header: 'Notes', key: 'notes', width: 40 },
+];
+const evHead = evs.getRow(1);
+evHead.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+evHead.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF00281F' } };
+evHead.height = 32;
+evHead.alignment = { vertical: 'middle', wrapText: true };
+evs.addRows([
+  { supplier: ex, code: 'EV-7', brand: 'Brand', model: 'Example 7kW smart charger, tethered', power: 7, cost: 385, date: '2026-12-01' },
+  { supplier: ex, code: 'EV-22', brand: 'Brand', model: 'Example 22kW three-phase smart charger', power: 22, cost: 580, date: '2026-12-01' },
+]);
+for (let r = 2; r <= 3; r++) evs.getRow(r).font = { italic: true, color: { argb: 'FF808080' } };
+for (let r = 2; r <= 1000; r++) {
+  evs.getCell(`E${r}`).dataValidation = { type: 'list', allowBlank: true, formulae: ['"3.7,7,7.4,11,22"'] };
+  evs.getCell(`F${r}`).numFmt = '£#,##0.00';
+}
+const evHelp = ev.addWorksheet('How to fill in');
+evHelp.columns = [{ width: 110 }];
+([
+  ['REX EV charger price list', true],
+  ['Once uploaded, these chargers replace the built-in list on EV quotes and on solar quotes with EV charging.', false],
+  ['', false],
+  ['1. One row per charger on the "Chargers" sheet. Delete the grey EXAMPLE rows.', false],
+  ['2. Supplier: the supplier\'s name, the same on every row for that supplier. Several suppliers can share one file.', false],
+  ['   Uploading replaces the chargers of each supplier in the file; other suppliers stay as they are.', false],
+  ['3. Power kW: up to 7.4 kW counts as single-phase and uses the 7 kW standard install (materials, labour, profit);', false],
+  ['   above 7.4 kW (11, 22 kW) counts as three-phase and uses the 22 kW standard install.', false],
+  ['4. Cost ex VAT: our trade price for the charger only, excluding VAT. Materials, labour and profit are added by the app.', false],
+  ['5. Save as .xlsx and upload it on Team & data → "EV charger price lists".', false],
+] as const).forEach(([text, bold], i) => {
+  const c = evHelp.getCell(`A${i + 1}`);
+  c.value = text;
+  c.font = { bold, size: bold ? 14 : 11 };
+  c.alignment = { wrapText: true };
+});
+await ev.xlsx.writeFile('public/rex-ev-price-list-template.xlsx');
+console.log('Wrote public/rex-ev-price-list-template.xlsx');

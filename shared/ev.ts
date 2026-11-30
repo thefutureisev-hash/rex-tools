@@ -12,11 +12,17 @@ export interface EvCharger {
   id: string;
   brand: string;
   name: string;
-  /** kW */
-  power: 7 | 22;
+  /** kW (up to 7.4 kW is single-phase and uses the 7 kW allowances; above that, three-phase and the 22 kW ones) */
+  power: number;
+  /** Supplier, when the charger came from an uploaded price list */
+  supplier?: string;
   /** Our cost, ex VAT */
   cost: number;
 }
+
+/** Which standard allowances a charger uses: up to 7.4 kW single-phase ("7"), above that three-phase ("22") */
+export const chargerBand = (c?: { power: number } | null): '7' | '22' => ((c?.power ?? 7) > 7.4 ? '22' : '7');
+export const isThreePhase = (c?: { power: number } | null) => chargerBand(c) === '22';
 
 export interface EvSettings {
   chargers: EvCharger[];
@@ -114,7 +120,7 @@ export function priceEv(input: EvInput, s: EvSettings): EvResult {
   const charger = s.chargers.find((c) => c.id === input.chargerId) ?? null;
   const qty = Math.max(1, Math.round(input.qty || 1));
   if (!charger) warnings.push('Choose a charger.');
-  const std = s.standard[String(charger?.power ?? 7) as '7' | '22'];
+  const std = s.standard[chargerBand(charger)];
 
   const costLines: EvCostLine[] = charger
     ? [
@@ -141,7 +147,7 @@ export function priceEv(input: EvInput, s: EvSettings): EvResult {
   if (charger) {
     lines.push({
       description: `${productName(charger)} – supplied and installed`,
-      detail: `${charger.power} kW ${charger.power === 22 ? 'three-phase' : 'single-phase'} smart charger, cabling, protection, installation, testing, commissioning and app set-up`,
+      detail: `${charger.power} kW ${isThreePhase(charger) ? 'three-phase' : 'single-phase'} smart charger, cabling, protection, installation, testing, commissioning and app set-up`,
       qty, unit, amount: round2(unit * qty),
     });
   }

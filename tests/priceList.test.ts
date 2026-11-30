@@ -64,3 +64,39 @@ describe('supplier price lists on the REX template', () => {
     await expect(mod.parsePriceList(Buffer.from(await wb.xlsx.writeBuffer()))).rejects.toThrow(/REX price list template/);
   });
 });
+
+describe('EV charger price lists', () => {
+  async function evSheet(rows: Record<string, unknown>[]) {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await readFile('public/rex-ev-price-list-template.xlsx'));
+    const ws = wb.getWorksheet('Chargers')!;
+    const keys = (ws.getRow(1).values as string[]).slice(1);
+    ws.spliceRows(2, 2);
+    rows.forEach((r, i) => { ws.getRow(2 + i).values = keys.map((k) => r[k] ?? null) as ExcelJS.CellValue[]; });
+    return Buffer.from(await wb.xlsx.writeBuffer());
+  }
+
+  it('skips the template examples', async () => {
+    const { parseEvPriceList } = await import('../server/suppliers/evPriceList');
+    const r = await parseEvPriceList(await readFile('public/rex-ev-price-list-template.xlsx'));
+    expect(r.suppliers).toHaveLength(0);
+  });
+
+  it('loads chargers, which then replace the built-in list, and bands them 7 / 22 kW', async () => {
+    const { importEvPriceList } = await import('../server/suppliers/evPriceList');
+    const { getSettings } = await import('../server/settings');
+    const { chargerBand, priceEv } = await import('../shared/ev');
+    const r = await importEvPriceList(await evSheet([
+      { Supplier: 'EV Wholesale', Brand: 'Ohme', Model: 'Ohme Home Pro', 'Power kW': 7.4, 'Cost ex VAT (£)': 420 },
+      { Supplier: 'EV Wholesale', Brand: 'Zappi', Model: 'Zappi 22kW', 'Power kW': 22, 'Cost ex VAT (£)': 690 },
+      { Supplier: 'EV Wholesale', Brand: 'X', Model: 'No price', 'Power kW': 7 },
+    ]));
+    expect(r.suppliers[0].chargers.map((c) => [c.brand, c.name, c.power])).toEqual([['Ohme', 'Home Pro', 7.4], ['Zappi', '22kW', 22]]);
+    expect(r.skipped).toEqual([expect.stringMatching(/no cost/)]);
+    const s = await getSettings();
+    expect(s.ev.chargers.map((c) => c.brand)).toEqual(['Ohme', 'Zappi']);
+    expect(s.ev.chargers.map((c) => chargerBand(c))).toEqual(['7', '22']);
+    const q = { client: { name: '', address: '', phone: '', email: '' }, reference: '', chargerId: s.ev.chargers[1].id, qty: 1, extras: [], discount: { type: 'percent' as const, value: 0 }, vatRate: 20 };
+    expect(priceEv(q, s.ev).net).toBe(690 + 200 + 220 + 350);
+  });
+});

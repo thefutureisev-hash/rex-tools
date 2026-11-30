@@ -1,7 +1,7 @@
 import { useQuoteNumber } from '../reference';
 import { ScopeNotes } from './ScopeNotes';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { priceEv, priceEvOptions, type EvInput, type EvOption } from '../../shared/ev';
+import { chargerBand, priceEv, priceEvOptions, type EvInput, type EvOption } from '../../shared/ev';
 import type { Settings } from '../../shared/types';
 import { money, num, uid } from '../api';
 import { ConfirmButton } from './ConfirmButton';
@@ -95,9 +95,9 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
             <label className="span2">Charger
               <select value={q.chargerId} onChange={(e) => set('chargerId', e.target.value)}>
                 {[7, 22].map((p) => (
-                  <optgroup key={p} label={`${p} kW ${p === 22 ? '(three-phase)' : '(single-phase)'}`}>
-                    {ev.chargers.filter((c) => c.power === p).map((c) => (
-                      <option key={c.id} value={c.id}>{c.brand} {c.name} (cost £{num(c.cost)})</option>
+                  <optgroup key={p} label={p === 22 ? 'Three-phase (above 7.4 kW)' : 'Single-phase (up to 7.4 kW)'}>
+                    {ev.chargers.filter((c) => chargerBand(c) === String(p)).map((c) => (
+                      <option key={c.id} value={c.id}>{c.brand} {c.name} (cost £{num(c.cost)}){c.supplier ? ` · ${c.supplier}` : ""}</option>
                     ))}
                   </optgroup>
                 ))}
@@ -143,7 +143,7 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
                   <button type="button" className={o.relation === 'addition' ? 'on' : ''} onClick={() => setOption(o.id, { relation: 'addition' })}>In addition (AND)</button>
                 </div>
                 <select value={o.chargerId} onChange={(e) => setOption(o.id, { chargerId: e.target.value })}>
-                  {ev.chargers.map((c) => <option key={c.id} value={c.id}>{c.brand} {c.name} (cost £{num(c.cost)})</option>)}
+                  {ev.chargers.map((c) => <option key={c.id} value={c.id}>{c.brand} {c.name} (cost £{num(c.cost)}){c.supplier ? ` · ${c.supplier}` : ""}</option>)}
                 </select>
                 <label className="inline">Chargers<input type="number" min={1} value={o.qty} onChange={(e) => setOption(o.id, { qty: Math.max(1, +e.target.value) })} /></label>
                 <span className="small">{r ? `${money(r.net)} + VAT = ${money(r.gross)}` : ''}</span>

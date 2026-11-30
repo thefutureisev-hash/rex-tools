@@ -40,7 +40,7 @@ export function EvAddOnCard({ value, onChange, ev, allowCommercial }: {
               <>
                 <label className="span2">Charger
                   <select value={value.chargerId} onChange={(e) => set('chargerId', e.target.value)}>
-                    {ev.chargers.map((c) => <option key={c.id} value={c.id}>{c.brand} {c.name} (cost £{num(c.cost)})</option>)}
+                    {ev.chargers.map((c) => <option key={c.id} value={c.id}>{c.brand} {c.name} (cost £{num(c.cost)}){c.supplier ? ` · ${c.supplier}` : ""}</option>)}
                   </select>
                 </label>
                 <label>Number of chargers
