@@ -81,8 +81,12 @@ export interface CommercialInput {
   project: { clientName: string; contactName: string; siteName: string; siteAddress: string; reference: string };
   phase: 1 | 3;
   options: CommercialOptionInput[];
-  /** Scaffolding / access for the site; applies to every option */
-  access: { description: string; cost: number; price: number | null };
+  /**
+   * Scaffolding / access for the site; applies to every option. Its cost is always in the
+   * cost list. Shown as a separate line to the client only when `separate` is on (otherwise
+   * it's included in the £/kWp price). Quotes saved before this option existed showed it.
+   */
+  access: { description: string; cost: number; price: number | null; separate?: boolean };
   /** From the client's electricity bill, £/kWh */
   importRate: number;
   exportRate: number;
@@ -233,8 +237,20 @@ export function priceCommercialOption(
   let solarPrice = kWp > 0 ? commercialSolarPrice(kWp, s) : 0;
   const batteryPrice = battery ? roundUp((batteryCost * (1 + s.contingencyPct / 100)) / (1 - s.batteryMarginPct / 100), s.rounding) : 0;
   // Access and EV charging belong to the main options; an addition shares them
-  const access = !isAddition && (input.access.cost > 0 || (input.access.price ?? 0) > 0)
-    ? { cost: input.access.cost, price: input.access.price ?? roundUp(input.access.cost * (1 + s.accessMarkupPct / 100), s.rounding) }
+  const accessOn = !isAddition && (input.access.cost > 0 || (input.access.price ?? 0) > 0);
+  const separate = input.access.separate ?? true;
+  let accessCost = accessOn ? input.access.cost || 0 : 0;
+  if (accessOn) {
+    // In the cost list either way, so it counts against profit and can be changed there
+    const line: Line = { description: input.access.description || 'Scaffolding / access', category: 'access', qty: 1, unitCost: accessCost, cost: accessCost, sell: 0, key: 'access' };
+    applyCostOverrides([line], o.costOverrides, settings);
+    line.sell = 0;
+    accessCost = line.cost;
+    costLines.push(line);
+  }
+  // Charged as its own line only when shown separately; otherwise it's in the £/kWp price
+  const access = accessOn && separate
+    ? { cost: accessCost, price: input.access.price ?? roundUp(accessCost * (1 + s.accessMarkupPct / 100), s.rounding) }
     : null;
   const extras = o.extras.filter((x) => x.description || x.price || x.cost);
   const ev = isAddition ? null : priceEvAddOn(input.ev, settings.ev);
@@ -247,7 +263,7 @@ export function priceCommercialOption(
   }
 
   const cost = round2(
-    costLines.reduce((t, l) => t + l.cost, 0) + (access?.cost ?? 0) + extras.reduce((t, x) => t + (x.cost || 0), 0),
+    costLines.reduce((t, l) => t + l.cost, 0) + extras.reduce((t, x) => t + (x.cost || 0), 0),
   );
   const contingency = round2((cost * s.contingencyPct) / 100);
 

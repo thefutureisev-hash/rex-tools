@@ -317,6 +317,8 @@ export function commercialPdfData(
     const sv = r.savings;
     const image = images[o.id] ?? fallbackImage;
     const accessRow = r.rows.find((x) => x.description === (input.access.description || 'Scaffolding / access'));
+    // Access included in the price rather than shown as a line
+    const accessIncluded = r.relation !== 'addition' && !accessRow && (input.access.cost > 0 || (input.access.price ?? 0) > 0);
     const extras = o.extras.filter((x) => x.description).map((x) => x.description);
     return {
       title: many ? r.name : undefined,
@@ -339,7 +341,11 @@ export function commercialPdfData(
             'Connection to the existing distribution board, with AC isolation and protection',
             extras.length ? `Also: ${extras.join(', ')}` : 'Board upgrades or submains excluded unless itemised',
           ],
-          access: accessRow ? [`${accessRow.description} included as priced`, 'Arranged by REX'] : ['Access arrangements confirmed after the site survey', 'Scaffolding / MEWP excluded unless itemised'],
+          access: accessRow
+            ? [`${accessRow.description} included as priced`, 'Arranged by REX']
+            : accessIncluded
+              ? [`${input.access.description || 'Scaffolding / access'} included in the price`, 'Arranged by REX']
+              : ['Access arrangements confirmed after the site survey', 'Scaffolding / MEWP excluded unless itemised'],
           approvals: ['G99 application to the DNO and MCS certification by REX', 'Planning, landlord and building-owner consents by the client'],
         },
         footnote: 'subject to the structural survey, roof condition, final layout and DNO acceptance.',

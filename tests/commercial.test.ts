@@ -72,6 +72,21 @@ describe('commercial pricing', () => {
     expect(fixed.options[0].rows.find((x) => x.description === 'Scaffolding')!.amount).toBe(2500);
   });
 
+  it('can include scaffolding in the £/kWp price: in our costs, not a line for the client', () => {
+    const none = priceCommercial(quote([option()]), catalog, settings).options[0];
+    const q = quote([option()], { access: { description: 'Scaffolding', cost: 2000, price: null, separate: false } });
+    const r = priceCommercial(q, catalog, settings).options[0];
+    expect(r.rows.some((x) => x.description === 'Scaffolding')).toBe(false);
+    expect(r.costLines.find((l) => l.key === 'access')!.cost).toBe(2000);
+    expect(r.cost).toBeCloseTo(none.cost + 2000, 2);
+    // Same price to the client, unless the minimum profit needs a top-up
+    expect(r.net).toBe(none.net + r.topUp - none.topUp);
+    expect(r.profit).toBeGreaterThanOrEqual(cs.minProfit);
+    expect(commercialPdfData(q, priceCommercial(q, catalog, settings), settings).sections[0].scope.rows.access[0]).toBe('Scaffolding included in the price');
+    const shown = priceCommercial(quote([option()], { access: { description: 'Scaffolding', cost: 2000, price: null, separate: true } }), catalog, settings).options[0];
+    expect(shown.rows.find((x) => x.description === 'Scaffolding')!.amount).toBe(2300);
+  });
+
   it.runIf(!!battery)('prices a battery from the cost it adds, at the battery margin', () => {
     const r = priceCommercial(quote([option({ batterySku: battery!.sku, batteryQty: 2 })]), catalog, settings).options[0];
     const row = r.rows.find((x) => x.description.startsWith('Battery'))!;

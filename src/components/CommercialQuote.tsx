@@ -43,7 +43,7 @@ const blank = (settings: Settings | null, panelSku = ''): CommercialInput => ({
   project: { clientName: '', contactName: '', siteName: '', siteAddress: '', reference: '' },
   phase: 3,
   options: [newOption(0, panelSku)],
-  access: { description: 'Scaffolding / access', cost: 0, price: null },
+  access: { description: 'Scaffolding / access', cost: 0, price: null, separate: false },
   importRate: settings?.commercial.importRate ?? 0.24,
   exportRate: settings?.commercial.exportRate ?? 0.05,
   discount: { type: 'percent', value: 0 },
@@ -182,9 +182,17 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
             <label>Access cost (£, our cost)
               <input type="number" min={0} value={q.access.cost || ''} placeholder="0 if not needed" onChange={(e) => set('access', { ...q.access, cost: +e.target.value })} />
             </label>
-            <label>Access price (£)
-              <input type="number" min={0} value={q.access.price ?? ''} placeholder={`Auto: cost + ${cs?.accessMarkupPct ?? 15}%`} onChange={(e) => set('access', { ...q.access, price: optNum(e.target.value) })} />
+            <label className="toggle span2">
+              <input type="checkbox" checked={q.access.separate ?? true} onChange={(e) => set('access', { ...q.access, separate: e.target.checked })} />
+              {(q.access.separate ?? true)
+                ? 'Shown to the client as a separate line'
+                : 'Included in the £/kWp price (in our cost list only; tick to show it as a separate line)'}
             </label>
+            {(q.access.separate ?? true) && (
+              <label>Access price to client (£)
+                <input type="number" min={0} value={q.access.price ?? ''} placeholder={`Auto: cost + ${cs?.accessMarkupPct ?? 15}%`} onChange={(e) => set('access', { ...q.access, price: optNum(e.target.value) })} />
+              </label>
+            )}
             <label>Electricity unit rate (£/kWh)
               <input type="number" min={0} step="0.001" value={q.importRate} onChange={(e) => set('importRate', +e.target.value)} />
             </label>
@@ -192,7 +200,7 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
               <input type="number" min={0} step="0.001" value={q.exportRate} onChange={(e) => set('exportRate', +e.target.value)} />
             </label>
           </div>
-          <p className="muted small">Access applies to every option. Take the unit rate from the client's bill (including CCL); the export rate is their SEG or export tariff.</p>
+          <p className="muted small">Access applies to every main option and always counts in our costs. Take the unit rate from the client's bill (including CCL); the export rate is their SEG or export tariff.</p>
         </section>
 
         <EvAddOnCard value={q.ev} onChange={(v) => set('ev', v)} ev={settings?.ev} allowCommercial />
