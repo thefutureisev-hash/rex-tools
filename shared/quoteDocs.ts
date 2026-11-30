@@ -74,22 +74,14 @@ export function hideDiscount(s: QuoteSection): QuoteSection {
 
 export const SITE_VISIT_NOTES = {
   pending: 'This quotation has been prepared without a site visit, using assumptions about the roof, access and electrical installation. The price may vary slightly once a site visit has been carried out.',
-  done: 'This quotation follows our site visit and is final, subject to DNO approval.',
+  done: 'This quotation is final, subject to DNO approval.',
 };
 
-function finish(raw: QuotePdfData, o: { hideDiscount?: boolean; siteVisitDone?: boolean; scopeNotes?: string }): QuotePdfData {
-  const visit = o.siteVisitDone;
+function finish(raw: QuotePdfData, o: { hideDiscount?: boolean; estimate?: boolean; scopeNotes?: string }): QuotePdfData {
   const d: QuotePdfData = {
     ...raw,
-    notes: [visit ? SITE_VISIT_NOTES.done : SITE_VISIT_NOTES.pending, ...raw.notes],
-    sections: raw.sections.map((s) => ({
-      ...s,
-      scope: {
-        ...s.scope,
-        ...(visit ? { footnote: 'final following our site visit, subject to DNO acceptance.' } : {}),
-        notes: o.scopeNotes?.trim() || undefined,
-      },
-    })),
+    notes: [o.estimate ? SITE_VISIT_NOTES.pending : SITE_VISIT_NOTES.done, ...raw.notes],
+    sections: raw.sections.map((s) => ({ ...s, scope: { ...s.scope, notes: o.scopeNotes?.trim() || undefined } })),
   };
   if (!o.hideDiscount) return d;
   const sections = d.sections.map(hideDiscount);
@@ -445,7 +437,7 @@ export function evPdfData(input: EvInput, result: EvResult, settings: Settings, 
         'DNO notification.',
       ],
       assumptions: [
-        input.siteVisitDone ? SITE_VISIT_NOTES.done : SITE_VISIT_NOTES.pending,
+        input.estimate ? SITE_VISIT_NOTES.pending : SITE_VISIT_NOTES.done,
         ...settings.ev.pdf.notes,
       ].join(' '),
       notes: input.scopeNotes?.trim() || undefined,
@@ -459,7 +451,7 @@ export function evPdfData(input: EvInput, result: EvResult, settings: Settings, 
     total,
     pricingNotes: [
       `This quotation is valid for ${settings.pdf.validityDays} days, until ${longDate(until)}.`,
-      input.siteVisitDone ? 'Final following our site visit, subject to DNO approval.' : 'Prepared without a site visit; the price may vary slightly once a visit has been carried out.',
+      input.estimate ? 'Prepared without a site visit; the price may vary slightly once a visit has been carried out.' : 'Final price, subject to DNO approval.',
     ],
     payments,
   };

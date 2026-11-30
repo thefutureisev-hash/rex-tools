@@ -132,8 +132,8 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
               </select>
             </label>
               <label className="toggle span2 site-visit">
-                <input type="checkbox" checked={!!q.siteVisitDone} onChange={(e) => set('siteVisitDone', e.target.checked)} />
-                {q.siteVisitDone ? 'Site visit done: the quote is final, subject to DNO approval' : 'No site visit yet: the quote notes that assumptions were made and the price may vary slightly'}
+                <input type="checkbox" checked={!!q.estimate} onChange={(e) => set('estimate', e.target.checked)} />
+                {q.estimate ? 'Estimate, no site visit yet: the quote says assumptions were made and the price may vary slightly' : 'Estimate, no site visit yet (tick to add this note; otherwise the quote is final, subject to DNO approval)'}
               </label>
           </div>
         </section>

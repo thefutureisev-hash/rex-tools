@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
+import { installEvents, installSteps, isInstalled, promptInstall } from '../install';
 import { pendingCount, syncOutbox } from '../quoteStore';
 
-interface InstallPrompt extends Event { prompt: () => Promise<void> }
 
 /**
  * Online/offline badge for the top bar. Uploads quotes saved on this device when
@@ -11,7 +11,8 @@ export function ConnectionStatus() {
   const [online, setOnline] = useState(navigator.onLine);
   const [pending, setPending] = useState(0);
   const [note, setNote] = useState('');
-  const [install, setInstall] = useState<InstallPrompt | null>(null);
+  const [, redraw] = useState(0);
+  const [help, setHelp] = useState(false);
 
   useEffect(() => {
     const refresh = () => pendingCount().then(setPending).catch(() => {});
@@ -22,16 +23,16 @@ export function ConnectionStatus() {
     };
     const up = () => { setOnline(true); sync(); };
     const down = () => setOnline(false);
-    const offer = (e: Event) => { e.preventDefault(); setInstall(e as InstallPrompt); };
+    const offer = () => redraw((n) => n + 1);
     window.addEventListener('online', up);
     window.addEventListener('offline', down);
-    window.addEventListener('beforeinstallprompt', offer);
+    installEvents.addEventListener('change', offer);
     sync();
     const t = setInterval(() => (navigator.onLine ? sync() : refresh()), 60_000);
     return () => {
       window.removeEventListener('online', up);
       window.removeEventListener('offline', down);
-      window.removeEventListener('beforeinstallprompt', offer);
+      installEvents.removeEventListener('change', offer);
       clearInterval(t);
     };
   }, []);
@@ -42,8 +43,19 @@ export function ConnectionStatus() {
       {!online && <span className="conn-badge offline" title="Quotes are priced on this device and saved here until you're back online">Offline</span>}
       {pending > 0 && <span className="conn-badge pending" title="Will upload when online">{pending} waiting to upload</span>}
       {note && <span className="conn-badge ok">{note}</span>}
-      {install && (
-        <button type="button" className="link" onClick={async () => { await install.prompt(); setInstall(null); }}>Install app</button>
+      {!isInstalled() && (
+        <span className="install">
+          <button type="button" className="link" onClick={async () => { if (!(await promptInstall())) setHelp((h) => !h); }}>
+            Install app
+          </button>
+          {help && (
+            <div className="install-help" role="dialog">
+              <strong>Install REX Quotes</strong>
+              <ol>{installSteps().map((s) => <li key={s}>{s}</li>)}</ol>
+              <button type="button" className="link" onClick={() => setHelp(false)}>Close</button>
+            </div>
+          )}
+        </span>
       )}
     </div>
   );

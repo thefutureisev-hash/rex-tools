@@ -107,14 +107,14 @@ describe('quote PDF', () => {
     expect(hidden.payments.reduce((t, p) => t + p.amount, 0)).toBeCloseTo(hidden.total, 1);
   });
 
-  it('notes when no site visit has been done, and says final when it has', () => {
+  it('only says it was prepared without a site visit when marked as an estimate', () => {
     const q = devQuote([house()]);
     const r = priceQuote(q, catalog, settings);
-    const before = developerPdfData(q, r, settings, catalog);
-    expect(before.notes[0]).toMatch(/without a site visit/);
-    const after = developerPdfData({ ...q, siteVisitDone: true }, r, settings, catalog);
-    expect(after.notes[0]).toMatch(/final, subject to DNO approval/);
-    expect(after.sections[0].scope.footnote).toMatch(/final following our site visit/);
+    const normal = developerPdfData(q, r, settings, catalog);
+    expect(normal.notes[0]).toMatch(/final, subject to DNO approval/);
+    expect(normal.notes.join(' ')).not.toMatch(/without a site visit/);
+    const estimate = developerPdfData({ ...q, estimate: true }, r, settings, catalog);
+    expect(estimate.notes[0]).toMatch(/without a site visit/);
   });
 
   it('adds the team scope notes to every scope page', async () => {

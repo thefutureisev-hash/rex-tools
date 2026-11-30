@@ -60,7 +60,8 @@ describe('EV quote PDF', () => {
     const { data, pages } = await build({ client: { name: 'A', address: '1 Road', phone: '', email: '' } });
     expect(pages).toBe(10);
     expect(data.scope.intro[0]).toContain('1 Road');
-    expect(data.scope.assumptions).toMatch(/without a site visit/);
+    expect(data.scope.assumptions).not.toMatch(/without a site visit/);
+    expect((await build({ estimate: true })).data.scope.assumptions).toMatch(/without a site visit/);
     expect(data.total).toBe(1146);
   });
 
