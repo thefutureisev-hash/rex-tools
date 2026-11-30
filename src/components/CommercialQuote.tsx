@@ -286,7 +286,7 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
                 <h3>Comparison</h3>
                 <div className="scroll-x">
                   <table className="lines">
-                    <thead><tr><th></th>{result.options.map((r) => <th key={r.id} className="n">{r.name}</th>)}</tr></thead>
+                    <thead><tr><th></th>{result.options.map((r) => <th key={r.id} className="n">{r.name}{r.relation === 'addition' ? ' (in addition)' : ''}</th>)}</tr></thead>
                     <tbody>
                       <tr><td>Size</td>{result.options.map((r) => <td key={r.id} className="n">{num(r.kWp, 2)} kWp</td>)}</tr>
                       <tr><td>Battery</td>{result.options.map((r) => <td key={r.id} className="n">{r.battery ? `${num(r.batteryKwh, 1)} kWh` : '—'}</td>)}</tr>

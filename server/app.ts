@@ -121,6 +121,16 @@ app.delete('/api/users/:id', requireAdmin, removeUser);
 app.post('/api/users/:id/password', requireAdmin, setPassword);
 app.post('/api/users/:id/role', requireAdmin, setRole);
 
+/** What's wrong with the uploaded EV template, if anything (an older preparation still works, without the options summary) */
+async function evTemplateProblem() {
+  const bytes = new Uint8Array((await readPrivateFile(EV_TEMPLATE.file))!);
+  const problem = await checkEvTemplate(bytes);
+  if (problem) return problem;
+  const { PDFDocument } = await import('pdf-lib');
+  const subject = (await PDFDocument.load(bytes, { updateMetadata: false })).getSubject();
+  return subject === EV_TEMPLATE.id ? null : 'This is an older EV template: it works, but upload the latest "REX EV template (prepared).pdf" to get the options summary page.';
+}
+
 // What data is currently loaded on the server
 app.get('/api/admin/data-status', requireAdmin, async (_req, res) => {
   const ms = await readPrivateJson<{ priceDate?: string; importedAt?: string; products: unknown[] }>('midsummer.json');
@@ -138,7 +148,7 @@ app.get('/api/admin/data-status', requireAdmin, async (_req, res) => {
       ...(ms ? [{ name: 'Midsummer Wholesale (Midsummer\'s own sheet)', slug: MIDSUMMER_SLUG, products: ms.products.length, priceDate: ms.priceDate ?? null, updatedAt: ms.importedAt ?? msFile?.updatedAt ?? '' }] : []),
       ...(await listSupplierFiles()).map((f) => ({ name: f.name, slug: f.slug, products: f.products.length, priceDate: f.priceDate ?? null, updatedAt: f.importedAt })),
     ],
-    evTemplate: evTpl ? { ...evTpl, problem: await checkEvTemplate(new Uint8Array((await readPrivateFile(EV_TEMPLATE.file))!)) } : null,
+    evTemplate: evTpl ? { ...evTpl, problem: await evTemplateProblem() } : null,
   });
 });
 

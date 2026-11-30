@@ -102,8 +102,15 @@ describe('EV quote options', () => {
     const data = evPdfData(q, priceEv(q, ev), settingsJson as unknown as Settings);
     expect(data.costingLabel).toBe('Option A: Easee 7kW smart charger');
     expect(data.moreCostings![0].costingLabel).toBe('Option B (alternative to Option A): 2 × Easee 22kW smart charger');
-    const bytes = await buildEvPdf(data, { template: await tpl.save(), regular: await font('Regular'), medium: await font('Medium'), bold: await font('Bold') });
-    expect((await PDFDocument.load(bytes)).getPageCount()).toBe(11);
+    expect(data.comparison!.columns).toEqual(['Option A', 'Option B']);
+    expect(data.comparison!.rows.find((r) => r.label === 'Total inc. VAT')!.values).toEqual(['£1,146.00', '£3,240.00']);
+    const fonts = { regular: await font('Regular'), medium: await font('Medium'), bold: await font('Bold') };
+    const bytes = await buildEvPdf(data, { template: await tpl.save(), ...fonts });
+    // cover, about, services, scaled, scope, 2 × costing, options at a glance, next steps, 3 × work
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBe(12);
+    // An older template still works, without the summary page
+    tpl.setSubject('rex-template:ev-master:v1');
+    expect((await PDFDocument.load(await buildEvPdf(data, { template: await tpl.save(), ...fonts }))).getPageCount()).toBe(11);
   });
 });
 

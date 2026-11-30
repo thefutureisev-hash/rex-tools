@@ -184,9 +184,10 @@ describe('EV charging on solar quotes, and options in addition', () => {
     expect(c.relation).toBe('addition');
     expect(c.rows.some((x) => x.description === 'Scaffolding' || x.ev)).toBe(false);
     const data = commercialPdfData(q, r, settings);
-    expect(data.comparison!.columns).toEqual(['Option A', 'Option B']);
+    expect(data.comparison!.columns).toEqual(['Option A', 'Option B', 'Option C (in addition)']);
     const withC = data.comparison!.rows.find((x) => x.label === 'Total with Option C, inc. VAT')!;
     expect(withC.values[0]).toBe(`£${Math.round(r.options[0].gross + c.gross).toLocaleString('en-GB')}`);
+    expect(withC.values[2]).toBe('—');
     expect(data.sections[0].scope.rows.included.join(' ')).toMatch(/EV charging: Easee 7 kW/);
   });
 });

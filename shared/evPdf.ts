@@ -1,7 +1,7 @@
 import fontkit from '@pdf-lib/fontkit';
 import { PDFDocument, type PDFPage, rgb } from 'pdf-lib';
 import {
-  C, drawNotesBlock, type Fonts, hex, hline, money, pageTop, type PdfAssets, text, wrap,
+  C, drawNotesBlock, type Fonts, hex, hline, money, pageTop, type PdfAssets, roundRect, text, wrap,
 } from './quotePdf';
 
 /**
@@ -15,14 +15,16 @@ import {
 type Box = [number, number, number, number];
 
 export const EV_TEMPLATE = {
-  id: 'rex-template:ev-master:v1',
+  id: 'rex-template:ev-master:v2',
+  /** Earlier preparations still work, without the options summary page */
+  olderIds: ['rex-template:ev-master:v1'],
   file: 'templates/ev-quote-template.pdf',
   pageCount: 11,
   pages: { cover: 0, about: 1, services: 2, scaled: 3, scope: 4, sitePlan: 5, costing: 6, nextSteps: 7, work1: 8, work2: 9, work3: 10 },
   patches: {
     0: { address: [57, 227, 288, 250], prepared: [60, 709, 540, 729] },
     4: { intro: [58, 185, 525, 311], middle: [58, 344, 528, 488], works: [56, 530, 545, 702] },
-    5: { plan: [53, 146, 561, 750] },
+    5: { plan: [53, 146, 561, 750], title: [50, 97, 300, 127] },
     6: { project: [57, 203, 540, 222], rows: [44, 371, 471, 590], notes: [56, 640, 300, 672], totals: [364, 606, 545, 677], total: [462, 688, 545, 707], num: [545, 804, 557, 818] },
     7: { num: [545, 804, 557, 818] },
     8: { num: [540, 780, 557, 794] },
@@ -59,6 +61,8 @@ export interface EvPdfData {
   costingLabel?: string;
   /** Further options, each on its own cost summary page */
   moreCostings?: EvCosting[];
+  /** All options side by side, when there's more than one */
+  comparison?: { columns: string[]; rows: { label: string; values: string[]; strong?: boolean }[]; notes: string[] };
 }
 
 export type EvCosting = Pick<EvPdfData, 'rows' | 'subtotal' | 'discount' | 'vatRate' | 'vat' | 'total' | 'payments'> & { costingLabel: string };
@@ -69,7 +73,7 @@ const pageGreen = rgb(27 / 255, 123 / 255, 52 / 255);
 export async function checkEvTemplate(bytes: Uint8Array): Promise<string | null> {
   try {
     const doc = await PDFDocument.load(bytes, { updateMetadata: false });
-    if (doc.getSubject() !== EV_TEMPLATE.id) return 'This is not the prepared EV quotation template. Upload "REX EV template (prepared).pdf".';
+    if (doc.getSubject() !== EV_TEMPLATE.id && !EV_TEMPLATE.olderIds.includes(doc.getSubject() ?? '')) return 'This is not the prepared EV quotation template. Upload "REX EV template (prepared).pdf".';
     if (doc.getPageCount() !== EV_TEMPLATE.pageCount) return `The EV template should have ${EV_TEMPLATE.pageCount} pages but has ${doc.getPageCount()}.`;
     return null;
   } catch {
@@ -104,11 +108,20 @@ export async function buildEvPdf(d: EvPdfData, assets: PdfAssets): Promise<Uint8
   drawCover(await copy(P.cover), d, f);
   for (const i of [P.about, P.services, P.scaled]) await copy(i);
   drawScope(await copy(P.scope), d, f);
-  if (d.sitePlan) await drawSitePlan(await copy(P.sitePlan), d.sitePlan, doc);
+  // The current template has the site plan page's title removed, so it can also hold the options summary
+  const current = tpl.getSubject() === EV_TEMPLATE.id;
+  if (d.sitePlan) {
+    const page = await copy(P.sitePlan);
+    if (current) text(page, 'Site plan', 52.2, 101.5, 17, f.bold, C.ink);
+    await drawSitePlan(page, d.sitePlan, doc);
+  }
   for (const c of [d, ...(d.moreCostings ?? [])]) {
     const costing = await copy(P.costing);
     drawCosting(costing, { ...d, ...c }, f);
     number(costing, 806.5);
+  }
+  if (current && d.comparison?.columns.length) {
+    for (let start = 0; start < d.comparison.columns.length; start += 4) drawEvComparison(await copy(P.sitePlan), d, d.comparison, start, f);
   }
   number(await copy(P.nextSteps), 806.5);
   for (const i of [P.work1, P.work2, P.work3]) number(await copy(i), 783);
@@ -219,5 +232,44 @@ function drawCosting(page: PDFPage, d: EvPdfData, f: Fonts) {
       hline(page, 42, 553, y + 11, C.rowLine);
       y += 14;
     }
+  }
+}
+
+/** "Options at a glance": every option side by side (up to four per page), on the site plan page's blank panel */
+function drawEvComparison(page: PDFPage, d: EvPdfData, c: NonNullable<EvPdfData['comparison']>, start: number, f: Fonts) {
+  text(page, 'Options at a glance', 52.2, 101.5, 17, f.bold, C.ink);
+  const [X0, X1] = [70, 538];
+  let y = 165;
+  text(page, [d.address || d.clientName, d.reference].filter(Boolean).join(' · '), X0, y, 9, f.regular, C.muted, { max: X1 - X0 });
+  y += 22;
+  const cols = c.columns.slice(start, start + 4);
+  const labelW = 140;
+  const colW = (X1 - X0 - labelW) / cols.length;
+  const cx = (i: number) => X0 + labelW + colW * i + colW / 2;
+  roundRect(page, X0, y, X1, y + 30, { fill: C.dark, r: 6 });
+  cols.forEach((name, i) => {
+    const ls = wrap(name, f.bold, 8, colW - 8).slice(0, 2);
+    ls.forEach((l, j) => text(page, l, cx(i), y + (ls.length > 1 ? 6 : 11) + j * 10, 8, f.bold, C.white, { align: 'center', max: colW - 8 }));
+  });
+  y += 30;
+  c.rows.forEach((r, ri) => {
+    const vals = r.values.slice(start, start + 4);
+    const lines = vals.map((v) => wrap(v, f.regular, 8.5, colW - 10).slice(0, 3));
+    const h = 12 + Math.max(1, ...lines.map((l) => l.length)) * 11;
+    if (r.strong) roundRect(page, X0, y + 2, X1, y + h - 2, { fill: C.tint, border: C.border, r: 6 });
+    else if (ri % 2 === 1) page.drawRectangle({ x: X0, y: pageTop(page) - y - h, width: X1 - X0, height: h, color: C.tint });
+    text(page, r.label, X0 + 8, y + 7, 8.5, r.strong ? f.bold : f.medium, C.ink, { max: labelW - 12 });
+    lines.forEach((ls, i) => ls.forEach((l, j) =>
+      text(page, l, cx(i), y + 7 + j * 11, 8.5, r.strong ? f.bold : f.regular, r.strong ? C.green : C.ink, { align: 'center', max: colW - 10 })));
+    y += h;
+    if (!r.strong) hline(page, X0, X1, y, C.rowLine);
+  });
+  y += 16;
+  for (const n of c.notes) {
+    for (const l of wrap(n, f.regular, 8, X1 - X0)) {
+      text(page, l, X0, y, 8, f.regular, C.muted);
+      y += 11;
+    }
+    y += 3;
   }
 }

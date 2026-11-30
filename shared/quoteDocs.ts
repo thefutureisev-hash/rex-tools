@@ -392,30 +392,31 @@ export function commercialPdfData(
   const adds = options.filter((r) => r.relation === 'addition');
   const optionalEv = mains[0]?.optional[0];
   const mixedVat = mains.some((r) => r.vatLines.length > 1);
+  // Every option side by side; additions are marked and also shown as "Total with" each main option
+  const all = [...mains, ...adds];
+  const col = <T,>(f: (r: (typeof all)[number]) => T) => all.map(f);
+  const forMain = (r: (typeof all)[number], v: string) => (r.relation === 'addition' ? '—' : v);
   const comparison = many
     ? {
-        columns: mains.map((r) => r.name),
+        columns: col((r) => (r.relation === 'addition' ? `${r.name} (in addition)` : r.name)),
         rows: [
-          { label: 'System size', values: mains.map((r) => `${num(r.kWp, 2)} kWp`) },
-          { label: 'Panels', values: mains.map((r) => `${r.panelCount} × ${r.panel?.watts ?? ''}W`) },
-          { label: 'Inverter', values: mains.map((r) => (r.inverter?.acKw ? `${num(r.inverter.acKw, 1)} kW${r.inverter.hybrid ? ' hybrid' : ''}` : '—')) },
-          { label: 'Battery', values: mains.map((r) => (r.battery ? `${num(r.batteryKwh, 2)} kWh` : 'None')) },
-          ...(mains.some((r) => r.ev?.mode === 'included') ? [{ label: 'EV charging', values: mains.map((r) => (r.ev?.mode === 'included' ? 'Included' : '—')) }] : []),
-          { label: 'Annual generation', values: mains.map((r) => `${num(r.savings.annualKwh)} kWh`) },
-          { label: 'Estimated annual saving', values: mains.map((r) => gbp0(r.savings.annualSaving)) },
-          { label: 'Simple payback', values: mains.map((r) => (r.savings.paybackYears ? `${num(r.savings.paybackYears, 1)} years` : '—')) },
-          { label: 'Estimated 25-year saving', values: mains.map((r) => gbp0(r.savings.saving25)) },
-          { label: 'Price ex VAT', values: mains.map((r) => gbp0(r.net)) },
-          { label: mixedVat ? 'Total inc. VAT' : `Total inc. VAT (${input.vatRate}%)`, values: mains.map((r) => gbp0(r.gross)), strong: true },
-          ...adds.flatMap((a) => [
-            { label: `+ ${a.name} (${num(a.kWp, 2)} kWp), ex VAT`, values: mains.map(() => gbp0(a.net)) },
-            { label: `Total with ${a.name}, inc. VAT`, values: mains.map((r) => gbp0(r.gross + a.gross)), strong: true },
-          ]),
-          ...(optionalEv ? [{ label: 'Optional EV charging, inc. VAT', values: mains.map(() => gbp0(optionalEv.total)) }] : []),
+          { label: 'System size', values: col((r) => `${num(r.kWp, 2)} kWp`) },
+          { label: 'Panels', values: col((r) => `${r.panelCount} × ${r.panel?.watts ?? ''}W`) },
+          { label: 'Inverter', values: col((r) => (r.inverter?.acKw ? `${num(r.inverter.acKw, 1)} kW${r.inverter.hybrid ? ' hybrid' : ''}` : '—')) },
+          { label: 'Battery', values: col((r) => (r.battery ? `${num(r.batteryKwh, 2)} kWh` : 'None')) },
+          ...(mains.some((r) => r.ev?.mode === 'included') ? [{ label: 'EV charging', values: col((r) => (r.ev?.mode === 'included' ? 'Included' : '—')) }] : []),
+          { label: 'Annual generation', values: col((r) => `${num(r.savings.annualKwh)} kWh`) },
+          { label: 'Estimated annual saving', values: col((r) => gbp0(r.savings.annualSaving)) },
+          { label: 'Simple payback', values: col((r) => (r.savings.paybackYears ? `${num(r.savings.paybackYears, 1)} years` : '—')) },
+          { label: 'Estimated 25-year saving', values: col((r) => gbp0(r.savings.saving25)) },
+          { label: 'Price ex VAT', values: col((r) => gbp0(r.net)) },
+          { label: mixedVat ? 'Total inc. VAT' : `Total inc. VAT (${input.vatRate}%)`, values: col((r) => gbp0(r.gross)), strong: true },
+          ...adds.map((a) => ({ label: `Total with ${a.name}, inc. VAT`, values: col((r) => forMain(r, gbp0(r.gross + a.gross))), strong: true })),
+          ...(optionalEv ? [{ label: 'Optional EV charging, inc. VAT', values: col((r) => forMain(r, gbp0(optionalEv.total))) }] : []),
         ],
         notes: [
           'Savings and payback are estimates on the assumptions stated on each option’s generation page.',
-          ...(adds.length ? [`${adds.map((a) => a.name).join(' and ')} ${adds.length > 1 ? 'are additions that can' : 'is an addition that can'} be added to any of the options above.`] : []),
+          ...(adds.length ? [`${adds.map((a) => a.name).join(' and ')} ${adds.length > 1 ? 'are additions that can' : 'is an addition that can'} be added to any of the main options; the "Total with" rows show the combined price.`] : []),
         ],
       }
     : undefined;
@@ -468,6 +469,31 @@ export function evPdfData(input: EvInput, result: EvResult, settings: Settings, 
   const mainName = input.name || 'Option A';
   const others = priceEvOptions(input, settings.ev);
   const chargerName = (r: EvResult) => (r.charger ? `${r.qty > 1 ? `${r.qty} × ` : ''}${productName(r.charger)}` : 'EV charger');
+  // All options side by side; additions are marked and shown as "Total with" each other option
+  const evComparison = () => {
+    if (!others.length) return undefined;
+    const all = [{ name: mainName, relation: 'main' as const, r: result }, ...others.map((o) => ({ name: o.name, relation: o.relation, r: o as EvResult }))];
+    const totals = all.map((x) => costing(x.r));
+    const adds = all.map((x, i) => ({ ...x, total: totals[i] })).filter((x) => x.relation === 'addition');
+    const gbp2 = (n: number) => `£${n.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return {
+      columns: all.map((x) => (x.relation === 'addition' ? `${x.name} (in addition)` : x.name)),
+      rows: [
+        { label: 'Charger', values: all.map((x) => chargerName(x.r)) },
+        { label: 'Power', values: all.map((x) => (x.r.charger ? `${x.r.charger.power} kW, ${isThreePhase(x.r.charger) ? 'three' : 'single'}-phase` : '—')) },
+        { label: 'Materials', values: all.map((x) => (x.r.materialsTotal > 0 ? 'Itemised for this job' : 'Standard installation')) },
+        { label: 'Price ex VAT', values: totals.map((c) => gbp2(c.subtotal - c.discount)) },
+        { label: `VAT (${input.vatRate}%)`, values: totals.map((c) => gbp2(c.vat)) },
+        { label: 'Total inc. VAT', values: totals.map((c) => gbp2(c.total)), strong: true },
+        ...adds.map((a) => ({
+          label: `Total with ${a.name}, inc. VAT`,
+          values: all.map((x, i) => (x.relation === 'addition' ? '—' : gbp2(totals[i].total + a.total.total))),
+          strong: true,
+        })),
+      ],
+      notes: adds.length ? [`${adds.map((a) => a.name).join(' and ')} can be added to any of the other options; the "Total with" rows show the combined price.`] : [],
+    };
+  };
   const moreCostings = others.map((o) => ({
     ...costing(o),
     costingLabel: `${o.name}${o.relation === 'addition' ? ` (in addition): ${chargerName(o)}` : ` (alternative to ${mainName}): ${chargerName(o)}`}`,
@@ -512,6 +538,7 @@ export function evPdfData(input: EvInput, result: EvResult, settings: Settings, 
     total,
     costingLabel: others.length ? `${mainName}: ${chargerName(result)}` : undefined,
     moreCostings,
+    comparison: evComparison(),
     pricingNotes: [
       `This quotation is valid for ${settings.pdf.validityDays} days, until ${longDate(until)}.`,
       input.estimate ? 'Prepared without a site visit; the price may vary slightly once a visit has been carried out.' : 'Final price, subject to DNO approval.',
