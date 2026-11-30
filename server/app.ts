@@ -11,6 +11,7 @@ import { checkTemplate } from '../shared/quotePdf';
 import { checkEvTemplate, EV_TEMPLATE } from '../shared/evPdf';
 import { DIST_DIR, WELL_KNOWN_DIRS } from './paths';
 import { deleteQuote, getQuote, listQuotes, saveQuote } from './quotes';
+import { allocateReference, peekReference } from './references';
 import { getSettings } from './settings';
 import { readPrivateFile, readPrivateJson, statPrivateFile, writePrivateFile, writePrivateJson } from './storage';
 import { clearCatalogCache, getCatalog } from './suppliers';
@@ -44,6 +45,8 @@ app.use('/api', requireUser);
 
 app.post('/api/auth/password', setPassword);
 
+app.get('/api/references/next', peekReference);
+app.post('/api/references', allocateReference);
 app.get('/api/quotes', listQuotes);
 app.get('/api/quotes/:id', getQuote);
 app.put('/api/quotes/:id', saveQuote);

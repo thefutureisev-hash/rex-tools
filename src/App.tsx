@@ -1,5 +1,7 @@
+import { useQuoteNumber } from './reference';
+import { makeQuotePdf } from './pdf';
 import { ScopeNotes } from './components/ScopeNotes';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Catalog, ExtraInput, Product, Settings, HouseTypeInput, QuoteInput, QuoteResult } from '../shared/types';
 import { calculate, fetchCatalog, fetchSettings, IS_STATIC, uid, uploadMidsummer, type User } from './api';
 import { HouseTypeCard } from './components/HouseTypeCard';
@@ -117,10 +119,12 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
   const [layout, setLayout] = useState<{ bytes: Uint8Array; type: 'png' | 'jpg'; name?: string } | null>(null);
   const devSaving = useQuoteSaving('developer');
   const [incoming, setIncoming] = useState<IncomingQuote | null>(null);
-  const devContent = (): SaveContent | null => (result ? {
-    title: quote.project.siteName || quote.project.siteAddress || quote.project.clientName || 'Developer quote',
-    client: quote.project.clientName, reference: quote.project.reference, total: result.totals.gross,
-    input: quote, images: { layout },
+  const devNum = useQuoteNumber(quote, setQuote, (x) => x.project.reference, (x, reference) => ({ ...x, project: { ...x.project, reference } }));
+  const pdfQuote = useRef(quote);
+  const devContent = (qq: QuoteInput = quote): SaveContent | null => (result ? {
+    title: qq.project.siteName || qq.project.siteAddress || qq.project.clientName || 'Developer quote',
+    client: qq.project.clientName, reference: qq.project.reference, total: result.totals.gross,
+    input: qq, images: { layout },
   } : null);
   const openSaved = async (s: SavedQuoteSummary) => {
     try {
@@ -193,7 +197,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
             <div className="grid">
               <label>Developer / client<input value={quote.project.clientName} onChange={(e) => setProject('clientName', e.target.value)} /></label>
               <label>Contact name<input value={quote.project.contactName ?? ''} onChange={(e) => setProject('contactName', e.target.value)} /></label>
-              <label>Our reference<input value={quote.project.reference} onChange={(e) => setProject('reference', e.target.value)} /></label>
+              <label>Our reference<input value={quote.project.reference} onChange={(e) => devNum.typed(e.target.value)} />{devNum.auto && <span className="small muted">Next number, kept when saved</span>}</label>
               <label>Site / development name<input value={quote.project.siteName} onChange={(e) => setProject('siteName', e.target.value)} /></label>
               <label>Site address<input value={quote.project.siteAddress} onChange={(e) => setProject('siteAddress', e.target.value)} /></label>
               <label className="toggle span2 site-visit">
@@ -310,14 +314,16 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
         <Results
           pdfButton={
             <>
-            <SaveBar saving={devSaving} disabled={!result} content={devContent} />
+            <SaveBar saving={devSaving} disabled={!result} content={async () => devContent(await devNum.take())} />
             <GeneratePdfButton
-              onGenerated={() => { const c = devContent(); if (c) devSaving.save(c, { pdf: true }); }}
+              onGenerated={() => { const c = devContent(pdfQuote.current); if (c) devSaving.save(c, { pdf: true }); }}
               project={quote.project.siteName || quote.project.clientName}
               disabled={!result || !catalog || !settings || result.totals.plots === 0}
-              build={() => (result && catalog && settings
-                ? developerPdfData(quote, result, settings, catalog, layout ? { bytes: layout.bytes, type: layout.type } : undefined)
-                : null)}
+              make={async () => {
+                if (!result || !catalog || !settings) return null;
+                const qq = (pdfQuote.current = await devNum.take());
+                return makeQuotePdf(developerPdfData(qq, result, settings, catalog, layout ? { bytes: layout.bytes, type: layout.type } : undefined));
+              }}
             />
             </>
           }

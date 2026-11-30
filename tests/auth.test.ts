@@ -92,6 +92,16 @@ describe('login', () => {
     expect((await call('/api/quotes')).status).toBe(401);
   });
 
+  it('gives out quote numbers in order, only taking one when asked', async () => {
+    const peek = (await call('/api/references/next', { cookie: admin })).body.reference;
+    expect(peek).toBe('REX-1001');
+    expect((await call('/api/references/next', { cookie: admin })).body.reference).toBe('REX-1001');
+    const got = await Promise.all([1, 2, 3].map(() => call('/api/references', { method: 'POST', cookie: admin })));
+    expect(got.map((g) => g.body.reference).sort()).toEqual(['REX-1001', 'REX-1002', 'REX-1003']);
+    expect((await call('/api/references/next', { cookie: admin })).body.reference).toBe('REX-1004');
+    expect((await call('/api/references/next')).status).toBe(401);
+  });
+
   it('never returns password hashes', async () => {
     const r = await call('/api/users', { cookie: admin });
     expect(JSON.stringify(r.body)).not.toMatch(/hash|salt/);

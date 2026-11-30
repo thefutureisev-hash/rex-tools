@@ -1,3 +1,4 @@
+import { optionalExtra, priceEvAddOn, splitVat, type EvAddOn, type EvAddOnResult } from './ev';
 import { effectivePanels, MIN_PANELS, priceQuote, round2 } from './pricing';
 import type { Catalog, Orientation, PaymentStage, Settings } from './types';
 
@@ -69,9 +70,13 @@ export interface ResidentialInput {
   estimate?: boolean;
   /** Optional free text added to the scope of works on the PDF */
   scopeNotes?: string;
+  /** The reference is the next quote number, not yet taken (it is when saved or a PDF is made) */
+  referenceAuto?: boolean;
   vatRate: number;
   /** Manual internal cost per line, by line key */
   costOverrides?: Record<string, number>;
+  /** EV charging added to the quote, included or as an optional extra */
+  ev?: EvAddOn | null;
   /** Payment stages for this quote; null = the default residential schedule */
   paymentSchedule?: PaymentStage[] | null;
 }
@@ -79,6 +84,12 @@ export interface ResidentialInput {
 export interface ResidentialLine {
   description: string;
   amount: number;
+  /** Customer lines: number and price each (shown when more than one) */
+  qty?: number;
+  unit?: number;
+  detail?: string;
+  /** EV charging line (charged at the EV VAT rate) */
+  ev?: boolean;
   /** Cost lines: key for a manual override, and the standard cost when overridden */
   key?: string;
   overridden?: boolean;
@@ -96,8 +107,14 @@ export interface ResidentialResult {
   discount: number;
   net: number;
   vat: number;
+  /** VAT by rate (solar and EV charging differ) */
+  vatLines: { label: string; rate: number; amount: number }[];
   gross: number;
   payments: { label: string; pct: number; amount: number }[];
+  /** EV charging on this quote, if any */
+  ev: EvAddOnResult | null;
+  /** EV charging offered as an optional extra (not in the total) */
+  optional: { description: string; amount: number; vat: number; total: number }[];
   cost: { total: number; breakdown: ResidentialLine[] } | null;
   margin: number | null;
   marginPct: number | null;
@@ -165,6 +182,13 @@ export function priceResidential(
   for (const x of input.extras) {
     if (x.description || x.price) lines.push({ description: x.description || 'Extra', amount: round2(x.price) });
   }
+  const solarSubtotal = round2(lines.reduce((t, l) => t + l.amount, 0));
+  const ev = priceEvAddOn(input.ev, settings.ev);
+  if (ev) warnings.push(...ev.warnings);
+  if (ev?.mode === 'included') {
+    for (const r of ev.rows) lines.push({ description: r.description, detail: r.detail, qty: r.qty, unit: r.unit, amount: r.amount, ev: true });
+  }
+  const evSubtotal = ev?.mode === 'included' ? ev.subtotal : 0;
 
   const subtotal = round2(lines.reduce((t, l) => t + l.amount, 0));
   const discount = round2(Math.min(
@@ -172,8 +196,9 @@ export function priceResidential(
     input.discount.type === 'percent' ? (subtotal * input.discount.value) / 100 : input.discount.value,
   ));
   const net = round2(subtotal - discount);
-  const vat = round2((net * input.vatRate) / 100);
+  const { vat, vatLines } = splitVat(solarSubtotal, evSubtotal, discount, input.vatRate, settings.ev.vatRate);
   const gross = round2(net + vat);
+  const optional = ev?.mode === 'optional' && ev.subtotal > 0 ? [optionalExtra(ev)] : [];
   const schedule = input.paymentSchedule?.length ? input.paymentSchedule : s.paymentSchedule;
   const payments = schedule.map((p) => ({ ...p, amount: round2((gross * p.pct) / 100) }));
   if (Math.abs(schedule.reduce((t, p) => t + p.pct, 0) - 100) > 0.01) warnings.push('Payment stages do not add up to 100%.');
@@ -214,6 +239,10 @@ export function priceResidential(
       const v = input.costOverrides?.[l.key ?? l.description];
       if (v != null && Number.isFinite(v)) { l.standard = l.amount; l.amount = round2(v); l.overridden = true; }
     }
+    // EV charging costs (overrides are kept on the EV add-on itself)
+    if (ev?.mode === 'included') {
+      for (const l of ev.costLines) breakdown.push({ key: `ev:${l.key}`, description: `EV: ${l.description}`, amount: l.amount, overridden: l.overridden, standard: l.standard });
+    }
     const extrasNote = input.extras.some((x) => x.price) ? ' Extras are not costed.' : '';
     if (dev.houseTypes[0].inverter && (dev.houseTypes[0].inverter.acKw ?? 0) > kWp * 1.6) {
       warnings.push(`Cost estimate uses a ${dev.houseTypes[0].inverter.acKw} kW inverter (the smallest in the price list), so it is overstated.${extrasNote}`);
@@ -223,7 +252,7 @@ export function priceResidential(
 
   const margin = cost ? round2(net - cost.total) : null;
   return {
-    kWp, annualKwh, inverterName, lines, subtotal, discount, net, vat, gross, payments, cost, margin,
+    kWp, annualKwh, inverterName, lines, subtotal, discount, net, vat, vatLines, gross, payments, ev, optional, cost, margin,
     marginPct: cost && net > 0 ? round2(((net - cost.total) / net) * 100) : null,
     warnings,
   };

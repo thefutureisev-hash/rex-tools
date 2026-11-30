@@ -118,3 +118,49 @@ describe('commercial pricing', () => {
     expect(pdf.getPageCount()).toBe(4 + 2 * 4 + 3);
   });
 });
+
+describe('EV charging on solar quotes, and options in addition', () => {
+  const evOn = { pricing: 'standard' as const, mode: 'included' as const, chargerId: 'easee-7', qty: 1, lines: [] };
+
+  it('adds EV charging to the total with its own 20% VAT, the solar keeping its rate', () => {
+    const r0 = priceCommercial(quote([option()], { vatRate: 0 }), catalog, settings).options[0];
+    const r = priceCommercial(quote([option()], { vatRate: 0, ev: evOn }), catalog, settings).options[0];
+    expect(r.net).toBeCloseTo(r0.net + 955, 2);
+    expect(r.vat).toBeCloseTo(955 * 0.2, 2);
+    expect(r.vatLines.map((v) => v.label)).toEqual(['VAT 0% (solar)', 'VAT 20% (EV charging)']);
+    expect(r.rows.some((x) => x.ev)).toBe(true);
+  });
+
+  it('shares a discount between solar and EV before working out VAT', () => {
+    const r = priceCommercial(quote([option()], { vatRate: 0, ev: evOn, discount: { type: 'percent', value: 10 } }), catalog, settings).options[0];
+    expect(r.vat).toBeCloseTo(955 * 0.9 * 0.2, 1);
+  });
+
+  it('prices EV as an optional extra outside the total', () => {
+    const r0 = priceCommercial(quote([option()]), catalog, settings).options[0];
+    const r = priceCommercial(quote([option()], { ev: { ...evOn, mode: 'optional' } }), catalog, settings).options[0];
+    expect(r.net).toBe(r0.net);
+    expect(r.optional).toEqual([{ description: expect.stringMatching(/^Optional: /), amount: 955, vat: 191, total: 1146 }]);
+  });
+
+  it('takes commercial EV lines typed in', () => {
+    const ev = { ...evOn, pricing: 'commercial' as const, lines: [{ id: 'l', description: '22 kW twin charger with payment terminal', qty: 2, cost: 1500, price: 2400 }] };
+    const r = priceCommercial(quote([option()], { ev }), catalog, settings).options[0];
+    expect(r.rows.find((x) => x.ev)).toMatchObject({ qty: 2, unit: 2400, amount: 4800 });
+    expect(r.costLines.find((l) => l.key === 'ev:line:l')!.cost).toBe(3000);
+  });
+
+  it('an option in addition is priced on its own, without access or EV again, and the PDF shows totals with it', () => {
+    const q = quote([option(), option({ id: 'b', name: 'Option B', panelCount: 30 }), option({ id: 'c', name: 'Option C', panelCount: 20, relation: 'addition' })],
+      { access: { description: 'Scaffolding', cost: 2000, price: null }, ev: evOn });
+    const r = priceCommercial(q, catalog, settings);
+    const c = r.options[2];
+    expect(c.relation).toBe('addition');
+    expect(c.rows.some((x) => x.description === 'Scaffolding' || x.ev)).toBe(false);
+    const data = commercialPdfData(q, r, settings);
+    expect(data.comparison!.columns).toEqual(['Option A', 'Option B']);
+    const withC = data.comparison!.rows.find((x) => x.label === 'Total with Option C, inc. VAT')!;
+    expect(withC.values[0]).toBe(`£${Math.round(r.options[0].gross + c.gross).toLocaleString('en-GB')}`);
+    expect(data.sections[0].scope.rows.included.join(' ')).toMatch(/EV charging: Easee 7 kW/);
+  });
+});

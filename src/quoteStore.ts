@@ -24,6 +24,7 @@ export interface SavedQuoteSummary {
   updatedBy: string;
   pdfAt?: string;
   hasImages?: boolean;
+  ev?: boolean;
   /** Saved on this device only, waiting to upload */
   pending?: boolean;
 }
@@ -37,6 +38,7 @@ interface SavePayload {
   total: number;
   input: unknown;
   pdf?: boolean;
+  ev?: boolean;
   /** base64 images; null keeps the ones already saved */
   images: Record<string, { type: 'png' | 'jpg'; name?: string; data: string }> | null;
   /** When it was saved on this device */
@@ -94,7 +96,7 @@ const isNetworkError = (e: unknown) => e instanceof TypeError || !navigator.onLi
 async function put(p: SavePayload): Promise<SavedQuoteSummary> {
   const r = await fetch(`/api/quotes/${encodeURIComponent(p.id)}`, {
     method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ kind: p.kind, title: p.title, client: p.client, reference: p.reference, total: p.total, input: p.input, pdf: p.pdf, images: p.images }),
+    body: JSON.stringify({ kind: p.kind, title: p.title, client: p.client, reference: p.reference, total: p.total, input: p.input, pdf: p.pdf, ev: p.ev, images: p.images }),
   });
   const body = await r.json().catch(() => null);
   if (!r.ok) throw Object.assign(new Error(body?.error ?? `Save failed (${r.status})`), { status: r.status });
@@ -104,7 +106,7 @@ async function put(p: SavePayload): Promise<SavedQuoteSummary> {
 const summaryOf = (p: SavePayload, pending: boolean): SavedQuoteSummary => ({
   id: p.id, kind: p.kind, title: p.title, client: p.client, reference: p.reference, total: p.total,
   status: p.pdf ? 'issued' : 'draft', createdAt: p.savedAt, createdBy: '', updatedAt: p.savedAt, updatedBy: 'this device',
-  pdfAt: p.pdf ? p.savedAt : undefined, hasImages: !!p.images && Object.keys(p.images).length > 0, pending,
+  pdfAt: p.pdf ? p.savedAt : undefined, ev: p.ev, hasImages: !!p.images && Object.keys(p.images).length > 0, pending,
 });
 
 // ---------- public API ----------

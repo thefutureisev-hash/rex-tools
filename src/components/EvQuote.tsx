@@ -1,5 +1,6 @@
+import { useQuoteNumber } from '../reference';
 import { ScopeNotes } from './ScopeNotes';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { priceEv, type EvInput } from '../../shared/ev';
 import type { Settings } from '../../shared/types';
 import { money, num, uid } from '../api';
@@ -55,9 +56,11 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
   const setClient = (k: keyof EvInput['client'], v: string) => setQ((x) => ({ ...x, client: { ...x.client, [k]: v } }));
   const setExtra = (i: number, k: 'description' | 'cost' | 'price', v: string) =>
     set('extras', q.extras.map((x, j) => (j === i ? { ...x, [k]: k === 'description' ? v : +v } : x)));
-  const content = (): SaveContent | null => (result ? {
-    title: q.client.address || q.client.name || 'EV charger quote', client: q.client.name, reference: q.reference,
-    total: result.gross, input: q, images: { sitePlan: image },
+  const quoteNo = useQuoteNumber(q, setQ, (x) => x.reference, (x, reference) => ({ ...x, reference }));
+  const pdfQuote = useRef(q);
+  const content = (qq: EvInput = q): SaveContent | null => (result ? {
+    title: qq.client.address || qq.client.name || 'EV charger quote', client: qq.client.name, reference: qq.reference,
+    total: result.gross, input: qq, images: { sitePlan: image },
   } : null);
 
   if (!ev) return <main className="layout"><p className="muted">Loading…</p></main>;
@@ -75,7 +78,7 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
             <label>Phone<input value={q.client.phone} onChange={(e) => setClient('phone', e.target.value)} /></label>
             <label className="span2">Site address<input value={q.client.address} onChange={(e) => setClient('address', e.target.value)} /></label>
             <label>Email<input value={q.client.email} onChange={(e) => setClient('email', e.target.value)} /></label>
-            <label>Our reference<input value={q.reference} onChange={(e) => set('reference', e.target.value)} /></label>
+            <label>Our reference<input value={q.reference} onChange={(e) => quoteNo.typed(e.target.value)} />{quoteNo.auto && <span className="small muted">Next number, kept when saved</span>}</label>
             <label className="toggle span2 site-visit">
               <input type="checkbox" checked={!!q.estimate} onChange={(e) => set('estimate', e.target.checked)} />
               {q.estimate ? 'Estimate, no site visit yet: the quote says assumptions were made and the price may vary slightly' : 'Estimate, no site visit yet (tick to add this note; otherwise the quote is final, subject to DNO approval)'}
@@ -216,13 +219,17 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
                 {result.payments.map((p) => <tr key={p.label}><td>{p.pct}% · {p.label}</td><td className="n">{money(p.amount)}</td></tr>)}
               </tbody>
             </table>
-            <SaveBar saving={saving} content={content} />
+            <SaveBar saving={saving} content={async () => content(await quoteNo.take())} />
             <GeneratePdfButton
               project={q.client.address || q.client.name || 'EV charger'}
               kind="ev"
               disabled={!result.charger || !settings}
-              make={async () => (settings ? makeEvPdf(evPdfData(q, result, settings, image ? { bytes: image.bytes, type: image.type } : undefined)) : null)}
-              onGenerated={() => { const c = content(); if (c) saving.save(c, { pdf: true }); }}
+              make={async () => {
+                if (!settings) return null;
+                const qq = (pdfQuote.current = await quoteNo.take());
+                return makeEvPdf(evPdfData(qq, result, settings, image ? { bytes: image.bytes, type: image.type } : undefined));
+              }}
+              onGenerated={() => { const c = content(pdfQuote.current); if (c) saving.save(c, { pdf: true }); }}
             />
             {result.warnings.map((w) => <p key={w} className="warn">{w}</p>)}
           </>

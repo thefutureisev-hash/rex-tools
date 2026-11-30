@@ -1,5 +1,8 @@
+import { useQuoteNumber } from '../reference';
+import { makeQuotePdf } from '../pdf';
 import { ScopeNotes } from './ScopeNotes';
-import { useEffect, useState } from 'react';
+import { EvAddOnCard, evOverride } from './EvAddOnCard';
+import { useEffect, useRef, useState } from 'react';
 import {
   commercialRate, commercialSolarPrice,
   type CommercialInput, type CommercialOptionInput, type CommercialOptionResult, type CommercialResult,
@@ -104,10 +107,12 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
   const setProject = (k: keyof CommercialInput['project'], v: string) => setQ((x) => ({ ...x, project: { ...x.project, [k]: v } }));
   const setOption = (i: number, o: CommercialOptionInput) => setQ((x) => ({ ...x, options: x.options.map((y, j) => (j === i ? o : y)) }));
   const firstPanel = commercialPanel(products);
-  const content = (): SaveContent | null => (result ? {
-    title: q.project.siteName || q.project.siteAddress || q.project.clientName || 'Commercial quote',
-    client: q.project.clientName, reference: q.project.reference,
-    total: result.options[0]?.gross ?? 0, input: q, images,
+  const quoteNo = useQuoteNumber(q, setQ, (x) => x.project.reference, (x, reference) => ({ ...x, project: { ...x.project, reference } }));
+  const pdfQuote = useRef(q);
+  const content = (qq: CommercialInput = q): SaveContent | null => (result ? {
+    title: qq.project.siteName || qq.project.siteAddress || qq.project.clientName || 'Commercial quote',
+    client: qq.project.clientName, reference: qq.project.reference,
+    total: result.options[0]?.gross ?? 0, input: qq, images, ev: !!qq.ev,
   } : null);
 
   return (
@@ -123,7 +128,7 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
             <label>Client / company<input value={q.project.clientName} onChange={(e) => setProject('clientName', e.target.value)} /></label>
             <label>Contact name<input value={q.project.contactName} onChange={(e) => setProject('contactName', e.target.value)} /></label>
             <label>Site / building name<input value={q.project.siteName} onChange={(e) => setProject('siteName', e.target.value)} /></label>
-            <label>Our reference<input value={q.project.reference} onChange={(e) => setProject('reference', e.target.value)} /></label>
+            <label>Our reference<input value={q.project.reference} onChange={(e) => quoteNo.typed(e.target.value)} />{quoteNo.auto && <span className="small muted">Next number, kept when saved</span>}</label>
             <label className="span2">Site address<input value={q.project.siteAddress} onChange={(e) => setProject('siteAddress', e.target.value)} /></label>
             <label>Supply
               <select value={q.phase} onChange={(e) => set('phase', +e.target.value as 1 | 3)}>
@@ -144,6 +149,7 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
           <OptionCard
             key={o.id}
             value={o}
+            first={i === 0}
             products={products}
             result={result?.options.find((r) => r.id === o.id)}
             image={images[o.id]}
@@ -181,6 +187,7 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
           <p className="muted small">Access applies to every option. Take the unit rate from the client's bill (including CCL); the export rate is their SEG or export tariff.</p>
         </section>
 
+        <EvAddOnCard value={q.ev} onChange={(v) => set('ev', v)} ev={settings?.ev} allowCommercial />
         <ScopeNotes value={q.scopeNotes} onChange={(v) => set('scopeNotes', v)} many={q.options.length > 1} />
 
         <section className="card">
@@ -240,9 +247,9 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
         {!result ? <p className="muted">Calculating…</p> : (
           <>
             {result.options.map((r) => (
-              <OptionResult key={r.id} r={r} internal={internal} onOverride={(key, v) => setQ((x) => ({
-                ...x, options: x.options.map((o) => (o.id === r.id ? { ...o, costOverrides: withOverride(o.costOverrides, key, v) } : o)),
-              }))} />
+              <OptionResult key={r.id} r={r} internal={internal} onOverride={(key, v) => setQ((x) => (key.startsWith('ev:') && x.ev
+                ? { ...x, ev: evOverride(x.ev, key, v) }
+                : { ...x, options: x.options.map((o) => (o.id === r.id ? { ...o, costOverrides: withOverride(o.costOverrides, key, v) } : o)) }))} />
             ))}
             {result.options.length > 1 && (
               <>
@@ -261,14 +268,17 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
                 </div>
               </>
             )}
-            <SaveBar saving={saving} disabled={!result} content={content} />
+            <SaveBar saving={saving} disabled={!result} content={async () => content(await quoteNo.take())} />
             <GeneratePdfButton
-              onGenerated={() => { const c = content(); if (c) saving.save(c, { pdf: true }); }}
+              onGenerated={() => { const c = content(pdfQuote.current); if (c) saving.save(c, { pdf: true }); }}
               project={q.project.siteName || q.project.clientName}
+              kind={q.ev ? 'solar-ev' : 'solar'}
               disabled={!settings || !result.options.some((o) => o.kWp > 0)}
-              build={() => (settings
-                ? commercialPdfData(q, result, settings, Object.fromEntries(Object.entries(images).map(([k, v]) => [k, { bytes: v.bytes, type: v.type }])))
-                : null)}
+              make={async () => {
+                if (!settings) return null;
+                const qq = (pdfQuote.current = await quoteNo.take());
+                return makeQuotePdf(commercialPdfData(qq, result, settings, Object.fromEntries(Object.entries(images).map(([k, v]) => [k, { bytes: v.bytes, type: v.type }]))));
+              }}
             />
             {result.warnings.map((w) => <p key={w} className="warn">{w}</p>)}
           </>
@@ -282,7 +292,7 @@ function OptionResult({ r, internal, onOverride }: { r: CommercialOptionResult; 
   const s = r.savings;
   return (
     <div className="option-result">
-      <h3>{r.name}</h3>
+      <h3>{r.name}{r.relation === 'addition' ? <span className="tag">in addition</span> : null}</h3>
       <div className="kpis">
         <div><b>{num(r.kWp, 2)} kWp</b><span>{money(r.ratePerKwp)}/kWp</span></div>
         <div><b>{num(s.annualKwh)}</b><span>kWh/yr{s.annualKwhEntered ? '' : ' (est.)'}</span></div>
@@ -297,7 +307,7 @@ function OptionResult({ r, internal, onOverride }: { r: CommercialOptionResult; 
         {r.discount > 0 && <div><span>Subtotal</span><span>{money(r.subtotal)}</span></div>}
         {r.discount > 0 && <div className="good"><span>Discount</span><span>−{money(r.discount)}</span></div>}
         <div><span>Net</span><span>{money(r.net)}</span></div>
-        <div><span>VAT</span><span>{money(r.vat)}</span></div>
+        {r.vatLines.map((v) => <div key={v.label}><span>{v.label}</span><span>{money(v.amount)}</span></div>)}
         <div className="grand"><span>Total</span><span>{money(r.gross)}</span></div>
         {internal && (
           <div className="internal">
@@ -315,14 +325,19 @@ function OptionResult({ r, internal, onOverride }: { r: CommercialOptionResult; 
           </div>
         )}
       </div>
+      {r.optional.map((o) => (
+        <p key={o.description} className="small optional-line">{o.description}: {money(o.amount)} + VAT = <b>{money(o.total)}</b> (not in the total)</p>
+      ))}
       <p className="small muted">{r.payments.map((p) => `${p.pct}% ${money(p.amount)}`).join(' · ')}</p>
       {r.warnings.map((w) => <p key={w} className="warn">{w}</p>)}
     </div>
   );
 }
 
-function OptionCard({ value, products, result, image, onImage, onChange, onRemove, onDuplicate }: {
+function OptionCard({ value, first, products, result, image, onImage, onChange, onRemove, onDuplicate }: {
   value: CommercialOptionInput;
+  /** The first option is always the main one */
+  first: boolean;
   products: Product[];
   result?: CommercialOptionResult;
   image?: Img;
@@ -351,6 +366,17 @@ function OptionCard({ value, products, result, image, onImage, onChange, onRemov
           {onRemove && <button type="button" className="link danger" onClick={onRemove}>Remove</button>}
         </div>
       </div>
+      {!first && (
+        <div className="seg relation">
+          <button type="button" className={value.relation !== 'addition' ? 'on' : ''} onClick={() => set('relation', 'alternative')}>Alternative (OR)</button>
+          <button type="button" className={value.relation === 'addition' ? 'on' : ''} onClick={() => set('relation', 'addition')}>In addition (AND)</button>
+          <span className="muted small">
+            {value.relation === 'addition'
+              ? 'Can be added to any main option; the comparison shows each total with it. Access and EV charging are not charged again.'
+              : 'Instead of the other main options.'}
+          </span>
+        </div>
+      )}
       <div className="grid">
         <label className="span2">Panel
           <select value={value.panelSku} onChange={(e) => set('panelSku', e.target.value)}>

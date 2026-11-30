@@ -576,5 +576,9 @@
         "A standard installation assumes a suitable existing supply and consumer unit; any additional works are listed separately."
       ]
     }
+  },
+  "references": {
+    "prefix": "REX-",
+    "start": 1001
   }
 }

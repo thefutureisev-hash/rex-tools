@@ -42,6 +42,8 @@ export interface EvInput {
   estimate?: boolean;
   /** Optional free text added to the scope of works on the PDF */
   scopeNotes?: string;
+  /** The reference is the next quote number, not yet taken (it is when saved or a PDF is made) */
+  referenceAuto?: boolean;
   vatRate: number;
   paymentSchedule?: PaymentStage[] | null;
   /** Manual cost per charger, by line key (charger, materials, labour) */
@@ -131,3 +133,104 @@ export function priceEv(input: EvInput, s: EvSettings): EvResult {
     warnings,
   };
 }
+
+// ---------- EV charging added to a solar quote ----------
+
+export interface EvManualLine { id: string; description: string; qty: number; cost: number; price: number }
+
+/**
+ * EV charging on a solar quote. "standard" uses the residential EV pricing above;
+ * "commercial" lines are typed in until commercial EV pricing is set up.
+ * "included" adds it to the quote total; "optional" prices it as an optional extra.
+ */
+export interface EvAddOn {
+  pricing: 'standard' | 'commercial';
+  mode: 'included' | 'optional';
+  chargerId: string;
+  qty: number;
+  costOverrides?: Record<string, number>;
+  profitOverride?: number | null;
+  lines: EvManualLine[];
+}
+
+export interface EvAddOnRow { description: string; detail?: string; qty: number; unit: number; amount: number }
+
+export interface EvAddOnResult {
+  mode: 'included' | 'optional';
+  rows: EvAddOnRow[];
+  /** Price ex VAT */
+  subtotal: number;
+  cost: number;
+  /** Internal cost lines for the whole add-on (standard pricing: per charger × number of chargers) */
+  costLines: EvCostLine[];
+  /** Short description for the scope of works */
+  summary: string;
+  vatRate: number;
+  warnings: string[];
+}
+
+export const newEvAddOn = (s?: EvSettings): EvAddOn => ({
+  pricing: 'standard', mode: 'included', chargerId: s?.chargers[0]?.id ?? 'easee-7', qty: 1, lines: [],
+});
+
+export function priceEvAddOn(a: EvAddOn | null | undefined, s: EvSettings): EvAddOnResult | null {
+  if (!a) return null;
+  if (a.pricing === 'commercial') {
+    const lines = a.lines.filter((l) => l.description || l.price || l.cost);
+    const rows = lines.map((l) => {
+      const qty = Math.max(1, Math.round(l.qty || 1));
+      return { description: l.description || 'EV charging works', qty, unit: round2(l.price || 0), amount: round2((l.price || 0) * qty) };
+    });
+    return {
+      mode: a.mode,
+      rows,
+      subtotal: round2(rows.reduce((t, r) => t + r.amount, 0)),
+      cost: round2(lines.reduce((t, l) => t + (l.cost || 0) * Math.max(1, Math.round(l.qty || 1)), 0)),
+      costLines: lines.map((l) => ({ key: `line:${l.id}`, description: l.description || 'EV charging works', amount: round2((l.cost || 0) * Math.max(1, Math.round(l.qty || 1))) })),
+      summary: rows.map((r) => `${r.qty > 1 ? `${r.qty} × ` : ''}${r.description}`).join('; ') || 'EV charging',
+      vatRate: s.vatRate,
+      warnings: lines.some((l) => l.price && !l.cost) ? ['EV: some lines have no cost entered, so profit is overstated.'] : [],
+    };
+  }
+  const r = priceEv({
+    client: { name: '', address: '', phone: '', email: '' }, reference: '', chargerId: a.chargerId, qty: a.qty,
+    extras: [], discount: { type: 'amount', value: 0 }, vatRate: 0,
+    costOverrides: a.costOverrides, profitOverride: a.profitOverride,
+  }, s);
+  return {
+    mode: a.mode,
+    rows: r.lines.map((l) => ({ description: l.description, detail: l.detail, qty: l.qty, unit: l.unit, amount: l.amount })),
+    subtotal: r.net,
+    cost: r.cost,
+    costLines: r.costLines.map((l) => ({ ...l, amount: round2(l.amount * r.qty), standard: l.standard != null ? round2(l.standard * r.qty) : undefined })),
+    summary: r.charger ? `${r.qty > 1 ? `${r.qty} × ` : ''}${r.charger.brand} ${r.charger.power} kW smart charger${r.qty > 1 ? 's' : ''}, supplied and installed` : 'EV charger',
+    vatRate: s.vatRate,
+    warnings: r.warnings.map((w) => `EV: ${w}`),
+  };
+}
+
+/**
+ * VAT when part of the quote (EV charging) is at a different rate from the rest.
+ * Any discount is shared between the parts in proportion to their prices.
+ */
+export function splitVat(mainSubtotal: number, evSubtotal: number, discount: number, mainRate: number, evRate: number) {
+  const total = mainSubtotal + evSubtotal;
+  const evShare = total > 0 ? evSubtotal / total : 0;
+  const evNet = round2(evSubtotal - discount * evShare);
+  const mainNet = round2(total - discount - evNet);
+  const mainVat = round2((mainNet * mainRate) / 100);
+  const evVat = round2((evNet * evRate) / 100);
+  const vatLines = evSubtotal > 0 && mainRate !== evRate
+    ? [
+        { label: `VAT ${mainRate}% (solar)`, rate: mainRate, amount: mainVat },
+        { label: `VAT ${evRate}% (EV charging)`, rate: evRate, amount: evVat },
+      ]
+    : [{ label: `VAT ${mainRate}%`, rate: mainRate, amount: round2(mainVat + evVat) }];
+  return { vat: round2(mainVat + evVat), vatLines };
+}
+
+/** An optional extra priced on its own: ex VAT, VAT and total */
+export const optionalExtra = (ev: EvAddOnResult) => {
+  const vat = round2((ev.subtotal * ev.vatRate) / 100);
+  return { description: `Optional: ${ev.summary}`, amount: ev.subtotal, vat, total: round2(ev.subtotal + vat) };
+};

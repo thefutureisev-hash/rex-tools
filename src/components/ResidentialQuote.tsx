@@ -1,5 +1,8 @@
+import { useQuoteNumber } from '../reference';
+import { makeQuotePdf } from '../pdf';
 import { ScopeNotes } from './ScopeNotes';
-import { useEffect, useState } from 'react';
+import { EvAddOnCard, evOverride } from './EvAddOnCard';
+import { useEffect, useRef, useState } from 'react';
 import { solarPrice, type ResidentialInput, type ResidentialResult } from '../../shared/residential';
 import { ORIENTATION_LABELS } from '../../shared/pricing';
 import { residentialPdfData } from '../../shared/quoteDocs';
@@ -74,9 +77,11 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
 
   const set = <K extends keyof ResidentialInput>(k: K, v: ResidentialInput[K]) => setQ((x) => ({ ...x, [k]: v }));
   const setClient = (k: keyof ResidentialInput['client'], v: string) => setQ((x) => ({ ...x, client: { ...x.client, [k]: v } }));
-  const content = (): SaveContent | null => (result ? {
-    title: q.client.address || q.client.name || 'Residential quote', client: q.client.name, reference: q.reference,
-    total: result.gross, input: q, images: { layout: image },
+  const quoteNo = useQuoteNumber(q, setQ, (x) => x.reference, (x, reference) => ({ ...x, reference }));
+  const pdfQuote = useRef(q);
+  const content = (qq: ResidentialInput = q): SaveContent | null => (result ? {
+    title: qq.client.address || qq.client.name || 'Residential quote', client: qq.client.name, reference: qq.reference,
+    total: result.gross, input: qq, images: { layout: image }, ev: !!qq.ev,
   } : null);
   const panel = products.find((p) => p.sku === q.panelSku);
   const kWp = ((panel?.watts ?? 0) * Math.max(2, q.panelCount)) / 1000;
@@ -95,7 +100,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
             <label>Phone<input value={q.client.phone} onChange={(e) => setClient('phone', e.target.value)} /></label>
             <label className="span2">Site address<input value={q.client.address} onChange={(e) => setClient('address', e.target.value)} /></label>
             <label>Email<input value={q.client.email} onChange={(e) => setClient('email', e.target.value)} /></label>
-            <label>Our reference<input value={q.reference} onChange={(e) => set('reference', e.target.value)} /></label>
+            <label>Our reference<input value={q.reference} onChange={(e) => quoteNo.typed(e.target.value)} />{quoteNo.auto && <span className="small muted">Next number, kept when saved</span>}</label>
               <label className="toggle span2 site-visit">
                 <input type="checkbox" checked={!!q.estimate} onChange={(e) => set('estimate', e.target.checked)} />
                 {q.estimate ? 'Estimate, no site visit yet: the quote says assumptions were made and the price may vary slightly' : 'Estimate, no site visit yet (tick to add this note; otherwise the quote is final, subject to DNO approval)'}
@@ -188,6 +193,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
           </div>
         </section>
 
+        <EvAddOnCard value={q.ev} onChange={(v) => set('ev', v)} ev={settings?.ev} />
         <ScopeNotes value={q.scopeNotes} onChange={(v) => set('scopeNotes', v)} />
 
         <section className="card">
@@ -271,7 +277,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
               {result.discount > 0 && <div><span>Subtotal</span><span>{money(result.subtotal)}</span></div>}
               {result.discount > 0 && <div className="good"><span>Discount</span><span>−{money(result.discount)}</span></div>}
               <div><span>Net</span><span>{money(result.net)}</span></div>
-              <div><span>VAT</span><span>{money(result.vat)}</span></div>
+              {result.vatLines.map((v) => <div key={v.label}><span>{v.label}</span><span>{money(v.amount)}</span></div>)}
               <div className="grand"><span>Total</span><span>{money(result.gross)}</span></div>
               {internal && result.cost && (
                 <div className="internal">
@@ -279,7 +285,9 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
                     <div key={c.key ?? c.description} className="small muted cost-row">
                       <span>{c.description}</span>
                       <CostInput value={c.amount} overridden={c.overridden} standard={c.standard}
-                        onSet={(v) => set('costOverrides', withOverride(q.costOverrides, c.key ?? c.description, v))} />
+                        onSet={(v) => (c.key?.startsWith('ev:') && q.ev
+                          ? set('ev', evOverride(q.ev, c.key, v))
+                          : set('costOverrides', withOverride(q.costOverrides, c.key ?? c.description, v)))} />
                     </div>
                   ))}
                   <p className="small muted">Click a cost to change it for this quote; ↺ restores the standard figure.</p>
@@ -289,6 +297,9 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
               )}
             </div>
 
+            {result.optional.map((o) => (
+              <p key={o.description} className="small optional-line">{o.description}: {money(o.amount)} + VAT = <b>{money(o.total)}</b> (not in the total)</p>
+            ))}
             <h3>Payment schedule</h3>
             <table className="lines">
               <tbody>
@@ -297,14 +308,17 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
                 ))}
               </tbody>
             </table>
-            <SaveBar saving={saving} disabled={!result} content={content} />
+            <SaveBar saving={saving} disabled={!result} content={async () => content(await quoteNo.take())} />
             <GeneratePdfButton
-              onGenerated={() => { const c = content(); if (c) saving.save(c, { pdf: true }); }}
+              onGenerated={() => { const c = content(pdfQuote.current); if (c) saving.save(c, { pdf: true }); }}
               project={q.client.address || q.client.name}
+              kind={q.ev ? 'solar-ev' : 'solar'}
               disabled={!catalog || !settings || result.kWp <= 0}
-              build={() => (catalog && settings
-                ? residentialPdfData(q, result, settings, catalog, image ? { bytes: image.bytes, type: image.type } : undefined)
-                : null)}
+              make={async () => {
+                if (!catalog || !settings) return null;
+                const qq = (pdfQuote.current = await quoteNo.take());
+                return makeQuotePdf(residentialPdfData(qq, result, settings, catalog, image ? { bytes: image.bytes, type: image.type } : undefined));
+              }}
             />
             {result.warnings.map((w) => <p key={w} className="warn">{w}</p>)}
           </>

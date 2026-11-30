@@ -82,8 +82,12 @@ export interface QuoteSection {
   discount: number;
   vatRate: number;
   vat: number;
+  /** VAT by rate, when parts of the quote are at different rates (e.g. EV charging at 20%) */
+  vatLines?: { label: string; amount: number }[];
   total: number;
   payments: { pct: number; label: string; amount: number }[];
+  /** Priced separately and not in the total */
+  optional?: { description: string; amount: number; vat: number; total: number }[];
 }
 
 export interface QuotePdfData {
@@ -244,9 +248,8 @@ function drawScope(page: PDFPage, d: QuoteSection, f: Fonts) {
   text(page, d.scope.heading, 42, 205.5, 16, f.bold, C.heading, { max: 505 });
   const tops = [246.2, 289.0, 331.7, 374.5, 417.3, 460.0, 502.8, 545.6, 588.3];
   SCOPE_ROWS.forEach((key, i) => {
-    const [a, b] = d.scope.rows[key];
     // Each row has room for three lines before the next one starts
-    const lines = [...wrap(a, f.regular, 9.5, 375), ...(b ? wrap(b, f.regular, 9.5, 375) : [])].slice(0, 3);
+    const lines = (d.scope.rows[key] as string[]).filter(Boolean).flatMap((x) => wrap(x, f.regular, 9.5, 375)).slice(0, 3);
     lines.forEach((l, j) => text(page, l, 176.3, tops[i] + 1 + j * 13.2, 9.5, f.regular, C.value, { max: 375 }));
   });
   const foot = wrap(`Final design and pricing: ${d.scope.footnote}`, f.regular, 8, 505);
@@ -399,11 +402,14 @@ async function drawCosting(d: QuotePdfData, s: QuoteSection, f: Fonts, newPage: 
   const notes = d.notes.flatMap((n) => wrap(n, f.regular, 8, 255));
   const totals: [string, number][] = [['Subtotal ex VAT', s.subtotal]];
   if (s.discount) totals.push(['Discount', -s.discount]);
-  totals.push([`VAT (${s.vatRate}%)`, s.vat]);
+  if (s.vatLines?.length) for (const v of s.vatLines) totals.push([v.label, v.amount]);
+  else totals.push([`VAT (${s.vatRate}%)`, s.vat]);
   const notesH = 44 + notes.length * 11;
   const totalsH = totals.length * 24 + 34;
   const payH = s.payments.length ? 34 + s.payments.length * 18 : 0;
-  const blockH = Math.max(notesH, totalsH) + 16 + payH;
+  const optional = s.optional ?? [];
+  const optH = optional.length ? 26 + optional.length * 26 + 12 : 0;
+  const blockH = Math.max(notesH, totalsH) + 16 + optH + payH;
   if (y + 16 + blockH > BOTTOM) {
     page = await newPage();
     y = 176;
@@ -429,6 +435,19 @@ async function drawCosting(d: QuotePdfData, s: QuoteSection, f: Fonts, newPage: 
   text(page, 'TOTAL INC. VAT', tx0 + 14, by + 11, 9, f.bold, C.white);
   text(page, money(s.total), X1 - 14, by + 10, 11, f.bold, C.limeText, { align: 'right' });
   y += Math.max(notesH, totalsH) + 16;
+
+  // Optional extras, priced separately
+  if (optional.length) {
+    roundRect(page, X0, y, X1, y + optH - 12, { fill: C.white, border: C.border, r: 8 });
+    text(page, 'Optional extras (not included in the total above)', X0 + 12, y + 9, 9, f.bold, C.ink);
+    optional.forEach((o, i) => {
+      const oy = y + 26 + i * 26;
+      text(page, o.description, X0 + 12, oy, 8.5, f.medium, C.ink, { max: 290 });
+      text(page, `${money(o.amount)} + VAT ${money(o.vat)}`, 455, oy, 8, f.regular, C.muted, { align: 'right' });
+      text(page, money(o.total), X1 - 12, oy, 9, f.bold, C.green, { align: 'right' });
+    });
+    y += optH;
+  }
 
   // Payment schedule
   if (s.payments.length) {

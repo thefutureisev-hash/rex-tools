@@ -9,6 +9,8 @@ export interface SaveContent {
   total: number;
   input: unknown;
   images: Record<string, ImageData | null | undefined>;
+  /** Solar quote with EV charging */
+  ev?: boolean;
 }
 
 /** A quote opened from the saved list, handed to the tab that edits it */
@@ -41,7 +43,7 @@ export function useQuoteSaving(kind: QuoteKind) {
     try {
       const r = await saveQuote({
         id: qid, kind, title: c.title, client: c.client, reference: c.reference, total: c.total,
-        input: c.input, images: encodeImages(c.images), pdf: o.pdf,
+        input: c.input, images: encodeImages(c.images), pdf: o.pdf, ev: c.ev,
       });
       setId(qid);
       setStatus(r.where === 'server'
@@ -64,11 +66,11 @@ export function useQuoteSaving(kind: QuoteKind) {
 
 export function SaveBar({ saving, content, disabled }: {
   saving: ReturnType<typeof useQuoteSaving>;
-  content: () => SaveContent | null;
+  content: () => SaveContent | null | Promise<SaveContent | null>;
   disabled?: boolean;
 }) {
   if (IS_STATIC) return null;
-  const run = (o: { asNew?: boolean } = {}) => { const c = content(); if (c) saving.save(c, o); };
+  const run = async (o: { asNew?: boolean } = {}) => { const c = await content(); if (c) saving.save(c, o); };
   return (
     <div className="save-bar">
       <button type="button" disabled={disabled} onClick={() => run()}>{saving.id ? 'Save' : 'Save quote'}</button>

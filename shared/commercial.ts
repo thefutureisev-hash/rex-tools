@@ -1,3 +1,4 @@
+import { optionalExtra, priceEvAddOn, splitVat, type EvAddOn, type EvAddOnResult } from './ev';
 import { applyCostOverrides, effectivePanels, MIN_PANELS, priceHouseType, round2 } from './pricing';
 import type { Catalog, HouseTypeInput, Line, Orientation, PaymentStage, Product, RoofType, Settings } from './types';
 
@@ -69,6 +70,8 @@ export interface CommercialOptionInput {
   extras: CommercialExtra[];
   /** Manual cost per line, by line key, replacing the standard cost */
   costOverrides?: Record<string, number>;
+  /** An alternative to the other options (OR), or an addition to them (AND). The first option is always the main one. */
+  relation?: 'alternative' | 'addition';
 }
 
 export interface CommercialInput {
@@ -87,15 +90,20 @@ export interface CommercialInput {
   estimate?: boolean;
   /** Optional free text added to the scope of works on the PDF */
   scopeNotes?: string;
+  /** The reference is the next quote number, not yet taken (it is when saved or a PDF is made) */
+  referenceAuto?: boolean;
   vatRate: number;
   paymentSchedule?: PaymentStage[] | null;
+  /** EV charging on the quote: added to every main option, included or as an optional extra */
+  ev?: EvAddOn | null;
 }
 
-export interface CommercialRow { description: string; detail?: string; amount: number }
+export interface CommercialRow { description: string; detail?: string; amount: number; qty?: number; unit?: number; ev?: boolean }
 
 export interface CommercialOptionResult {
   id: string;
   name: string;
+  relation: 'alternative' | 'addition';
   kWp: number;
   panelCount: number;
   panel: Product | null;
@@ -111,8 +119,12 @@ export interface CommercialOptionResult {
   discount: number;
   net: number;
   vat: number;
+  vatLines: { label: string; rate: number; amount: number }[];
   gross: number;
   payments: { pct: number; label: string; amount: number }[];
+  ev: EvAddOnResult | null;
+  /** Optional extras offered alongside (not in the total) */
+  optional: { description: string; amount: number; vat: number; total: number }[];
   /** Internal */
   costLines: Line[];
   cost: number;
@@ -158,7 +170,7 @@ export function commercialRate(kWp: number, s: CommercialSettings): number {
 export const commercialSolarPrice = (kWp: number, s: CommercialSettings) => roundUp(kWp * commercialRate(kWp, s), s.rounding);
 
 export function priceCommercialOption(
-  raw: CommercialOptionInput, input: CommercialInput, catalog: Catalog, settings: Settings,
+  raw: CommercialOptionInput, input: CommercialInput, catalog: Catalog, settings: Settings, isAddition = false,
 ): CommercialOptionResult {
   const s = settings.commercial;
   const o = { ...raw, panelCount: effectivePanels(raw.panelCount) };
@@ -214,17 +226,27 @@ export function priceCommercialOption(
   const ratePerKwp = round2(commercialRate(kWp, s));
   let solarPrice = kWp > 0 ? commercialSolarPrice(kWp, s) : 0;
   const batteryPrice = battery ? roundUp((batteryCost * (1 + s.contingencyPct / 100)) / (1 - s.batteryMarginPct / 100), s.rounding) : 0;
-  const access = input.access.cost > 0 || (input.access.price ?? 0) > 0
+  // Access and EV charging belong to the main options; an addition shares them
+  const access = !isAddition && (input.access.cost > 0 || (input.access.price ?? 0) > 0)
     ? { cost: input.access.cost, price: input.access.price ?? roundUp(input.access.cost * (1 + s.accessMarkupPct / 100), s.rounding) }
     : null;
   const extras = o.extras.filter((x) => x.description || x.price || x.cost);
+  const ev = isAddition ? null : priceEvAddOn(input.ev, settings.ev);
+  if (ev) warnings.push(...ev.warnings);
+  const evIncluded = ev?.mode === 'included' ? ev : null;
+  if (evIncluded) {
+    for (const l of evIncluded.costLines) {
+      costLines.push({ description: `EV: ${l.description}`, category: 'extras', qty: 1, unitCost: l.amount, cost: l.amount, sell: 0, key: `ev:${l.key}`, overridden: l.overridden, standardCost: l.standard });
+    }
+  }
 
   const cost = round2(
     costLines.reduce((t, l) => t + l.cost, 0) + (access?.cost ?? 0) + extras.reduce((t, x) => t + (x.cost || 0), 0),
   );
   const contingency = round2((cost * s.contingencyPct) / 100);
 
-  const sum = () => solarPrice + batteryPrice + (access?.price ?? 0) + extras.reduce((t, x) => t + (x.price || 0), 0);
+  const solarSum = () => solarPrice + batteryPrice + (access?.price ?? 0) + extras.reduce((t, x) => t + (x.price || 0), 0);
+  const sum = () => solarSum() + (evIncluded?.subtotal ?? 0);
   const discountOf = (sub: number) =>
     round2(Math.min(sub, input.discount.type === 'percent' ? (sub * input.discount.value) / 100 : input.discount.value));
 
@@ -261,11 +283,13 @@ export function priceCommercialOption(
   }
   if (access) rows.push({ description: input.access.description || 'Scaffolding / access', amount: access.price });
   for (const x of extras) rows.push({ description: x.description || 'Additional works', amount: round2(x.price || 0) });
+  for (const r of evIncluded?.rows ?? []) rows.push({ ...r, ev: true });
 
   const subtotal = round2(sum());
   const discount = discountOf(subtotal);
   const net = round2(subtotal - discount);
-  const vat = round2((net * input.vatRate) / 100);
+  const { vat, vatLines } = splitVat(round2(solarSum()), evIncluded?.subtotal ?? 0, discount, input.vatRate, settings.ev.vatRate);
+  const optional = ev?.mode === 'optional' && ev.subtotal > 0 ? [optionalExtra(ev)] : [];
   const gross = round2(net + vat);
   const profit = round2(net - cost - contingency);
 
@@ -285,9 +309,9 @@ export function priceCommercialOption(
   if (!entered && kWp > 0) warnings.push('Annual generation is estimated from the orientation; enter the figure from the design software (e.g. Pylon) for the quote.');
 
   return {
-    id: o.id, name: o.name, kWp, panelCount: o.panelCount, panel, inverter, battery, batteryQty,
+    id: o.id, name: o.name, relation: isAddition ? 'addition' : 'alternative', kWp, panelCount: o.panelCount, panel, inverter, battery, batteryQty,
     batteryKwh: round2((battery?.capacityKwh ?? 0) * batteryQty), ratePerKwp,
-    rows, subtotal, discount, net, vat, gross, payments,
+    rows, subtotal, discount, net, vat, vatLines, gross, payments, ev, optional,
     costLines, cost, contingency, profit, profitPct: net > 0 ? round2((profit / net) * 100) : 0, topUp,
     savings: {
       annualKwh, annualKwhEntered: entered, selfConsumptionPct: selfPct, usedKwh, exportedKwh, annualSaving,
@@ -299,7 +323,7 @@ export function priceCommercialOption(
 }
 
 export function priceCommercial(input: CommercialInput, catalog: Catalog, settings: Settings): CommercialResult {
-  const options = input.options.map((o) => priceCommercialOption(o, input, catalog, settings));
+  const options = input.options.map((o, i) => priceCommercialOption(o, input, catalog, settings, i > 0 && o.relation === 'addition'));
   const warnings: string[] = [];
   if (!catalog.live) {
     warnings.push(catalog.priceDate

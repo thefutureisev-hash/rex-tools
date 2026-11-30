@@ -106,6 +106,8 @@ export interface QuoteInput {
   estimate?: boolean;
   /** Optional free text added to the scope of works on the PDF */
   scopeNotes?: string;
+  /** The reference is the next quote number, not yet taken (it is when saved or a PDF is made) */
+  referenceAuto?: boolean;
   vatRate: number;
   /** Override the automatic multi-plot labour discount (percent); null = automatic */
   labourDiscountPct?: number | null;
@@ -194,6 +196,8 @@ export interface Settings {
   residential: import('./residential').ResidentialSettings;
   commercial: import('./commercial').CommercialSettings;
   ev: import('./ev').EvSettings;
+  /** Quote numbers: prefix and first number, e.g. REX-1001 */
+  references?: { prefix: string; start: number };
 }
 
 // ---------- Result ----------

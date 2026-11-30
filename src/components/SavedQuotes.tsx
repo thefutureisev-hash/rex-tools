@@ -64,7 +64,7 @@ export function SavedQuotes({ onOpen, isAdmin, me }: { onOpen: (q: SavedQuoteSum
                       <button type="button" className="link strong" onClick={() => onOpen(q)}>{q.title}</button>
                       <div className="small muted">{[q.client, q.reference].filter(Boolean).join(' · ')}</div>
                     </td>
-                    <td>{KIND_LABEL[q.kind]}</td>
+                    <td>{KIND_LABEL[q.kind]}{q.ev ? ' + EV' : ''}</td>
                     <td className="n">{money(q.total)}</td>
                     <td>
                       {q.pending ? <span className="tag pending">On this device</span>

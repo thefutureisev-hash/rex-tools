@@ -108,3 +108,14 @@ describe('residential cost overrides', () => {
     expect(r.net).toBe(r0.net);
   });
 });
+
+describe('residential solar with EV charging', () => {
+  it('adds the charger at 20% VAT while the solar stays at 0%', () => {
+    const r0 = priceResidential(input(), catalog, settings);
+    const r = priceResidential(input({ ev: { pricing: 'standard', mode: 'included', chargerId: 'nexblue-7', qty: 1, lines: [] } }), catalog, settings);
+    expect(r.net).toBe(r0.net + 920);
+    expect(r.vat).toBeCloseTo(184, 2);
+    expect(r.gross).toBeCloseTo(r0.gross + 920 * 1.2, 2);
+    expect(r.cost!.breakdown.some((l) => l.key === 'ev:charger')).toBe(true);
+  });
+});

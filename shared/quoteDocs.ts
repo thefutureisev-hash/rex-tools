@@ -1,7 +1,7 @@
 import { effectivePanels, ORIENTATION_LABELS, ROOF_LABELS } from './pricing';
 import type { QuotePdfData, QuoteSection, ScopeRow } from './quotePdf';
 import type { CommercialInput, CommercialResult } from './commercial';
-import type { EvInput, EvResult } from './ev';
+import type { EvAddOnResult, EvInput, EvResult } from './ev';
 import type { EvPdfData } from './evPdf';
 import type { ResidentialInput, ResidentialResult } from './residential';
 import type { Catalog, Orientation, PaymentStage, Product, QuoteInput, QuoteResult, RoofType, Settings } from './types';
@@ -21,6 +21,10 @@ const range = (xs: number[], unit: string, dp = 0) => {
   return lo === hi ? `${num(lo, dp)}${unit}` : `${num(lo, dp)}–${num(hi, dp)}${unit}`;
 };
 const name = (p?: Product | null) => (p ? `${p.brand} ${p.name}` : '');
+
+/** Third line for the "Included works" scope row when EV charging is on the quote */
+const evScopeLine = (ev: EvAddOnResult | null | undefined): string[] =>
+  !ev ? [] : ev.mode === 'included' ? [`EV charging: ${ev.summary}`] : [`Optional extra: ${ev.summary} (priced separately)`];
 
 /** Mounting system we price for each roof (see data/settings.json mounting rates) */
 function mountingSystem(roof: RoofType, orientation: Orientation): string {
@@ -67,9 +71,9 @@ export function hideDiscount(s: QuoteSection): QuoteSection {
     return { ...r, unit, amount: round2(unit * r.qty) };
   });
   const subtotal = round2(rows.reduce((t, r) => t + r.amount, 0));
-  const vat = round2((subtotal * s.vatRate) / 100);
-  const total = round2(subtotal + vat);
-  return { ...s, rows, subtotal, discount: 0, vat, total, payments: s.payments.map((p) => ({ ...p, amount: round2((total * p.pct) / 100) })) };
+  // VAT was worked out on the discounted price already, so it stays the same
+  const total = round2(subtotal + s.vat);
+  return { ...s, rows, subtotal, discount: 0, total, payments: s.payments.map((p) => ({ ...p, amount: round2((total * p.pct) / 100) })) };
 }
 
 export const SITE_VISIT_NOTES = {
@@ -78,9 +82,14 @@ export const SITE_VISIT_NOTES = {
 };
 
 function finish(raw: QuotePdfData, o: { hideDiscount?: boolean; estimate?: boolean; scopeNotes?: string }): QuotePdfData {
+  const evVat = raw.sections.some((s) => (s.vatLines?.length ?? 0) > 1 || s.optional?.length);
   const d: QuotePdfData = {
     ...raw,
-    notes: [o.estimate ? SITE_VISIT_NOTES.pending : SITE_VISIT_NOTES.done, ...raw.notes],
+    notes: [
+      o.estimate ? SITE_VISIT_NOTES.pending : SITE_VISIT_NOTES.done,
+      ...raw.notes,
+      ...(evVat ? ['EV charging is charged at the standard rate of VAT (20%).'] : []),
+    ],
     sections: raw.sections.map((s) => ({ ...s, scope: { ...s.scope, notes: o.scopeNotes?.trim() || undefined } })),
   };
   if (!o.hideDiscount) return d;
@@ -227,7 +236,7 @@ export function residentialPdfData(
     reference: input.reference,
     sections: [{
     scope: {
-      heading: `${num(result.kWp, 2)} kWp Solar PV system × 1`,
+      heading: `${num(result.kWp, 2)} kWp Solar PV system${result.ev?.mode === 'included' ? ' with EV charging' : ''}`,
       rows: {
         address: [input.client.address || '—', ''],
         roof: [`${input.roof === 'flat' ? 'Flat' : 'Pitched'} roof, ${ORIENTATION_LABELS[orientation].toLowerCase()} facing`, mountingSystem(roof, orientation)],
@@ -237,7 +246,8 @@ export function residentialPdfData(
         included: [
           'PV equipment, mounting, DC and AC cabling, isolators and generation meter',
           'Installation, testing, commissioning, monitoring app and handover',
-        ],
+          ...evScopeLine(result.ev),
+        ] as [string, string],
         electrical: ['Connection to the existing consumer unit', extras.length ? `Also: ${extras.join(', ')}` : 'Consumer unit upgrades excluded unless itemised'],
         access: input.scaffoldNeeded ? ['Scaffolding included', 'Roof access by REX'] : ['Scaffolding not required', ''],
         approvals: ['G98 notification to the DNO and MCS certification by REX', 'Planning permission is not normally needed for home solar'],
@@ -256,7 +266,9 @@ export function residentialPdfData(
         'Estimates are subject to final system design, site conditions, shading, roof orientation and verified modelling assumptions.',
       ],
     },
-    rows: result.lines.map((l) => ({ description: l.description, qty: 1, unit: l.amount, amount: l.amount })),
+    rows: result.lines.map((l) => ({ description: l.description, detail: l.detail, qty: l.qty ?? 1, unit: l.unit ?? l.amount, amount: l.amount })),
+    vatLines: result.vatLines.length > 1 ? result.vatLines : undefined,
+    optional: result.optional,
     subtotal: result.subtotal,
     discount: result.discount,
     vatRate: input.vatRate,
@@ -295,7 +307,7 @@ export function commercialPdfData(
     return {
       title: many ? r.name : undefined,
       scope: {
-        heading: `${many ? `${r.name}: ` : ''}${num(r.kWp, 2)} kWp Solar PV${r.battery ? ` with ${num(r.batteryKwh, 2)} kWh battery` : ''}`,
+        heading: `${many ? `${r.name}${r.relation === 'addition' ? ' (in addition)' : ''}: ` : ''}${num(r.kWp, 2)} kWp Solar PV${r.battery ? ` with ${num(r.batteryKwh, 2)} kWh battery` : ''}${r.ev?.mode === 'included' ? ' and EV charging' : ''}`,
         rows: {
           address: [address || input.project.siteName || '—', input.project.siteName && address ? input.project.siteName : ''],
           roof: [`${ROOF_LABELS[o.roofType]}, ${ORIENTATION_LABELS[o.orientation].toLowerCase()} facing`, mountingSystem(o.roofType, o.orientation)],
@@ -307,7 +319,8 @@ export function commercialPdfData(
           included: [
             'PV equipment, mounting, DC and AC cabling, protection and generation metering',
             'Structural survey, installation, testing, commissioning, monitoring and handover',
-          ],
+            ...evScopeLine(r.ev),
+          ] as [string, string],
           electrical: [
             'Connection to the existing distribution board, with AC isolation and protection',
             extras.length ? `Also: ${extras.join(', ')}` : 'Board upgrades or submains excluded unless itemised',
@@ -342,7 +355,9 @@ export function commercialPdfData(
             ],
           }
         : undefined,
-      rows: r.rows.map((x) => ({ description: x.description, detail: x.detail, qty: 1, unit: x.amount, amount: x.amount })),
+      rows: r.rows.map((x) => ({ description: x.description, detail: x.detail, qty: x.qty ?? 1, unit: x.unit ?? x.amount, amount: x.amount })),
+      vatLines: r.vatLines.length > 1 ? r.vatLines : undefined,
+      optional: r.optional,
       subtotal: r.subtotal,
       discount: r.discount,
       vatRate: input.vatRate,
@@ -352,22 +367,36 @@ export function commercialPdfData(
     };
   });
 
+  // Main options (alternatives) side by side; additions shown as "+ Option C" and the total with it
+  const mains = options.filter((r) => r.relation !== 'addition');
+  const adds = options.filter((r) => r.relation === 'addition');
+  const optionalEv = mains[0]?.optional[0];
+  const mixedVat = mains.some((r) => r.vatLines.length > 1);
   const comparison = many
     ? {
-        columns: options.map((r) => r.name),
+        columns: mains.map((r) => r.name),
         rows: [
-          { label: 'System size', values: options.map((r) => `${num(r.kWp, 2)} kWp`) },
-          { label: 'Panels', values: options.map((r) => `${r.panelCount} × ${r.panel?.watts ?? ''}W`) },
-          { label: 'Inverter', values: options.map((r) => (r.inverter?.acKw ? `${num(r.inverter.acKw, 1)} kW${r.inverter.hybrid ? ' hybrid' : ''}` : '—')) },
-          { label: 'Battery', values: options.map((r) => (r.battery ? `${num(r.batteryKwh, 2)} kWh` : 'None')) },
-          { label: 'Annual generation', values: options.map((r) => `${num(r.savings.annualKwh)} kWh`) },
-          { label: 'Estimated annual saving', values: options.map((r) => gbp0(r.savings.annualSaving)) },
-          { label: 'Simple payback', values: options.map((r) => (r.savings.paybackYears ? `${num(r.savings.paybackYears, 1)} years` : '—')) },
-          { label: 'Estimated 25-year saving', values: options.map((r) => gbp0(r.savings.saving25)) },
-          { label: 'Price ex VAT', values: options.map((r) => gbp0(r.net)) },
-          { label: `Total inc. VAT (${input.vatRate}%)`, values: options.map((r) => gbp0(r.gross)), strong: true },
+          { label: 'System size', values: mains.map((r) => `${num(r.kWp, 2)} kWp`) },
+          { label: 'Panels', values: mains.map((r) => `${r.panelCount} × ${r.panel?.watts ?? ''}W`) },
+          { label: 'Inverter', values: mains.map((r) => (r.inverter?.acKw ? `${num(r.inverter.acKw, 1)} kW${r.inverter.hybrid ? ' hybrid' : ''}` : '—')) },
+          { label: 'Battery', values: mains.map((r) => (r.battery ? `${num(r.batteryKwh, 2)} kWh` : 'None')) },
+          ...(mains.some((r) => r.ev?.mode === 'included') ? [{ label: 'EV charging', values: mains.map((r) => (r.ev?.mode === 'included' ? 'Included' : '—')) }] : []),
+          { label: 'Annual generation', values: mains.map((r) => `${num(r.savings.annualKwh)} kWh`) },
+          { label: 'Estimated annual saving', values: mains.map((r) => gbp0(r.savings.annualSaving)) },
+          { label: 'Simple payback', values: mains.map((r) => (r.savings.paybackYears ? `${num(r.savings.paybackYears, 1)} years` : '—')) },
+          { label: 'Estimated 25-year saving', values: mains.map((r) => gbp0(r.savings.saving25)) },
+          { label: 'Price ex VAT', values: mains.map((r) => gbp0(r.net)) },
+          { label: mixedVat ? 'Total inc. VAT' : `Total inc. VAT (${input.vatRate}%)`, values: mains.map((r) => gbp0(r.gross)), strong: true },
+          ...adds.flatMap((a) => [
+            { label: `+ ${a.name} (${num(a.kWp, 2)} kWp), ex VAT`, values: mains.map(() => gbp0(a.net)) },
+            { label: `Total with ${a.name}, inc. VAT`, values: mains.map((r) => gbp0(r.gross + a.gross)), strong: true },
+          ]),
+          ...(optionalEv ? [{ label: 'Optional EV charging, inc. VAT', values: mains.map(() => gbp0(optionalEv.total)) }] : []),
         ],
-        notes: ['Savings and payback are estimates on the assumptions stated on each option’s generation page.'],
+        notes: [
+          'Savings and payback are estimates on the assumptions stated on each option’s generation page.',
+          ...(adds.length ? [`${adds.map((a) => a.name).join(' and ')} ${adds.length > 1 ? 'are additions that can' : 'is an addition that can'} be added to any of the options above.`] : []),
+        ],
       }
     : undefined;
 

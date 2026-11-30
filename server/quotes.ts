@@ -28,6 +28,8 @@ export interface SavedQuoteSummary {
   pdfAt?: string;
   /** Has site plan images saved */
   hasImages?: boolean;
+  /** A solar quote that also includes EV charging */
+  ev?: boolean;
 }
 
 export interface SavedQuote extends SavedQuoteSummary {
@@ -99,6 +101,7 @@ export async function saveQuote(req: Request, res: Response) {
     pdfAt: b.pdf ? now : existing?.pdfAt,
     // Images are only replaced when sent; null leaves the saved ones
     hasImages: images ? Object.keys(images).length > 0 : existing?.hasImages ?? false,
+    ev: !!b.ev,
     input: b.input,
   };
   if (images) await writePrivateJson(imageFile(id), images);
