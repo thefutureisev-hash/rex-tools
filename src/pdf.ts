@@ -30,8 +30,12 @@ export async function makeEvPdf(data: EvPdfData): Promise<Blob> {
   return new Blob([bytes as BlobPart], { type: 'application/pdf' });
 }
 
-export const pdfFileName = (project: string, date = new Date()) =>
-  `REX Quotation - ${(project || 'Solar PV').replace(/[\\/:*?"<>|]+/g, ' ').trim()} - ${date.toISOString().slice(0, 10)}.pdf`;
+export type QuoteFileKind = 'solar' | 'ev' | 'solar-ev';
+const KIND_NAME: Record<QuoteFileKind, string> = { solar: 'Solar PV Quotation', ev: 'EV Charging Quotation', 'solar-ev': 'Solar PV & EV Charging Quotation' };
+
+/** e.g. "REX Solar PV Quotation - 12 Example Road - 2026-11-30.pdf" */
+export const pdfFileName = (project: string, kind: QuoteFileKind = 'solar', date = new Date()) =>
+  `REX ${KIND_NAME[kind]} - ${(project || 'Quote').replace(/[\\/:*?"<>|]+/g, ' ').trim()} - ${date.toISOString().slice(0, 10)}.pdf`;
 
 interface ClaudeViewer { use(name: string): Promise<unknown> }
 interface Downloads { save(r: { filename: string; data: Blob }): Promise<unknown> }

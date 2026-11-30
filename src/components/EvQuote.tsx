@@ -219,6 +219,7 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
             <SaveBar saving={saving} content={content} />
             <GeneratePdfButton
               project={q.client.address || q.client.name || 'EV charger'}
+              kind="ev"
               disabled={!result.charger || !settings}
               make={async () => (settings ? makeEvPdf(evPdfData(q, result, settings, image ? { bytes: image.bytes, type: image.type } : undefined)) : null)}
               onGenerated={() => { const c = content(); if (c) saving.save(c, { pdf: true }); }}
