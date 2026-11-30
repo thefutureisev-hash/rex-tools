@@ -1,7 +1,7 @@
 import { useQuoteNumber } from '../reference';
 import { ScopeNotes } from './ScopeNotes';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { priceEv, type EvInput } from '../../shared/ev';
+import { priceEv, priceEvOptions, type EvInput, type EvOption } from '../../shared/ev';
 import type { Settings } from '../../shared/types';
 import { money, num, uid } from '../api';
 import { ConfirmButton } from './ConfirmButton';
@@ -52,6 +52,9 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
 
   // Pure arithmetic, so it's worked out here (and works offline)
   const result = useMemo(() => (ev ? priceEv(q, ev) : null), [q, ev]);
+  const optionResults = useMemo(() => (ev ? priceEvOptions(q, ev) : []), [q, ev]);
+  const LETTERS = 'BCDEFGH';
+  const setOption = (id: string, o: Partial<EvOption>) => set('options', (q.options ?? []).map((x) => (x.id === id ? { ...x, ...o } : x)));
   const set = <K extends keyof EvInput>(k: K, v: EvInput[K]) => setQ((x) => ({ ...x, [k]: v }));
   const setClient = (k: keyof EvInput['client'], v: string) => setQ((x) => ({ ...x, client: { ...x.client, [k]: v } }));
   const setExtra = (i: number, k: 'description' | 'cost' | 'price', v: string) =>
@@ -116,6 +119,46 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
             Standard installation per charger: 7 kW £{ev.standard['7'].materials} materials + £{ev.standard['7'].labour} labour + £{ev.standard['7'].profit} profit;
             22 kW £{ev.standard['22'].materials} materials + £{ev.standard['22'].labour} labour + £{ev.standard['22'].profit} profit.
           </p>
+        </section>
+
+        <section className="card">
+          <div className="card-head">
+            <h2>Options</h2>
+            {(q.options?.length ?? 0) > 0 && (
+              <label className="inline-name">Main option name
+                <input value={q.name ?? ''} placeholder="Option A" onChange={(e) => set('name', e.target.value)} />
+              </label>
+            )}
+          </div>
+          <p className="muted small">
+            The charger above is the main option. Add an <b>alternative</b> (e.g. a different charger, instead) or something <b>in addition</b> (e.g. a second charger, on top). Each gets its own cost page in the PDF.
+          </p>
+          {(q.options ?? []).map((o) => {
+            const r = optionResults.find((x) => x.id === o.id);
+            return (
+              <div key={o.id} className="ev-option">
+                <input className="title-input" value={o.name} onChange={(e) => setOption(o.id, { name: e.target.value })} />
+                <div className="seg">
+                  <button type="button" className={o.relation === 'alternative' ? 'on' : ''} onClick={() => setOption(o.id, { relation: 'alternative' })}>Alternative (OR)</button>
+                  <button type="button" className={o.relation === 'addition' ? 'on' : ''} onClick={() => setOption(o.id, { relation: 'addition' })}>In addition (AND)</button>
+                </div>
+                <select value={o.chargerId} onChange={(e) => setOption(o.id, { chargerId: e.target.value })}>
+                  {ev.chargers.map((c) => <option key={c.id} value={c.id}>{c.brand} {c.name} (cost £{num(c.cost)})</option>)}
+                </select>
+                <label className="inline">Chargers<input type="number" min={1} value={o.qty} onChange={(e) => setOption(o.id, { qty: Math.max(1, +e.target.value) })} /></label>
+                <span className="small">{r ? `${money(r.net)} + VAT = ${money(r.gross)}` : ''}</span>
+                <button className="link danger" onClick={() => set('options', (q.options ?? []).filter((x) => x.id !== o.id))}>✕</button>
+                <span className="small muted span-all">
+                  {o.relation === 'alternative' ? 'Instead of the main option: priced with the same extras, discount and labour.' : 'On top of whichever option the client chooses: just these chargers, no extras.'}
+                </span>
+              </div>
+            );
+          })}
+          <div className="chips">
+            <button className="chip" onClick={() => set('options', [...(q.options ?? []), {
+              id: uid(), name: `Option ${LETTERS[q.options?.length ?? 0] ?? (q.options?.length ?? 0) + 2}`, chargerId: q.chargerId, qty: 1, relation: 'alternative',
+            }])}>+ Add option</button>
+          </div>
         </section>
 
         <section className="card">
@@ -213,6 +256,22 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
                 </div>
               )}
             </div>
+            {optionResults.length > 0 && (
+              <>
+                <h3>Options</h3>
+                <table className="lines">
+                  <tbody>
+                    <tr><td>{q.name || 'Option A'} (main)</td><td className="n">{money(result.gross)}</td></tr>
+                    {optionResults.map((o) => (
+                      <tr key={o.id}>
+                        <td>{o.name} {o.relation === 'addition' ? '(in addition)' : '(alternative)'}</td>
+                        <td className="n">{o.relation === 'addition' ? `+ ${money(o.gross)}` : money(o.gross)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
             <h3>Payment schedule</h3>
             <table className="lines">
               <tbody>

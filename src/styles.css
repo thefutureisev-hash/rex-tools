@@ -214,3 +214,11 @@ h3 .tag { margin-left: 8px; vertical-align: middle; }
 .manual-product label.inline { display: flex; flex-direction: row; align-items: center; gap: 4px; font-size: 12px; }
 .manual-product label.inline input[type=number] { width: 80px; }
 .supplier-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.ev-option { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+.ev-option .title-input, .ev-option .span-all { flex: 1 1 100%; }
+.ev-option select { flex: 1 1 220px; width: auto; }
+.ev-option .seg { flex: 0 0 auto; }
+.ev-option label.inline { display: flex; flex-direction: row; align-items: center; gap: 6px; }
+.ev-option label.inline input { width: 70px; }
+.inline-name { display: flex; flex-direction: row; align-items: center; gap: 6px; font-size: 13px; }
+.inline-name input { width: 130px; }

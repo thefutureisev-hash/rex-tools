@@ -2,7 +2,7 @@ import { productName, withCustom } from './custom';
 import { effectivePanels, ORIENTATION_LABELS, ROOF_LABELS } from './pricing';
 import type { QuotePdfData, QuoteSection, ScopeRow } from './quotePdf';
 import type { CommercialInput, CommercialResult } from './commercial';
-import type { EvAddOnResult, EvInput, EvResult } from './ev';
+import { priceEvOptions, type EvAddOnResult, type EvInput, type EvResult } from './ev';
 import type { EvPdfData } from './evPdf';
 import type { ResidentialInput, ResidentialResult } from './residential';
 import type { Catalog, Orientation, PaymentStage, Product, QuoteInput, QuoteResult, RoofType, Settings } from './types';
@@ -443,18 +443,29 @@ export function evPdfData(input: EvInput, result: EvResult, settings: Settings, 
   const address = input.client.address;
   const until = new Date(date.getTime() + settings.pdf.validityDays * 86_400_000);
 
-  let rows = result.lines.map((l) => ({ description: l.description, detail: l.detail, qty: l.qty, amount: l.amount }));
-  let { subtotal, discount, vat, gross: total } = result;
-  let payments = result.payments;
-  if (input.hideDiscount && discount && subtotal) {
-    const factor = (subtotal - discount) / subtotal;
-    rows = rows.map((r) => ({ ...r, amount: Math.round(r.amount * factor * 100) / 100 }));
-    subtotal = Math.round(rows.reduce((t, r) => t + r.amount, 0) * 100) / 100;
-    discount = 0;
-    vat = Math.round(subtotal * input.vatRate) / 100;
-    total = Math.round((subtotal + vat) * 100) / 100;
-    payments = payments.map((p) => ({ ...p, amount: Math.round(total * p.pct) / 100 }));
-  }
+  const costing = (r: EvResult) => {
+    let rows = r.lines.map((l) => ({ description: l.description, detail: l.detail, qty: l.qty, amount: l.amount }));
+    let { subtotal, discount, vat, gross: total } = r;
+    let payments = r.payments;
+    if (input.hideDiscount && discount && subtotal) {
+      const factor = (subtotal - discount) / subtotal;
+      rows = rows.map((x) => ({ ...x, amount: Math.round(x.amount * factor * 100) / 100 }));
+      subtotal = Math.round(rows.reduce((s, x) => s + x.amount, 0) * 100) / 100;
+      discount = 0;
+      total = Math.round((subtotal + vat) * 100) / 100;
+      payments = payments.map((p) => ({ ...p, amount: Math.round(total * p.pct) / 100 }));
+    }
+    return { rows, subtotal, discount, vatRate: input.vatRate, vat, total, payments };
+  };
+  const { rows, subtotal, discount, vat, total, payments } = costing(result);
+  // Further options, each on its own cost page
+  const mainName = input.name || 'Option A';
+  const others = priceEvOptions(input, settings.ev);
+  const chargerName = (r: EvResult) => (r.charger ? `${r.qty > 1 ? `${r.qty} × ` : ''}${productName(r.charger)}` : 'EV charger');
+  const moreCostings = others.map((o) => ({
+    ...costing(o),
+    costingLabel: `${o.name}${o.relation === 'addition' ? ` (in addition): ${chargerName(o)}` : ` (alternative to ${mainName}): ${chargerName(o)}`}`,
+  }));
 
   return {
     clientName: input.client.name,
@@ -466,6 +477,7 @@ export function evPdfData(input: EvInput, result: EvResult, settings: Settings, 
         `The client is looking to install ${chargers} at ${address || 'their property'}.`,
         `The proposed ${c ? `${c.brand} ${c.power} kW` : ''} ${phase} charger is a smart charger with app control and scheduling, so charging can be timed for cheaper off-peak electricity.`,
         `The charger will be connected to the property’s ${c?.power === 22 ? 'three-phase ' : ''}supply, with the installation including the required cabling, protection, testing, commissioning and certification.`,
+        ...(others.length ? [`This describes ${mainName}; ${others.map((o) => `${o.name} (${o.relation === 'addition' ? 'in addition' : 'alternative'})`).join(' and ')} ${others.length > 1 ? 'are' : 'is'} priced on the following cost pages.`] : []),
       ],
       summary: [
         { heading: 'Project summary', text: `Supply & install of ${chargers}, wall mounted at the agreed location${extras.length ? `, plus: ${extras.join('; ')}` : ''}.` },
@@ -492,6 +504,8 @@ export function evPdfData(input: EvInput, result: EvResult, settings: Settings, 
     vatRate: input.vatRate,
     vat,
     total,
+    costingLabel: others.length ? `${mainName}: ${chargerName(result)}` : undefined,
+    moreCostings,
     pricingNotes: [
       `This quotation is valid for ${settings.pdf.validityDays} days, until ${longDate(until)}.`,
       input.estimate ? 'Prepared without a site visit; the price may vary slightly once a visit has been carried out.' : 'Final price, subject to DNO approval.',

@@ -18,7 +18,7 @@ async function sheet(rows: Record<string, unknown>[]) {
   const ws = wb.getWorksheet('Products')!;
   ws.spliceRows(2, 5); // the example rows
   const keys = (ws.getRow(1).values as string[]).slice(1);
-  rows.forEach((r, i) => { ws.getRow(2 + i).values = keys.map((k) => r[k] ?? null); });
+  rows.forEach((r, i) => { ws.getRow(2 + i).values = keys.map((k) => r[k] ?? null) as ExcelJS.CellValue[]; });
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 

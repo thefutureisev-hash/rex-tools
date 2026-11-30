@@ -72,3 +72,37 @@ describe('EV quote PDF', () => {
     expect(data.total).toBeCloseTo(955 * 0.9 * 1.2, 2);
   });
 });
+
+describe('EV quote options', () => {
+  it('prices an alternative with the same extras, and an addition as just its chargers', async () => {
+    const { priceEvOptions } = await import('../shared/ev');
+    const q = input({
+      extras: [{ id: 'x', description: 'Extra cable', cost: 50, price: 120 }],
+      options: [
+        { id: 'b', name: 'Option B', chargerId: 'easee-22', qty: 1, relation: 'alternative' },
+        { id: 'c', name: 'Option C', chargerId: 'nexblue-7', qty: 1, relation: 'addition' },
+      ],
+    });
+    const [b, c] = priceEvOptions(q, ev);
+    expect(b.net).toBe(580 + 200 + 220 + 350 + 120);
+    expect(c.net).toBe(350 + 100 + 220 + 250);
+    expect(c.relation).toBe('addition');
+  });
+
+  it('adds a cost page per option to the PDF', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const { PDFDocument } = await import('pdf-lib');
+    const { buildEvPdf, EV_TEMPLATE } = await import('../shared/evPdf');
+    const { evPdfData } = await import('../shared/quoteDocs');
+    const tpl = await PDFDocument.create();
+    for (let i = 0; i < 11; i++) tpl.addPage([595.28, 841.89]);
+    tpl.setSubject(EV_TEMPLATE.id);
+    const font = (w: string) => readFile(`node_modules/roboto-fontface/fonts/roboto/Roboto-${w}.woff`);
+    const q = input({ options: [{ id: 'b', name: 'Option B', chargerId: 'easee-22', qty: 2, relation: 'alternative' }] });
+    const data = evPdfData(q, priceEv(q, ev), settingsJson as unknown as Settings);
+    expect(data.costingLabel).toBe('Option A: Easee 7kW smart charger');
+    expect(data.moreCostings![0].costingLabel).toBe('Option B (alternative to Option A): 2 × Easee 22kW smart charger');
+    const bytes = await buildEvPdf(data, { template: await tpl.save(), regular: await font('Regular'), medium: await font('Medium'), bold: await font('Bold') });
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBe(11);
+  });
+});

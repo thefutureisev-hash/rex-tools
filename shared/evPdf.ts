@@ -53,7 +53,13 @@ export interface EvPdfData {
   total: number;
   pricingNotes: string[];
   payments: { pct: number; label: string; amount: number }[];
+  /** Shown in the project box when the quote has several options, e.g. "Option A" */
+  costingLabel?: string;
+  /** Further options, each on its own cost summary page */
+  moreCostings?: EvCosting[];
 }
+
+export type EvCosting = Pick<EvPdfData, 'rows' | 'subtotal' | 'discount' | 'vatRate' | 'vat' | 'total' | 'payments'> & { costingLabel: string };
 
 const grey = hex('#5c6b64');
 const pageGreen = rgb(27 / 255, 123 / 255, 52 / 255);
@@ -97,9 +103,11 @@ export async function buildEvPdf(d: EvPdfData, assets: PdfAssets): Promise<Uint8
   for (const i of [P.about, P.services, P.scaled]) await copy(i);
   drawScope(await copy(P.scope), d, f);
   if (d.sitePlan) await drawSitePlan(await copy(P.sitePlan), d.sitePlan, doc);
-  const costing = await copy(P.costing);
-  drawCosting(costing, d, f);
-  number(costing, 806.5);
+  for (const c of [d, ...(d.moreCostings ?? [])]) {
+    const costing = await copy(P.costing);
+    drawCosting(costing, { ...d, ...c }, f);
+    number(costing, 806.5);
+  }
   number(await copy(P.nextSteps), 806.5);
   for (const i of [P.work1, P.work2, P.work3]) number(await copy(i), 783);
   return doc.save();
@@ -154,6 +162,7 @@ async function drawSitePlan(page: PDFPage, image: { bytes: Uint8Array; type: 'pn
 
 function drawCosting(page: PDFPage, d: EvPdfData, f: Fonts) {
   text(page, d.address || d.clientName || '—', 58.9, 206.5, 9.5, f.medium, C.ink, { max: 470 });
+  if (d.costingLabel) text(page, d.costingLabel, 58.9, 221, 9.5, f.bold, C.green, { max: 470 });
 
   // Table rows, in the template's columns
   const [X0, Y0, X1, Y1] = [42.5, 371, 473.5, 590];

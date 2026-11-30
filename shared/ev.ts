@@ -51,6 +51,38 @@ export interface EvInput {
   costOverrides?: Record<string, number>;
   /** Profit per charger, replacing the standard figure */
   profitOverride?: number | null;
+  /** Name of the main option when there are others (default "Option A") */
+  name?: string;
+  /** Further options: a different charger instead (alternative), or something on top (addition) */
+  options?: EvOption[];
+}
+
+export interface EvOption {
+  id: string;
+  name: string;
+  chargerId: string;
+  qty: number;
+  relation: 'alternative' | 'addition';
+}
+
+export interface EvOptionResult extends EvResult { id: string; name: string; relation: 'alternative' | 'addition' }
+
+/**
+ * Prices the further options. An alternative is the whole quote again with its charger
+ * (same extras, discount and labour/material changes); an addition is just its chargers,
+ * on top of whichever option the client picks.
+ */
+export function priceEvOptions(input: EvInput, s: EvSettings): EvOptionResult[] {
+  return (input.options ?? []).map((o) => {
+    // A changed charger cost only applies to the main option's charger
+    const { charger: _c, ...overrides } = input.costOverrides ?? {};
+    const costOverrides = o.chargerId === input.chargerId ? input.costOverrides : overrides;
+    const r = priceEv({
+      ...input, chargerId: o.chargerId, qty: o.qty, costOverrides,
+      extras: o.relation === 'addition' ? [] : input.extras,
+    }, s);
+    return { ...r, id: o.id, name: o.name, relation: o.relation };
+  });
 }
 
 export interface EvCostLine { key: string; description: string; amount: number; overridden?: boolean; standard?: number }
