@@ -1,5 +1,5 @@
 import { productName } from './custom';
-import { round2 } from './pricing';
+import { round2, scaleLinesTo } from './pricing';
 import type { PaymentStage } from './types';
 
 /**
@@ -66,6 +66,8 @@ export interface EvInput {
   estimate?: boolean;
   /** Optional free text added to the scope of works on the PDF */
   scopeNotes?: string;
+  /** A final price ex VAT typed in by hand: the lines are adjusted to add up to it, instead of a discount */
+  priceOverride?: number | null;
   /** The reference is the next quote number, not yet taken (it is when saved or a PDF is made) */
   referenceAuto?: boolean;
   /** The price list and settings this quote was saved with; while set, it is priced with them */
@@ -92,6 +94,8 @@ export interface EvOption {
   relation: 'alternative' | 'addition';
   /** Materials for this option; not set = an alternative uses the main option's, an addition the standard allowance */
   materials?: EvMaterials | null;
+  /** A final price ex VAT typed in for this option */
+  priceOverride?: number | null;
 }
 
 export interface EvOptionResult extends EvResult { id: string; name: string; relation: 'alternative' | 'addition' }
@@ -108,7 +112,7 @@ export function priceEvOptions(input: EvInput, s: EvSettings): EvOptionResult[] 
     const costOverrides = o.chargerId === input.chargerId ? input.costOverrides : overrides;
     const materials = o.materials ?? (o.relation === 'addition' ? null : input.materials);
     const r = priceEv({
-      ...input, chargerId: o.chargerId, qty: o.qty, costOverrides, materials,
+      ...input, chargerId: o.chargerId, qty: o.qty, costOverrides, materials, priceOverride: o.priceOverride ?? null,
       extras: o.relation === 'addition' ? [] : input.extras,
     }, s);
     return { ...r, id: o.id, name: o.name, relation: o.relation };
@@ -172,7 +176,7 @@ export function priceEv(input: EvInput, s: EvSettings): EvResult {
   const unit = round2(costPerCharger + profitPerCharger);
   const extras = input.extras.filter((x) => x.description || x.price || x.cost);
 
-  const lines: EvResult['lines'] = [];
+  let lines: EvResult['lines'] = [];
   if (charger) {
     lines.push({
       description: `${productName(charger)} – supplied and installed`,
@@ -185,8 +189,11 @@ export function priceEv(input: EvInput, s: EvSettings): EvResult {
   }
   for (const x of extras) lines.push({ description: x.description || 'Additional works', qty: 1, unit: round2(x.price || 0), amount: round2(x.price || 0) });
 
+  // A final price typed in replaces the calculated one (and any discount)
+  const override = input.priceOverride && input.priceOverride > 0 ? input.priceOverride : null;
+  if (override) lines = scaleLinesTo(lines, override);
   const subtotal = round2(lines.reduce((t, l) => t + l.amount, 0));
-  const discount = round2(Math.min(subtotal, input.discount.type === 'percent' ? (subtotal * input.discount.value) / 100 : input.discount.value));
+  const discount = override ? 0 : round2(Math.min(subtotal, input.discount.type === 'percent' ? (subtotal * input.discount.value) / 100 : input.discount.value));
   const net = round2(subtotal - discount);
   const vat = round2((net * input.vatRate) / 100);
   const gross = round2(net + vat);
@@ -197,6 +204,9 @@ export function priceEv(input: EvInput, s: EvSettings): EvResult {
   const cost = round2(costPerCharger * qty + jobMaterials + extras.reduce((t, x) => t + (x.cost || 0), 0));
   if (itemised && !(jobMaterials > 0)) warnings.push('Itemised materials is chosen but no materials are listed.');
   const profit = round2(net - cost);
+  if (override && profit < standardProfit * qty) {
+    warnings.push(`Internal: at the price entered, profit is £${Math.round(profit).toLocaleString('en-GB')}, below the standard £${standardProfit} per charger.`);
+  }
   if (extras.some((x) => x.price && !x.cost)) warnings.push('Some extras have no cost entered, so profit is overstated.');
   return {
     charger, qty, lines, subtotal, discount, net, vat, gross, payments,

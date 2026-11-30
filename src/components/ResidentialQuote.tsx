@@ -1,3 +1,4 @@
+import { PriceOverrideField } from './PriceOverrideField';
 import { makePriceLock } from '../../shared/types';
 import { PriceLockBanner } from './PriceLockBanner';
 import { isCustomSku, newCustom } from '../../shared/custom';
@@ -236,6 +237,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
         <section className="card">
           <h2>Discount, VAT &amp; payment terms</h2>
           <div className="grid">
+            <PriceOverrideField value={q.priceOverride} onChange={(v) => set('priceOverride', v)} calculated={result?.net} />
             <label>Discount
               <div className="row">
                 <input type="number" min={0} value={q.discount.value} onChange={(e) => set('discount', { ...q.discount, value: +e.target.value })} />

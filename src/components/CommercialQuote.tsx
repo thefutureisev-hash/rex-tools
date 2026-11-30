@@ -1,3 +1,4 @@
+import { PriceOverrideField } from './PriceOverrideField';
 import { makePriceLock } from '../../shared/types';
 import { PriceLockBanner } from './PriceLockBanner';
 import { customSku, isCustomSku } from '../../shared/custom';
@@ -498,6 +499,9 @@ function OptionCard({ value, first, products, used, result, image, onImage, onCh
             ? <span className="small muted">{image.name} · <button type="button" className="link" onClick={() => onImage(null)}>Remove</button></span>
             : <span className="small muted">Without one, this option uses the first option's site plan.</span>}
         </label>
+        <div className="span2">
+          <PriceOverrideField value={value.priceOverride} onChange={(v) => set('priceOverride', v)} calculated={result?.net} label="Final price ex VAT for this option (optional)" />
+        </div>
       </div>
 
       <h3>Extras for this option</h3>

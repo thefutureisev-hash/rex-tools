@@ -1,3 +1,4 @@
+import { PriceOverrideField } from './PriceOverrideField';
 import { makePriceLock } from '../../shared/types';
 import { PriceLockBanner } from './PriceLockBanner';
 import { useQuoteNumber } from '../reference';
@@ -178,6 +179,9 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
                     inherit={o.relation === 'alternative' ? `Same as ${q.name || 'Option A'}` : undefined}
                   />
                 </div>
+                <div className="span-all">
+                  <PriceOverrideField value={o.priceOverride} onChange={(v) => setOption(o.id, { priceOverride: v })} calculated={r?.net} label={`Final price ex VAT for ${o.name} (optional)`} />
+                </div>
               </div>
             );
           })}
@@ -212,6 +216,7 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
         <section className="card">
           <h2>Discount, VAT &amp; payment terms</h2>
           <div className="grid">
+            <PriceOverrideField value={q.priceOverride} onChange={(v) => set('priceOverride', v)} calculated={result?.net} label={`Final price ex VAT${(q.options?.length ?? 0) > 0 ? ` for ${q.name || 'Option A'}` : ''} (optional)`} />
             <label>Discount
               <div className="row">
                 <input type="number" min={0} value={q.discount.value} onChange={(e) => set('discount', { ...q.discount, value: +e.target.value })} />

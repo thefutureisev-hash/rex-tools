@@ -422,3 +422,14 @@ describe('manual cost overrides', () => {
     expect(a.key).toBe(b.key);
   });
 });
+
+describe('final price typed in', () => {
+  it('sets a developer quote to the price, adjusting unit prices instead of a discount', () => {
+    const q = quote([house({ plots: 4 }), house({ id: 'h2', plots: 1, panelCount: 10 })], { discount: { type: 'percent', value: 10 }, priceOverride: 15000 });
+    const r = priceQuote(q, catalog, settings);
+    expect(r.totals.discount).toBe(0);
+    expect(r.totals.net).toBeCloseTo(15000, 0);
+    expect(r.houseTypes.reduce((t, h) => t + h.sellTotal, 0) + r.projectLines.reduce((t, l) => t + l.sell, 0)).toBeCloseTo(r.totals.net, 2);
+    expect(r.totals.topUp).toBe(0);
+  });
+});

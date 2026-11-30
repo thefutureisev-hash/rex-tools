@@ -387,7 +387,8 @@ export function priceQuote(rawInput: QuoteInput, rawCatalog: Catalog, settings: 
   const contingencyPct = settings.developerPricing?.contingencyPct ?? 0;
   const contingency = round2((cost * contingencyPct) / 100);
   let subtotal = round2(houseTypes.reduce((s, h) => s + h.sellTotal, 0) + projectLines.reduce((s, l) => s + l.sell, 0));
-  const discount = round2(
+  const override = input.priceOverride && input.priceOverride > 0 ? input.priceOverride : null;
+  let discount = round2(
     Math.min(subtotal, input.discount.type === 'percent' ? (subtotal * input.discount.value) / 100 : input.discount.value),
   );
   let net = round2(subtotal - discount);
@@ -400,7 +401,7 @@ export function priceQuote(rawInput: QuoteInput, rawCatalog: Catalog, settings: 
   let topUp = 0;
   const pricedUnits = houseTypes.filter((h) => h.plots > 0 && h.lines.some((l) => l.category === 'package'));
   const unitCount = pricedUnits.reduce((n, h) => n + h.plots, 0);
-  if (minProfit > 0 && unitCount > 0 && net - cost - contingency < minProfit) {
+  if (!override && minProfit > 0 && unitCount > 0 && net - cost - contingency < minProfit) {
     const perUnit = Math.ceil((minProfit - (net - cost - contingency)) / unitCount / roundTo) * roundTo;
     for (const h of pricedUnits) {
       const pkg = h.lines.find((l) => l.category === 'package')!;
@@ -411,6 +412,29 @@ export function priceQuote(rawInput: QuoteInput, rawCatalog: Catalog, settings: 
     topUp = perUnit * unitCount;
     subtotal = round2(subtotal + topUp);
     net = round2(net + topUp);
+  }
+
+  // A final price typed in replaces the calculated one (and any discount): unit prices and
+  // project lines are adjusted in proportion so they add up to it
+  if (override) {
+    const units = houseTypes.filter((h) => h.plots > 0);
+    const items = [
+      ...units.map((h) => ({ amount: h.sellTotal, qty: h.plots, unit: h.sellPerPlot })),
+      ...projectLines.map((l) => ({ amount: l.sell, qty: 1, unit: l.sell })),
+    ];
+    const scaled = scaleLinesTo(items, override);
+    units.forEach((h, i) => {
+      const s = scaled[i];
+      // Keep the unit's own lines adding up: the change goes on its package (or first priced) line
+      const line = h.lines.find((l) => l.category === 'package') ?? h.lines.find((l) => l.sell > 0);
+      if (line) line.sell = round2(line.sell + s.unit - h.sellPerPlot);
+      h.sellPerPlot = s.unit;
+      h.sellTotal = s.amount;
+    });
+    projectLines.forEach((l, i) => { l.sell = scaled[units.length + i].amount; });
+    subtotal = round2(scaled.reduce((t, s) => t + s.amount, 0));
+    discount = 0;
+    net = subtotal;
   }
 
   const vat = round2((net * input.vatRate) / 100);
@@ -448,6 +472,9 @@ export function priceQuote(rawInput: QuoteInput, rawCatalog: Catalog, settings: 
   }
   if (availability.some((a) => a.status === 'unknown')) {
     warnings.push('The supplier does not publish stock levels; confirm availability before ordering.');
+  }
+  if (override && net - cost - contingency < minProfit) {
+    warnings.push(`Internal: at the price entered, profit after the safety net is £${Math.round(net - cost - contingency).toLocaleString('en-GB')}, below the £${minProfit.toLocaleString('en-GB')} minimum.`);
   }
   if (topUp > 0) {
     warnings.push(`Internal: minimum profit of £${minProfit.toLocaleString('en-GB')} not reached at the standard rate, so £${topUp.toLocaleString('en-GB')} has been added to the unit price.`);
@@ -488,4 +515,25 @@ export function priceQuote(rawInput: QuoteInput, rawCatalog: Catalog, settings: 
     availability,
     warnings,
   };
+}
+
+/**
+ * A price typed in by hand ("final price ex VAT"): spreads the difference across the
+ * customer lines in proportion, so they add up to it (to the penny where possible)
+ * without a discount line. Returns the new lines; quantities are kept.
+ */
+export function scaleLinesTo<L extends { amount: number; qty?: number; unit?: number }>(lines: L[], target: number): L[] {
+  const total = lines.reduce((t, l) => t + l.amount, 0);
+  if (!(target > 0) || !(total > 0)) return lines;
+  const f = target / total;
+  const out = lines.map((l) => {
+    const qty = l.qty ?? 1;
+    const unit = round2((l.unit ?? l.amount / qty) * f);
+    return { ...l, unit, amount: round2(unit * qty) };
+  });
+  // Put any rounding difference on a single-quantity line, so the total is exact
+  const diff = round2(target - out.reduce((t, l) => t + l.amount, 0));
+  const one = out.find((l) => (l.qty ?? 1) === 1 && l.amount > 0);
+  if (diff && one) { one.amount = round2(one.amount + diff); one.unit = one.amount; }
+  return out;
 }

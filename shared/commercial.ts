@@ -1,6 +1,6 @@
 import { type CustomProducts, customWarnings, productName, withCustom } from './custom';
 import { optionalExtra, priceEvAddOn, splitVat, type EvAddOn, type EvAddOnResult } from './ev';
-import { applyCostOverrides, effectivePanels, MIN_PANELS, priceHouseType, round2 } from './pricing';
+import { applyCostOverrides, effectivePanels, MIN_PANELS, priceHouseType, round2, scaleLinesTo } from './pricing';
 import type { Catalog, HouseTypeInput, Line, Orientation, PaymentStage, Product, RoofType, Settings } from './types';
 
 /**
@@ -75,6 +75,8 @@ export interface CommercialOptionInput {
   relation?: 'alternative' | 'addition';
   /** Panel / inverter / battery typed in by hand */
   custom?: CustomProducts;
+  /** A final price ex VAT typed in by hand: the lines are adjusted to add up to it, instead of a discount */
+  priceOverride?: number | null;
 }
 
 export interface CommercialInput {
@@ -275,7 +277,8 @@ export function priceCommercialOption(
   // Minimum profit after the safety net (£ floor, or a share of the price, whichever is more):
   // raise the solar price, quietly
   let topUp = 0;
-  if (kWp > 0) {
+  const override = o.priceOverride && o.priceOverride > 0 ? o.priceOverride : null;
+  if (kWp > 0 && !override) {
     const sub = sum();
     const netNow = sub - discountOf(sub);
     const floor = cost + contingency;
@@ -288,7 +291,7 @@ export function priceCommercialOption(
     }
   }
 
-  const rows: CommercialRow[] = [];
+  let rows: CommercialRow[] = [];
   if (kWp > 0) {
     rows.push({
       description: `Solar PV system – ${kWp.toFixed(2)} kWp`,
@@ -307,10 +310,21 @@ export function priceCommercialOption(
   for (const x of extras) rows.push({ description: x.description || 'Additional works', amount: round2(x.price || 0) });
   for (const r of evIncluded?.rows ?? []) rows.push({ ...r, ev: true });
 
-  const subtotal = round2(sum());
-  const discount = discountOf(subtotal);
+  // A final price typed in replaces the calculated one (and any discount)
+  let mainSub = round2(solarSum());
+  let evSub = evIncluded?.subtotal ?? 0;
+  if (override) {
+    rows = scaleLinesTo(rows, override);
+    evSub = round2(rows.filter((r) => r.ev).reduce((t, r) => t + r.amount, 0));
+    mainSub = round2(rows.filter((r) => !r.ev).reduce((t, r) => t + r.amount, 0));
+  }
+  const subtotal = override ? round2(mainSub + evSub) : round2(sum());
+  const discount = override ? 0 : discountOf(subtotal);
   const net = round2(subtotal - discount);
-  const { vat, vatLines } = splitVat(round2(solarSum()), evIncluded?.subtotal ?? 0, discount, input.vatRate, settings.ev.vatRate);
+  const { vat, vatLines } = splitVat(mainSub, evSub, discount, input.vatRate, settings.ev.vatRate);
+  if (override && net - cost - contingency < Math.max(s.minProfit, (net * s.minProfitPct) / 100)) {
+    warnings.push(`Internal: at the price entered, profit after the safety net is £${Math.round(net - cost - contingency).toLocaleString('en-GB')}, below the minimum (£${s.minProfit.toLocaleString('en-GB')} or ${s.minProfitPct}% of the price).`);
+  }
   const optional = ev?.mode === 'optional' && ev.subtotal > 0 ? [optionalExtra(ev)] : [];
   const gross = round2(net + vat);
   const profit = round2(net - cost - contingency);

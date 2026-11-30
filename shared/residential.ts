@@ -1,6 +1,6 @@
 import { type CustomProducts, customSku, customWarnings, productName, withCustom } from './custom';
 import { optionalExtra, priceEvAddOn, splitVat, type EvAddOn, type EvAddOnResult } from './ev';
-import { effectivePanels, MIN_PANELS, priceQuote, round2 } from './pricing';
+import { effectivePanels, MIN_PANELS, priceQuote, round2, scaleLinesTo } from './pricing';
 import type { Catalog, Orientation, PaymentStage, Settings } from './types';
 
 /**
@@ -71,6 +71,8 @@ export interface ResidentialInput {
   estimate?: boolean;
   /** Optional free text added to the scope of works on the PDF */
   scopeNotes?: string;
+  /** A final price ex VAT typed in by hand: the lines are adjusted to add up to it, instead of a discount */
+  priceOverride?: number | null;
   /** The reference is the next quote number, not yet taken (it is when saved or a PDF is made) */
   referenceAuto?: boolean;
   /** The price list and settings this quote was saved with; while set, it is priced with them */
@@ -170,7 +172,7 @@ export function priceResidential(
   if (system.unconfirmed) warnings.push(`${system.label} prices are placeholders until confirmed.`);
   warnings.push(...customWarnings(rawInput.custom));
 
-  const lines: ResidentialLine[] = [];
+  let lines: ResidentialLine[] = [];
   if (kWp > 0) {
     lines.push({
       description: `${kWp} kWp solar PV, ${input.panelCount} × ${panel?.watts ?? ''}W panels, ${input.roof} roof${system.solarUplift ? `, ${system.label}` : ''}`,
@@ -195,15 +197,23 @@ export function priceResidential(
   if (ev?.mode === 'included') {
     for (const r of ev.rows) lines.push({ description: r.description, detail: r.detail, qty: r.qty, unit: r.unit, amount: r.amount, ev: true });
   }
-  const evSubtotal = ev?.mode === 'included' ? ev.subtotal : 0;
+  let evSubtotal = ev?.mode === 'included' ? ev.subtotal : 0;
+  let mainSubtotal = solarSubtotal;
 
+  // A final price typed in replaces the calculated one (and any discount)
+  const override = input.priceOverride && input.priceOverride > 0 ? input.priceOverride : null;
+  if (override) {
+    lines = scaleLinesTo(lines, override);
+    evSubtotal = round2(lines.filter((l) => l.ev).reduce((t, l) => t + l.amount, 0));
+    mainSubtotal = round2(lines.filter((l) => !l.ev).reduce((t, l) => t + l.amount, 0));
+  }
   const subtotal = round2(lines.reduce((t, l) => t + l.amount, 0));
-  const discount = round2(Math.min(
+  const discount = override ? 0 : round2(Math.min(
     subtotal,
     input.discount.type === 'percent' ? (subtotal * input.discount.value) / 100 : input.discount.value,
   ));
   const net = round2(subtotal - discount);
-  const { vat, vatLines } = splitVat(solarSubtotal, evSubtotal, discount, input.vatRate, settings.ev.vatRate);
+  const { vat, vatLines } = splitVat(mainSubtotal, evSubtotal, discount, input.vatRate, settings.ev.vatRate);
   const gross = round2(net + vat);
   const optional = ev?.mode === 'optional' && ev.subtotal > 0 ? [optionalExtra(ev)] : [];
   const schedule = input.paymentSchedule?.length ? input.paymentSchedule : s.paymentSchedule;

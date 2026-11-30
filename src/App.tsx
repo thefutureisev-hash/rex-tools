@@ -1,3 +1,4 @@
+import { PriceOverrideField } from './components/PriceOverrideField';
 import { makePriceLock } from '../shared/types';
 import { PriceLockBanner } from './components/PriceLockBanner';
 import { customSku, isCustomSku } from '../shared/custom';
@@ -301,6 +302,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
                   <span className="unit">%</span>
                 </div>
               </label>
+              <PriceOverrideField value={quote.priceOverride} onChange={(v) => setQuote((q) => ({ ...q, priceOverride: v }))} calculated={result?.totals.net} />
               <label>Discount
                 <div className="row">
                   <input type="number" min={0} value={quote.discount.value} onChange={(e) => setQuote((q) => ({ ...q, discount: { ...q.discount, value: +e.target.value } }))} />

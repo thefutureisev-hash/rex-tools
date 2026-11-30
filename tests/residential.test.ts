@@ -119,3 +119,14 @@ describe('residential solar with EV charging', () => {
     expect(r.cost!.breakdown.some((l) => l.key === 'ev:charger')).toBe(true);
   });
 });
+
+describe('residential final price', () => {
+  it('scales the lines to the price typed in, keeping EV VAT separate', () => {
+    const r = priceResidential(input({ priceOverride: 9000, discount: { type: 'amount', value: 500 }, ev: { pricing: 'standard', mode: 'included', chargerId: 'easee-7', qty: 1, lines: [] } }), catalog, settings);
+    expect(r.net).toBe(9000);
+    expect(r.discount).toBe(0);
+    expect(r.lines.reduce((t, l) => t + l.amount, 0)).toBeCloseTo(9000, 2);
+    const evLine = r.lines.find((l) => l.ev)!;
+    expect(r.vat).toBeCloseTo(evLine.amount * 0.2, 2);
+  });
+});

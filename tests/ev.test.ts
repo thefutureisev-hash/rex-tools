@@ -137,3 +137,13 @@ describe('EV materials', () => {
     expect(d.net).toBe(955);
   });
 });
+
+describe('EV final price', () => {
+  it('sets the quote and each option to the prices typed in', async () => {
+    const { priceEvOptions } = await import('../shared/ev');
+    const q = input({ priceOverride: 900, options: [{ id: 'b', name: 'B', chargerId: 'easee-22', qty: 1, relation: 'alternative', priceOverride: 1300 }] });
+    expect(priceEv(q, ev).net).toBe(900);
+    expect(priceEv(q, ev).warnings.some((w) => /below the standard/.test(w))).toBe(true);
+    expect(priceEvOptions(q, ev)[0].net).toBe(1300);
+  });
+});

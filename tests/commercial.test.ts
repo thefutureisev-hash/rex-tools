@@ -87,6 +87,17 @@ describe('commercial pricing', () => {
     expect(shown.rows.find((x) => x.description === 'Scaffolding')!.amount).toBe(2300);
   });
 
+  it('sets an option to a final price typed in, with an internal warning when profit is too low', () => {
+    const r = priceCommercial(quote([option({ priceOverride: 20000 }), option({ id: 'b', name: 'B' })], { discount: { type: 'percent', value: 5 } }), catalog, settings);
+    expect(r.options[0].net).toBe(20000);
+    expect(r.options[0].discount).toBe(0);
+    expect(r.options[0].rows.reduce((t, x) => t + x.amount, 0)).toBeCloseTo(20000, 2);
+    expect(r.options[1].discount).toBeGreaterThan(0); // other options keep the discount
+    const low = priceCommercial(quote([option({ priceOverride: 5000 })]), catalog, settings).options[0];
+    expect(low.topUp).toBe(0);
+    expect(low.warnings.some((w) => /at the price entered/.test(w))).toBe(true);
+  });
+
   it.runIf(!!battery)('prices a battery from the cost it adds, at the battery margin', () => {
     const r = priceCommercial(quote([option({ batterySku: battery!.sku, batteryQty: 2 })]), catalog, settings).options[0];
     const row = r.rows.find((x) => x.description.startsWith('Battery'))!;
