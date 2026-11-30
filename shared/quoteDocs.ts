@@ -593,7 +593,7 @@ export function evCommercialPdfData(input: EvCommercialInput, result: EvCommerci
           : 'The circuits will be served from the existing distribution board, which is assumed to have the capacity and space required.',
       ],
       summary: [
-        { heading: 'Project summary', text: `Supply & install of ${chargers}, ${mounting}${others.length ? `, plus: ${others.join('; ')}` : ''}.` },
+        { heading: 'Project summary', text: `Supply & install of ${chargers}, ${mounting}${result.costs.groundworks ? ', with groundworks' : ''}${others.length ? `, plus: ${others.join('; ')}` : ''}.` },
         { heading: 'Electrical works', text: `Dedicated circuits with cabling, containment, protection and isolation${input.newBoard ? `, a new ${phase} distribution board` : ''}, testing, commissioning, certification and notification to the DNO.` },
         { heading: 'Warranty', text: 'All our works are guaranteed for 2 years from date of completion of installation; EV charging units covered by 3 years manufacturer warranty.' },
       ],
@@ -601,6 +601,7 @@ export function evCommercialPdfData(input: EvCommercialInput, result: EvCommerci
         `Supply and installation of ${chargers}, ${mounting}.`,
         'Dedicated circuits with cabling, containment, protection and isolation.',
         ...(input.newBoard ? [`New ${phase} distribution board.`] : []),
+        ...(result.costs.groundworks ? [`Groundworks: ${result.lines.find((l) => l.description === 'Groundworks')?.detail ?? 'trenching, ducting and reinstatement'}.`] : []),
         ...others.map((x) => `${x}.`),
         `Testing, commissioning, certification, app set-up and handover of ${n === 1 ? 'the charger' : `all ${n} chargers`}.`,
         'DNO notification.',

@@ -593,6 +593,34 @@
   "evCommercial": {
     "profitPerCharger": 500,
     "marginPct": 25,
+    "worksUpliftPct": 20,
+    "surfaces": [
+      {
+        "id": "grass",
+        "label": "Grass / soft ground",
+        "ratePerMetre": 0
+      },
+      {
+        "id": "tarmac",
+        "label": "Tarmac",
+        "ratePerMetre": 0
+      },
+      {
+        "id": "concrete",
+        "label": "Concrete",
+        "ratePerMetre": 0
+      },
+      {
+        "id": "paving",
+        "label": "Block paving",
+        "ratePerMetre": 0
+      },
+      {
+        "id": "other",
+        "label": "Other surface",
+        "ratePerMetre": 0
+      }
+    ],
     "vatRate": 20,
     "paymentSchedule": [
       {

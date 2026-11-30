@@ -17,6 +17,10 @@ export interface EvCommercialSettings {
   marginPct: number;
   vatRate: number;
   paymentSchedule: PaymentStage[];
+  /** Uplift on groundworks and other costs when profit is per charger */
+  worksUpliftPct: number;
+  /** Groundworks surfaces, with a default £ per metre (0 = typed per quote) */
+  surfaces: { id: string; label: string; ratePerMetre: number }[];
   /** Quick-add labour lines (rates typed per quote when 0) */
   labourPresets: { description: string; unit: string; rate: number }[];
   pdf: { notes: string[] };
@@ -25,6 +29,19 @@ export interface EvCommercialSettings {
 export interface EvChargerLine { id: string; chargerId: string; qty: number }
 export interface EvLabourLine { id: string; description: string; unit: string; qty: number; rate: number }
 export interface EvOtherCost { id: string; description: string; cost: number }
+/** A run of groundworks: trenching through one surface, by the metre or for a fixed price */
+export interface EvGroundworks {
+  id: string;
+  surface: string;
+  description?: string;
+  method: 'perMetre' | 'fixed';
+  metres: number;
+  rate: number;
+  /** Fixed price (our cost) */
+  cost: number;
+}
+
+export const groundworksCost = (g: EvGroundworks) => round2(g.method === 'fixed' ? g.cost || 0 : (g.metres || 0) * (g.rate || 0));
 
 export interface EvCommercialInput {
   client: { company: string; contact: string; address: string; phone: string; email: string };
@@ -39,7 +56,12 @@ export interface EvCommercialInput {
   materials: EvMaterialLine[];
   labour: EvLabourLine[];
   other: EvOtherCost[];
-  profit: { mode: 'perCharger' | 'margin'; value: number };
+  groundworks?: EvGroundworks[];
+  /**
+   * perCharger: £ value per charger, plus worksPct % on groundworks and other costs.
+   * margin: value % uplift on the whole cost.
+   */
+  profit: { mode: 'perCharger' | 'margin'; value: number; worksPct?: number };
   discount: { type: 'percent' | 'amount'; value: number };
   hideDiscount?: boolean;
   estimate?: boolean;
@@ -56,7 +78,7 @@ export interface EvCommercialResult {
   chargers: number;
   chargerLines: { charger: EvCharger | null; qty: number; cost: number }[];
   /** Cost by group, whole job */
-  costs: { chargers: number; materials: number; labour: number; other: number };
+  costs: { chargers: number; materials: number; labour: number; groundworks: number; other: number };
   cost: number;
   /** Profit before any discount or final price */
   plannedProfit: number;
@@ -94,18 +116,29 @@ export function priceEvCommercial(input: EvCommercialInput, ev: EvSettings, s: E
   const materials = input.materials.filter((m) => m.name || m.cost);
   const labour = input.labour.filter((l) => l.description || l.rate);
   const other = input.other.filter((o) => o.description || o.cost);
+  const ground = (input.groundworks ?? []).filter((g) => groundworksCost(g) > 0 || g.metres || g.description);
+  const surfaceName = (id: string) => (s.surfaces.find((x) => x.id === id)?.label ?? id).split(' /')[0].toLowerCase();
   const costs = {
     chargers: sum(chargerLines.map((l) => l.cost)),
     materials: sum(materials.map((m) => (m.cost || 0) * (m.qty || 0))),
     labour: sum(labour.map((l) => (l.rate || 0) * (l.qty || 0))),
+    groundworks: sum(ground.map(groundworksCost)),
     other: sum(other.map((o) => o.cost || 0)),
   };
   const cost = sum(Object.values(costs));
   if (n && !labour.length) warnings.push('No labour entered yet.');
   if (labour.some((l) => l.qty && !l.rate)) warnings.push('A labour line has no rate.');
   if (n && !materials.length) warnings.push('No materials entered yet.');
+  if (ground.some((g) => g.method === 'perMetre' && g.metres && !g.rate)) warnings.push('A groundworks run has no rate per metre.');
+  if (ground.some((g) => g.method === 'fixed' && !g.cost)) warnings.push('A fixed-price groundworks run has no price.');
 
-  const plannedProfit = round2(input.profit.mode === 'margin' ? (cost * (input.profit.value || 0)) / 100 : (input.profit.value || 0) * n);
+  // Profit: an uplift on the whole cost, or £ per charger plus an uplift on the non-standard works
+  const margin = input.profit.mode === 'margin';
+  const worksPct = margin ? input.profit.value || 0 : input.profit.worksPct ?? s.worksUpliftPct;
+  const worksCost = round2(costs.groundworks + costs.other);
+  const worksProfit = round2((worksCost * worksPct) / 100);
+  const coreProfit = round2(margin ? ((cost - worksCost) * (input.profit.value || 0)) / 100 : (input.profit.value || 0) * n);
+  const plannedProfit = round2(coreProfit + worksProfit);
 
   // Lines at cost, then the profit spread across them in proportion
   const word = (k: number, w: string) => `${k} ${w}${k === 1 ? '' : 's'}`;
@@ -118,9 +151,23 @@ export function priceEvCommercial(input: EvCommercialInput, ev: EvSettings, s: E
     })),
     ...(costs.materials ? [{ description: 'Installation materials', detail: 'Cabling, containment, protection, isolation and fixings', qty: 1, unit: costs.materials, amount: costs.materials }] : []),
     ...(costs.labour ? [{ description: 'Installation, testing and commissioning', detail: `${word(n, 'charger')} and circuits, testing, certification and handover`, qty: 1, unit: costs.labour, amount: costs.labour }] : []),
+  ];
+  const surfaces = [...new Set(ground.map((g) => surfaceName(g.surface)))];
+  const metres = round2(ground.filter((g) => g.method === 'perMetre').reduce((t, g) => t + (g.metres || 0), 0));
+  const works: ClientLine[] = [
+    ...(costs.groundworks ? [{
+      description: 'Groundworks',
+      detail: `${metres ? `${metres} m of ` : ''}trenching${surfaces.length ? ` through ${surfaces.join(' and ')}` : ''}, ducting and reinstatement`,
+      qty: 1, unit: costs.groundworks, amount: costs.groundworks,
+    }] : []),
     ...other.map((o) => ({ description: o.description || 'Additional works', qty: 1, unit: round2(o.cost || 0), amount: round2(o.cost || 0) })),
   ];
-  let lines = cost > 0 ? scaleLinesTo(atCost, round2(cost + plannedProfit)) : atCost;
+  // Each group carries its own profit, spread across its lines in proportion to cost
+  const core = cost - worksCost > 0 ? scaleLinesTo(atCost, round2(cost - worksCost + coreProfit)) : atCost;
+  const uplifted = worksCost > 0 ? scaleLinesTo(works, round2(worksCost + worksProfit)) : works;
+  let lines = [...core, ...uplifted];
+  // Profit per charger with no core costs yet: put it on the works so the total is still right
+  if (!(cost - worksCost > 0) && coreProfit && worksCost > 0) lines = scaleLinesTo(lines, round2(cost + plannedProfit));
   const override = input.priceOverride && input.priceOverride > 0 ? input.priceOverride : null;
   if (override) lines = scaleLinesTo(lines, override);
 

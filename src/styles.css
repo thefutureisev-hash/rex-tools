@@ -237,3 +237,8 @@ select.add-material { width: auto; max-width: 100%; }
 
 .charger-line { display: grid; grid-template-columns: 1fr 70px 90px 24px; gap: 8px; align-items: center; margin-bottom: 6px; }
 .extra.other { grid-template-columns: 1fr 110px 24px; }
+.ground { display: grid; grid-template-columns: 1.3fr auto 1fr 1fr 80px 24px; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line, #e5e7eb); }
+.ground .span-all { grid-column: 1 / -1; }
+.ground label.inline { display: flex; align-items: center; gap: 6px; }
+.ground label.inline input { min-width: 0; width: 100%; }
+@media (max-width: 700px) { .ground { grid-template-columns: 1fr 1fr; } }

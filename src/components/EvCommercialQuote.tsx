@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { chargerBand } from '../../shared/ev';
-import { priceEvCommercial, type EvChargerLine, type EvCommercialInput, type EvLabourLine } from '../../shared/evCommercial';
+import { groundworksCost, priceEvCommercial, type EvChargerLine, type EvCommercialInput, type EvGroundworks, type EvLabourLine } from '../../shared/evCommercial';
 import { evCommercialPdfData } from '../../shared/quoteDocs';
 import { makePriceLock, type Settings } from '../../shared/types';
 import { money, num, uid } from '../api';
@@ -72,6 +72,12 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
   const setClient = (k: keyof EvCommercialInput['client'], v: string) => setQ((x) => ({ ...x, client: { ...x.client, [k]: v } }));
   const setCharger = (id: string, c: Partial<EvChargerLine>) => set('chargers', q.chargers.map((x) => (x.id === id ? { ...x, ...c } : x)));
   const setLabour = (id: string, c: Partial<EvLabourLine>) => set('labour', q.labour.map((x) => (x.id === id ? { ...x, ...c } : x)));
+  const ground = q.groundworks ?? [];
+  const setGround = (id: string, c: Partial<EvGroundworks>) => set('groundworks', ground.map((x) => (x.id === id ? { ...x, ...c } : x)));
+  const addGround = () => {
+    const sf = s?.surfaces[0];
+    set('groundworks', [...ground, { id: uid(), surface: sf?.id ?? 'grass', method: 'perMetre', metres: 0, rate: sf?.ratePerMetre ?? 0, cost: 0 }]);
+  };
   const setOther = (id: string, c: { description?: string; cost?: number }) => set('other', q.other.map((x) => (x.id === id ? { ...x, ...c } : x)));
   const quoteNo = useQuoteNumber(q, setQ, (x) => x.reference, (x, reference) => ({ ...x, reference }));
   const pdfQuote = useRef(q);
@@ -203,8 +209,54 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
         </section>
 
         <section className="card">
+          <div className="card-head">
+            <h2>Groundworks</h2>
+            <label className="toggle">
+              <input type="checkbox" checked={ground.length > 0} onChange={(e) => (e.target.checked ? addGround() : set('groundworks', []))} /> Groundworks needed
+            </label>
+          </div>
+          {ground.length > 0 && (
+            <>
+              <p className="muted small">One row per run: the surface, then either metres × rate or a fixed price (e.g. a subcontractor's quote). Shows on the PDF as one "Groundworks" line.</p>
+              {ground.map((g) => {
+                const sf = s.surfaces.find((x) => x.id === g.surface);
+                return (
+                  <div key={g.id} className="ground">
+                    <select value={g.surface} onChange={(e) => {
+                      const next = s.surfaces.find((x) => x.id === e.target.value);
+                      setGround(g.id, { surface: e.target.value, ...(next?.ratePerMetre && !g.rate ? { rate: next.ratePerMetre } : {}) });
+                    }}>
+                      {s.surfaces.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+                    </select>
+                    <div className="seg">
+                      <button type="button" className={g.method === 'perMetre' ? 'on' : ''} onClick={() => setGround(g.id, { method: 'perMetre' })}>Per metre</button>
+                      <button type="button" className={g.method === 'fixed' ? 'on' : ''} onClick={() => setGround(g.id, { method: 'fixed' })}>Fixed price</button>
+                    </div>
+                    {g.method === 'perMetre' ? (
+                      <>
+                        <label className="inline">m<input type="number" min={0} step="any" value={g.metres || ''} onChange={(e) => setGround(g.id, { metres: +e.target.value })} /></label>
+                        <label className="inline">£/m<input type="number" min={0} step="any" value={g.rate || ''} placeholder={sf?.ratePerMetre ? String(sf.ratePerMetre) : '£'} onChange={(e) => setGround(g.id, { rate: +e.target.value })} /></label>
+                      </>
+                    ) : (
+                      <label className="inline">Cost £<input type="number" min={0} step="any" value={g.cost || ''} onChange={(e) => setGround(g.id, { cost: +e.target.value })} /></label>
+                    )}
+                    <span className="small n">{money(groundworksCost(g))}</span>
+                    <button className="link danger" onClick={() => set('groundworks', ground.filter((x) => x.id !== g.id))}>✕</button>
+                    <input className="span-all" placeholder="Note (optional, internal): e.g. car park to bay 3, 600 mm deep" value={g.description ?? ''} onChange={(e) => setGround(g.id, { description: e.target.value })} />
+                  </div>
+                );
+              })}
+              <div className="chips">
+                <button className="chip" onClick={addGround}>+ Another run</button>
+                {result && <span className="small"><b>Groundworks cost {money(result.costs.groundworks)}</b></span>}
+              </div>
+            </>
+          )}
+        </section>
+
+        <section className="card">
           <h2>Other costs</h2>
-          <p className="muted small">Groundworks, subcontractors, hire, supply upgrade, bay markings… Each shows as its own line on the PDF, with profit added like the rest.</p>
+          <p className="muted small">Subcontractors, hire, supply upgrade, bay markings, signage… Each shows as its own line on the PDF.</p>
           {q.other.map((o) => (
             <div className="extra other" key={o.id}>
               <input placeholder="Description" value={o.description} onChange={(e) => setOther(o.id, { description: e.target.value })} />
@@ -220,16 +272,26 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
         <section className="card">
           <h2>Profit</h2>
           <div className="grid">
-            <label>Add profit as
+            <label className="span2">Add profit as
               <div className="seg">
-                <button type="button" className={q.profit.mode === 'perCharger' ? 'on' : ''} onClick={() => set('profit', { mode: 'perCharger', value: s.profitPerCharger })}>£ per charger</button>
-                <button type="button" className={q.profit.mode === 'margin' ? 'on' : ''} onClick={() => set('profit', { mode: 'margin', value: s.marginPct })}>% uplift on cost</button>
+                <button type="button" className={q.profit.mode === 'perCharger' ? 'on' : ''} onClick={() => set('profit', { mode: 'perCharger', value: s.profitPerCharger, worksPct: s.worksUpliftPct })}>£ per charger + % on groundworks &amp; other costs</button>
+                <button type="button" className={q.profit.mode === 'margin' ? 'on' : ''} onClick={() => set('profit', { mode: 'margin', value: s.marginPct })}>% uplift on the whole job</button>
               </div>
             </label>
             <label>{q.profit.mode === 'margin' ? 'Uplift on cost %' : 'Profit per charger £'}
               <input type="number" min={0} step="any" value={q.profit.value} onChange={(e) => set('profit', { ...q.profit, value: +e.target.value })} />
             </label>
+            {q.profit.mode === 'perCharger' && (
+              <label>Uplift on groundworks &amp; other costs %
+                <input type="number" min={0} step="any" value={q.profit.worksPct ?? s.worksUpliftPct} onChange={(e) => set('profit', { ...q.profit, worksPct: +e.target.value })} />
+              </label>
+            )}
           </div>
+          <p className="muted small">
+            {q.profit.mode === 'perCharger'
+              ? 'Simple installs: the £ per charger covers the standard work, and digging or other extra works get their own uplift on top.'
+              : 'Complex jobs: the same % is added to every cost, chargers, materials, labour, groundworks and the rest.'}
+          </p>
           {result && result.cost > 0 && (
             <p className="small">
               Profit {money(result.plannedProfit)} on cost {money(result.cost)}
@@ -299,6 +361,7 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
                   <div className="small muted"><span>Chargers</span><span>{money(result.costs.chargers)}</span></div>
                   <div className="small muted"><span>Materials</span><span>{money(result.costs.materials)}</span></div>
                   <div className="small muted"><span>Labour</span><span>{money(result.costs.labour)}</span></div>
+                  {result.costs.groundworks > 0 && <div className="small muted"><span>Groundworks</span><span>{money(result.costs.groundworks)}</span></div>}
                   <div className="small muted"><span>Other costs</span><span>{money(result.costs.other)}</span></div>
                   <div><span>Cost</span><span>{money(result.cost)}</span></div>
                   <div><span>Profit</span><span>{money(result.profit)}</span></div>
