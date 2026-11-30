@@ -1,34 +1,33 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { chargerBand } from '../../shared/ev';
-import { priceEvCommercial, type EvCircuit, type EvCommercialInput } from '../../shared/evCommercial';
+import { priceEvCommercial, type EvChargerLine, type EvCommercialInput, type EvLabourLine } from '../../shared/evCommercial';
 import { evCommercialPdfData } from '../../shared/quoteDocs';
 import { makePriceLock, type Settings } from '../../shared/types';
 import { money, num, uid } from '../api';
 import { makeEvPdf } from '../pdf';
 import { useQuoteNumber } from '../reference';
 import { ConfirmButton } from './ConfirmButton';
-import { CostInput, withOverride } from './CostInput';
 import { GeneratePdfButton } from './GeneratePdfButton';
+import { MaterialLines } from './MaterialsEditor';
 import { PaymentScheduleEditor } from './PaymentScheduleEditor';
 import { PriceLockBanner } from './PriceLockBanner';
 import { PriceOverrideField } from './PriceOverrideField';
 import { SaveBar, takeIncoming, useQuoteSaving, type IncomingQuote, type SaveContent } from './SaveBar';
 import { ScopeNotes } from './ScopeNotes';
 
-const DRAFT_KEY = 'rex-ev-commercial-draft';
-
-const circuit = (i: number, chargers = 2): EvCircuit => ({ id: uid(), name: `Circuit ${i}`, lengthM: 0, chargers });
+const DRAFT_KEY = 'rex-ev-commercial-draft-v2';
 
 const blank = (settings?: Settings | null): EvCommercialInput => ({
   client: { company: '', contact: '', address: '', phone: '', email: '' },
   reference: '',
   phase: 3,
-  chargerId: settings?.ev.chargers.find((c) => chargerBand(c) === '22')?.id ?? settings?.ev.chargers[0]?.id ?? '',
-  circuits: [circuit(1)],
-  board: 'existing',
   mounting: 'wall',
-  perPost: 2,
-  extras: [],
+  newBoard: false,
+  chargers: [{ id: uid(), chargerId: settings?.ev.chargers.find((c) => chargerBand(c) === '22')?.id ?? settings?.ev.chargers[0]?.id ?? '', qty: 2 }],
+  materials: [],
+  labour: [],
+  other: [],
+  profit: { mode: 'perCharger', value: settings?.evCommercial?.profitPerCharger ?? 500 },
   discount: { type: 'percent', value: 0 },
   vatRate: settings?.evCommercial?.vatRate ?? 20,
 });
@@ -62,15 +61,18 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
   useEffect(() => { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(q)); } catch { /* ignore */ } }, [q]);
   // Pick a sensible charger once the price list has loaded
   useEffect(() => {
-    if (settings && !settings.ev.chargers.some((c) => c.id === q.chargerId)) setQ((x) => ({ ...x, chargerId: blank(settings).chargerId }));
+    if (settings && q.chargers.some((l) => !settings.ev.chargers.some((c) => c.id === l.chargerId))) {
+      const id = blank(settings).chargers[0].chargerId;
+      setQ((x) => ({ ...x, chargers: x.chargers.map((l) => (settings.ev.chargers.some((c) => c.id === l.chargerId) ? l : { ...l, chargerId: id })) }));
+    }
   }, [settings]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const result = useMemo(() => (ev && s ? priceEvCommercial(q, ev, s) : null), [q, ev, s]);
   const set = <K extends keyof EvCommercialInput>(k: K, v: EvCommercialInput[K]) => setQ((x) => ({ ...x, [k]: v }));
   const setClient = (k: keyof EvCommercialInput['client'], v: string) => setQ((x) => ({ ...x, client: { ...x.client, [k]: v } }));
-  const setCircuit = (id: string, c: Partial<EvCircuit>) => set('circuits', q.circuits.map((x) => (x.id === id ? { ...x, ...c } : x)));
-  const setExtra = (i: number, k: 'description' | 'cost' | 'price', v: string) =>
-    set('extras', q.extras.map((x, j) => (j === i ? { ...x, [k]: k === 'description' ? v : +v } : x)));
+  const setCharger = (id: string, c: Partial<EvChargerLine>) => set('chargers', q.chargers.map((x) => (x.id === id ? { ...x, ...c } : x)));
+  const setLabour = (id: string, c: Partial<EvLabourLine>) => set('labour', q.labour.map((x) => (x.id === id ? { ...x, ...c } : x)));
+  const setOther = (id: string, c: { description?: string; cost?: number }) => set('other', q.other.map((x) => (x.id === id ? { ...x, ...c } : x)));
   const quoteNo = useQuoteNumber(q, setQ, (x) => x.reference, (x, reference) => ({ ...x, reference }));
   const pdfQuote = useRef(q);
   const lockPrices = (qq: EvCommercialInput): EvCommercialInput => (qq.priceLock || !settings ? qq : { ...qq, priceLock: makePriceLock(settings) });
@@ -81,7 +83,6 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
   } : null);
 
   if (!ev || !s) return <main className="layout"><p className="muted">Loading…</p></main>;
-  const phaseName = q.phase === 3 ? 'three' : 'single';
 
   return (
     <main className="layout">
@@ -107,7 +108,8 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
         </section>
 
         <section className="card">
-          <h2>Supply &amp; charger</h2>
+          <h2>Site</h2>
+          <p className="muted small">Used for the scope of works wording; the price comes from the costs below.</p>
           <div className="grid">
             <label>Supply
               <div className="seg">
@@ -115,63 +117,16 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
                 <button type="button" className={q.phase === 3 ? 'on' : ''} onClick={() => set('phase', 3)}>Three-phase</button>
               </div>
             </label>
-            <label>Charger
-              <select value={q.chargerId} onChange={(e) => set('chargerId', e.target.value)}>
-                {[7, 22].map((p) => (
-                  <optgroup key={p} label={p === 22 ? 'Three-phase (above 7.4 kW)' : 'Single-phase (up to 7.4 kW)'}>
-                    {ev.chargers.filter((c) => chargerBand(c) === String(p)).map((c) => (
-                      <option key={c.id} value={c.id}>{c.brand} {c.name} (cost £{num(c.cost)}){c.supplier ? ` · ${c.supplier}` : ''}</option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            </label>
-          </div>
-        </section>
-
-        <section className="card">
-          <h2>Circuits</h2>
-          <p className="muted small">One row per cable run from the board: its length and how many chargers it feeds.</p>
-          <div className="circuits">
-            <div className="circuit head small muted"><span>Circuit</span><span>Cable length (m)</span><span>Chargers on it</span><span /></div>
-            {q.circuits.map((c) => (
-              <div key={c.id} className="circuit">
-                <input value={c.name} onChange={(e) => setCircuit(c.id, { name: e.target.value })} />
-                <input type="number" min={0} value={c.lengthM || ''} placeholder="m" onChange={(e) => setCircuit(c.id, { lengthM: Math.max(0, +e.target.value) })} />
-                <input type="number" min={1} value={c.chargers || ''} onChange={(e) => setCircuit(c.id, { chargers: Math.max(0, Math.round(+e.target.value)) })} />
-                <button className="link danger" disabled={q.circuits.length < 2} onClick={() => set('circuits', q.circuits.filter((x) => x.id !== c.id))}>✕</button>
-              </div>
-            ))}
-          </div>
-          <div className="chips">
-            <button className="chip" onClick={() => set('circuits', [...q.circuits, circuit(q.circuits.length + 1, q.circuits[q.circuits.length - 1]?.chargers || 1)])}>+ Circuit</button>
-          </div>
-          {result && <p className="small"><b>{result.chargers}</b> charger{result.chargers === 1 ? '' : 's'} on <b>{result.circuits}</b> circuit{result.circuits === 1 ? '' : 's'}, <b>{result.cableM} m</b> of cable{result.posts ? <>, <b>{result.posts}</b> post{result.posts === 1 ? '' : 's'}</> : null}.</p>}
-        </section>
-
-        <section className="card">
-          <h2>Board &amp; mounting</h2>
-          <div className="grid">
-            <label>Distribution board
-              <div className="seg">
-                <button type="button" className={q.board === 'existing' ? 'on' : ''} onClick={() => set('board', 'existing')}>Use existing</button>
-                <button type="button" className={q.board === 'new' ? 'on' : ''} onClick={() => set('board', 'new')}>New {phaseName}-phase board</button>
-              </div>
-            </label>
             <label>Mounting
               <div className="seg">
                 <button type="button" className={q.mounting === 'wall' ? 'on' : ''} onClick={() => set('mounting', 'wall')}>Wall</button>
                 <button type="button" className={q.mounting === 'post' ? 'on' : ''} onClick={() => set('mounting', 'post')}>Posts</button>
+                <button type="button" className={q.mounting === 'mixed' ? 'on' : ''} onClick={() => set('mounting', 'mixed')}>Both</button>
               </div>
             </label>
-            {q.mounting === 'post' && (
-              <label>Chargers per post
-                <div className="seg">
-                  <button type="button" className={q.perPost === 1 ? 'on' : ''} onClick={() => set('perPost', 1)}>1 (single)</button>
-                  <button type="button" className={q.perPost === 2 ? 'on' : ''} onClick={() => set('perPost', 2)}>2 (double)</button>
-                </div>
-              </label>
-            )}
+            <label className="toggle span2">
+              <input type="checkbox" checked={!!q.newBoard} onChange={(e) => set('newBoard', e.target.checked)} /> New distribution board (otherwise the existing board is used)
+            </label>
             <label className="span2">Site plan for the quote (optional image)
               <input type="file" accept="image/png,image/jpeg" onChange={async (e) => {
                 const file = e.target.files?.[0];
@@ -184,19 +139,103 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
         </section>
 
         <section className="card">
-          <h2>Extras</h2>
-          <p className="muted small">Anything else (supply upgrade, trenching, signage, bay markings, load management, etc.). Enter our cost and the price to the client.</p>
-          {q.extras.map((x, i) => (
-            <div className="extra com" key={x.id}>
-              <input placeholder="Description" value={x.description} onChange={(e) => setExtra(i, 'description', e.target.value)} />
-              <input type="number" min={0} placeholder="Cost £" title="Our cost" value={x.cost || ''} onChange={(e) => setExtra(i, 'cost', e.target.value)} />
-              <input type="number" min={0} placeholder="Price £" title="Price to the client" value={x.price || ''} onChange={(e) => setExtra(i, 'price', e.target.value)} />
-              <button className="link danger" onClick={() => set('extras', q.extras.filter((y) => y.id !== x.id))}>✕</button>
+          <h2>Chargers</h2>
+          {q.chargers.map((l) => {
+            const c = ev.chargers.find((x) => x.id === l.chargerId);
+            return (
+              <div key={l.id} className="charger-line">
+                <select value={l.chargerId} onChange={(e) => setCharger(l.id, { chargerId: e.target.value })}>
+                  {[7, 22].map((p) => (
+                    <optgroup key={p} label={p === 22 ? 'Three-phase (above 7.4 kW)' : 'Single-phase (up to 7.4 kW)'}>
+                      {ev.chargers.filter((c) => chargerBand(c) === String(p)).map((c) => (
+                        <option key={c.id} value={c.id}>{c.brand} {c.name} (cost £{num(c.cost)}){c.supplier ? ` · ${c.supplier}` : ''}</option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+                <input type="number" min={1} title="Number of chargers" value={l.qty || ''} onChange={(e) => setCharger(l.id, { qty: Math.max(0, Math.round(+e.target.value)) })} />
+                <span className="small n">{money((c?.cost ?? 0) * (l.qty || 0))}</span>
+                <button className="link danger" disabled={q.chargers.length < 2} onClick={() => set('chargers', q.chargers.filter((x) => x.id !== l.id))}>✕</button>
+              </div>
+            );
+          })}
+          <div className="chips">
+            <button className="chip" onClick={() => set('chargers', [...q.chargers, { id: uid(), chargerId: q.chargers[q.chargers.length - 1]?.chargerId ?? '', qty: 1 }])}>+ Another charger type</button>
+            {result && <span className="small"><b>{result.chargers}</b> charger{result.chargers === 1 ? '' : 's'} · cost {money(result.costs.chargers)}</span>}
+          </div>
+        </section>
+
+        <section className="card">
+          <h2>Materials</h2>
+          <p className="muted small">Cable, containment, protection, boards, posts… from the materials list on the EV price list, or typed in. One "Installation materials" line on the PDF.</p>
+          <MaterialLines lines={q.materials} onChange={(v) => set('materials', v)} catalogue={ev.materials ?? []} />
+          {result && <p className="small"><b>Materials cost {money(result.costs.materials)}</b></p>}
+        </section>
+
+        <section className="card">
+          <h2>Labour</h2>
+          {q.labour.length > 0 && (
+            <div className="scroll-x">
+              <table className="lines materials-table">
+                <thead><tr><th>Labour</th><th>Unit</th><th className="n">Qty</th><th className="n">Rate £</th><th className="n">Total</th><th /></tr></thead>
+                <tbody>
+                  {q.labour.map((l) => (
+                    <tr key={l.id}>
+                      <td><input value={l.description} placeholder="e.g. Electrician" onChange={(e) => setLabour(l.id, { description: e.target.value })} /></td>
+                      <td><input className="unit" value={l.unit} onChange={(e) => setLabour(l.id, { unit: e.target.value })} /></td>
+                      <td className="n"><input type="number" min={0} step="any" value={l.qty || ''} onChange={(e) => setLabour(l.id, { qty: +e.target.value })} /></td>
+                      <td className="n"><input type="number" min={0} step="any" value={l.rate || ''} placeholder="£" onChange={(e) => setLabour(l.id, { rate: +e.target.value })} /></td>
+                      <td className="n">{money((l.qty || 0) * (l.rate || 0))}</td>
+                      <td><button className="link danger" onClick={() => set('labour', q.labour.filter((x) => x.id !== l.id))}>✕</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div className="chips">
+            {s.labourPresets.map((p) => (
+              <button key={p.description} className="chip" onClick={() => set('labour', [...q.labour, { id: uid(), description: p.description, unit: p.unit, qty: 1, rate: p.rate }])}>+ {p.description} ({p.unit}{p.rate ? ` £${num(p.rate)}` : ''})</button>
+            ))}
+            <button className="chip" onClick={() => set('labour', [...q.labour, { id: uid(), description: '', unit: 'day', qty: 1, rate: 0 }])}>+ Labour</button>
+            {result && <span className="small"><b>Labour cost {money(result.costs.labour)}</b></span>}
+          </div>
+        </section>
+
+        <section className="card">
+          <h2>Other costs</h2>
+          <p className="muted small">Groundworks, subcontractors, hire, supply upgrade, bay markings… Each shows as its own line on the PDF, with profit added like the rest.</p>
+          {q.other.map((o) => (
+            <div className="extra other" key={o.id}>
+              <input placeholder="Description" value={o.description} onChange={(e) => setOther(o.id, { description: e.target.value })} />
+              <input type="number" min={0} placeholder="Cost £" title="Our cost" value={o.cost || ''} onChange={(e) => setOther(o.id, { cost: +e.target.value })} />
+              <button className="link danger" onClick={() => set('other', q.other.filter((y) => y.id !== o.id))}>✕</button>
             </div>
           ))}
           <div className="chips">
-            <button className="chip" onClick={() => set('extras', [...q.extras, { id: uid(), description: '', cost: 0, price: 0 }])}>+ Extra</button>
+            <button className="chip" onClick={() => set('other', [...q.other, { id: uid(), description: '', cost: 0 }])}>+ Other cost</button>
           </div>
+        </section>
+
+        <section className="card">
+          <h2>Profit</h2>
+          <div className="grid">
+            <label>Add profit as
+              <div className="seg">
+                <button type="button" className={q.profit.mode === 'perCharger' ? 'on' : ''} onClick={() => set('profit', { mode: 'perCharger', value: s.profitPerCharger })}>£ per charger</button>
+                <button type="button" className={q.profit.mode === 'margin' ? 'on' : ''} onClick={() => set('profit', { mode: 'margin', value: s.marginPct })}>% uplift on cost</button>
+              </div>
+            </label>
+            <label>{q.profit.mode === 'margin' ? 'Uplift on cost %' : 'Profit per charger £'}
+              <input type="number" min={0} step="any" value={q.profit.value} onChange={(e) => set('profit', { ...q.profit, value: +e.target.value })} />
+            </label>
+          </div>
+          {result && result.cost > 0 && (
+            <p className="small">
+              Profit {money(result.plannedProfit)} on cost {money(result.cost)}
+              {' '}= {result.chargers ? `${money(result.plannedProfit / result.chargers)} per charger, ` : ''}{num(result.cost ? (result.plannedProfit / result.cost) * 100 : 0, 1)}% uplift. Minimum £{s.profitPerCharger} per charger.
+            </p>
+          )}
         </section>
 
         <ScopeNotes value={q.scopeNotes} onChange={(v) => set('scopeNotes', v)} />
@@ -257,22 +296,13 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
               <div className="grand"><span>Total</span><span>{money(result.gross)}</span></div>
               {internal && (
                 <div className="internal">
-                  <div className="small muted"><span>Costs, whole job</span><span /></div>
-                  {result.costLines.map((c) => (
-                    <div key={c.key} className="small muted cost-row">
-                      <span>{c.description}</span>
-                      <CostInput value={c.amount} overridden={c.overridden} standard={c.standard}
-                        onSet={(v) => set('costOverrides', withOverride(q.costOverrides, c.key, v))} />
-                    </div>
-                  ))}
-                  <div className="small muted cost-row">
-                    <span>Profit per charger</span>
-                    <CostInput value={result.profitPerCharger} overridden={q.profitOverride != null} standard={result.standardProfit}
-                      onSet={(v) => set('profitOverride', v)} />
-                  </div>
-                  <p className="small muted">Click a figure to change it for this quote; ↺ restores the standard.</p>
+                  <div className="small muted"><span>Chargers</span><span>{money(result.costs.chargers)}</span></div>
+                  <div className="small muted"><span>Materials</span><span>{money(result.costs.materials)}</span></div>
+                  <div className="small muted"><span>Labour</span><span>{money(result.costs.labour)}</span></div>
+                  <div className="small muted"><span>Other costs</span><span>{money(result.costs.other)}</span></div>
                   <div><span>Cost</span><span>{money(result.cost)}</span></div>
-                  <div><span>Profit</span><span>{money(result.profit)} ({num(result.profitPct, 1)}%){result.chargers ? ` · ${money(result.profit / result.chargers)} per charger` : ''}</span></div>
+                  <div><span>Profit</span><span>{money(result.profit)}</span></div>
+                  <div className="small muted"><span>Per charger · uplift · margin</span><span>{money(result.profitEach)} · {num(result.upliftPct, 1)}% · {num(result.profitPct, 1)}%</span></div>
                 </div>
               )}
             </div>
@@ -290,7 +320,7 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
             <GeneratePdfButton
               project={title(q)}
               kind="ev"
-              disabled={!result.charger || !result.chargers || !settings}
+              disabled={!result.chargers || !result.cost || !settings}
               make={async () => {
                 if (!settings) return null;
                 const qq = (pdfQuote.current = lockPrices(await quoteNo.take()));

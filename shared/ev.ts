@@ -25,7 +25,7 @@ export const chargerBand = (c?: { power: number } | null): '7' | '22' => ((c?.po
 export const isThreePhase = (c?: { power: number } | null) => chargerBand(c) === '22';
 
 /** An item on the EV materials list (from the Materials tab of the EV price list) */
-export interface EvMaterial { id: string; supplier?: string; name: string; unit: string; cost: number }
+export interface EvMaterial { id: string; supplier?: string; name: string; unit: string; cost: number; category?: string }
 
 /** A materials line on a quote: copied from the list when added, so later price changes don't alter saved quotes */
 export interface EvMaterialLine { id: string; materialId: string | null; name: string; unit: string; cost: number; qty: number }

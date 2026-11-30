@@ -591,38 +591,8 @@
     "start": 1001
   },
   "evCommercial": {
-    "materialsPerCharger": {
-      "single": 100,
-      "three": 200
-    },
-    "cablePerMetre": {
-      "single": 3.5,
-      "three": 6
-    },
-    "protectionPerCircuit": {
-      "single": 80,
-      "three": 180
-    },
-    "newBoard": {
-      "single": 250,
-      "three": 650
-    },
-    "post": {
-      "single": 180,
-      "double": 250
-    },
-    "groundworksPerPost": 150,
-    "labour": {
-      "perCharger": 220,
-      "perCircuit": 150,
-      "perMetre": 4,
-      "perPost": 120,
-      "newBoard": {
-        "single": 250,
-        "three": 450
-      }
-    },
     "profitPerCharger": 500,
+    "marginPct": 25,
     "vatRate": 20,
     "paymentSchedule": [
       {
@@ -638,13 +608,17 @@
         "label": "On completion and commissioning"
       }
     ],
-    "unconfirmed": [
-      "cable per metre",
-      "protection per circuit",
-      "new board",
-      "posts and groundworks",
-      "labour rates",
-      "payment terms"
+    "labourPresets": [
+      {
+        "description": "Electrician",
+        "unit": "day",
+        "rate": 0
+      },
+      {
+        "description": "Electrician's mate",
+        "unit": "day",
+        "rate": 0
+      }
     ],
     "pdf": {
       "notes": [

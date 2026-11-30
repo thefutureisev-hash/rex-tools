@@ -113,6 +113,7 @@ const mat = ev.addWorksheet('Materials', { views: [{ state: 'frozen', ySplit: 1 
 mat.columns = [
   { header: 'Supplier', key: 'supplier', width: 22 },
   { header: 'Supplier code', key: 'code', width: 16 },
+  { header: 'Category', key: 'category', width: 18 },
   { header: 'Item', key: 'item', width: 46 },
   { header: 'Unit', key: 'unit', width: 10 },
   { header: 'Cost ex VAT (£)', key: 'cost', width: 15 },
@@ -124,15 +125,19 @@ matHead.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF00281F' 
 matHead.height = 32;
 matHead.alignment = { vertical: 'middle', wrapText: true };
 mat.addRows([
-  { supplier: ex, code: 'SWA6-3', item: '6mm² 3-core SWA cable', unit: 'm', cost: 3.2 },
-  { supplier: ex, code: 'RCBO40', item: '40A Type A RCBO', unit: 'each', cost: 28 },
-  { supplier: ex, code: 'ISO40', item: '40A outdoor isolator', unit: 'each', cost: 18 },
-  { supplier: ex, code: 'GLAND20', item: '20mm SWA gland kit', unit: 'each', cost: 4.5 },
+  { supplier: ex, code: 'SWA6-3', category: 'Cable', item: '6mm² 3-core SWA cable', unit: 'm', cost: 3.2 },
+  { supplier: ex, code: 'SWA10-5', category: 'Cable', item: '10mm² 5-core SWA cable', unit: 'm', cost: 7.8 },
+  { supplier: ex, code: 'TRAY100', category: 'Containment', item: '100mm cable tray, 3m length', unit: 'each', cost: 14 },
+  { supplier: ex, code: 'RCBO40', category: 'Protection', item: '40A Type A RCBO', unit: 'each', cost: 28 },
+  { supplier: ex, code: 'ISO40', category: 'Protection', item: '40A outdoor isolator', unit: 'each', cost: 18 },
+  { supplier: ex, code: 'TPN-8', category: 'Boards', item: '8-way TP&N distribution board', unit: 'each', cost: 220 },
+  { supplier: ex, code: 'POST-D', category: 'Posts', item: 'Double charger post', unit: 'each', cost: 250 },
+  { supplier: ex, code: 'GLAND20', category: 'Fixings & sundries', item: '20mm SWA gland kit', unit: 'each', cost: 4.5 },
 ]);
-for (let r = 2; r <= 5; r++) mat.getRow(r).font = { italic: true, color: { argb: 'FF808080' } };
+for (let r = 2; r <= 9; r++) mat.getRow(r).font = { italic: true, color: { argb: 'FF808080' } };
 for (let r = 2; r <= 1000; r++) {
-  mat.getCell(`D${r}`).dataValidation = { type: 'list', allowBlank: true, formulae: ['"each,m,pack,box,set"'] };
-  mat.getCell(`E${r}`).numFmt = '£#,##0.00';
+  mat.getCell(`E${r}`).dataValidation = { type: 'list', allowBlank: true, formulae: ['"each,m,pack,box,set"'] };
+  mat.getCell(`F${r}`).numFmt = '£#,##0.00';
 }
 
 const evHelp = ev.addWorksheet('How to fill in');
@@ -147,8 +152,9 @@ evHelp.columns = [{ width: 110 }];
   ['3. Power kW: up to 7.4 kW counts as single-phase and uses the 7 kW standard install (materials, labour, profit);', false],
   ['   above 7.4 kW (11, 22 kW) counts as three-phase and uses the 22 kW standard install.', false],
   ['4. Cost ex VAT: our trade price for the charger only, excluding VAT. Materials, labour and profit are added by the app.', false],
-  ['5. Materials tab (optional): the items to pick from when a quote has itemised materials (cable per metre, RCBOs, isolators, glands…).', false],
-  ['   Item, Unit (each, m…) and Cost ex VAT per unit. A file can have chargers, materials or both; a supplier\'s other list is kept.', false],
+  ['5. Materials tab: the items to pick from on commercial EV quotes and itemised residential ones (cable per metre, tray, RCBOs, boards, posts…).', false],
+  ['   Item, Unit (each, m…) and Cost ex VAT per unit. Category (optional, e.g. Cable, Containment, Protection, Boards, Posts) groups the list on the quote.', false],
+  ['   A file can have chargers, materials or both; a supplier\'s other list is kept.', false],
   ['   On the quote, itemised materials appear as one "Installation materials" line; the items are not listed on the PDF.', false],
   ['6. Save as .xlsx and upload it on Team & data → "EV charger price lists".', false],
 ] as const).forEach(([text, bold], i) => {

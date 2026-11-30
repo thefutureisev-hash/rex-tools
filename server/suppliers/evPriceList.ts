@@ -64,7 +64,7 @@ export async function parseEvPriceList(data: Buffer) {
     if (/^\d{4}-\d{2}-\d{2}/.test(date) && (!s.priceDate || date < s.priceDate)) s.priceDate = date.slice(0, 10);
   });
 
-  // Materials tab: Supplier, Supplier code, Item, Unit, Cost
+  // Materials tab: Supplier, Supplier code, Category (optional), Item, Unit, Cost
   if (matSheet) {
     const mh = (matSheet.getRow(1).values as ExcelJS.CellValue[]).map((v) => str(cellValue(v)));
     matSheet.eachRow((row, n) => {
@@ -84,7 +84,8 @@ export async function parseEvPriceList(data: Buffer) {
       let id = `${supplierSlug(supplier)}:m:${code || supplierSlug(item)}`;
       for (let i = 2; seen.has(id); i++) id = `${id.replace(/~\d+$/, '')}~${i}`;
       seen.add(id);
-      supplierEntry(supplier).materials.push({ id, supplier, name: item, unit: str(col(r, 'unit')) || 'each', cost: Math.round(cost * 100) / 100 });
+      const category = str(col(r, 'category', 'type'));
+      supplierEntry(supplier).materials.push({ id, supplier, name: item, unit: str(col(r, 'unit')) || 'each', cost: Math.round(cost * 100) / 100, ...(category ? { category } : {}) });
     });
   }
   return { suppliers: [...bySupplier.values()], skipped };
