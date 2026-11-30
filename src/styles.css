@@ -225,3 +225,9 @@ h3 .tag { margin-left: 8px; vertical-align: middle; }
 .template-links { display: flex; flex-wrap: wrap; gap: 10px; }
 a.button { display: inline-block; padding: 9px 14px; border-radius: 8px; background: var(--brand); color: #fff; text-decoration: none; font-weight: 600; font-size: 14px; }
 a.button:hover { filter: brightness(1.1); }
+.materials { display: flex; flex-direction: column; gap: 8px; }
+.materials .seg { flex-wrap: wrap; }
+.materials-table input { width: 100%; min-width: 60px; padding: 4px 6px; }
+.materials-table input.unit { width: 60px; }
+.materials-table td.n input { width: 80px; text-align: right; }
+select.add-material { width: auto; max-width: 100%; }

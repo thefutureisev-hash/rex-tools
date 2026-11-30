@@ -9,6 +9,7 @@ import { CostInput, withOverride } from './CostInput';
 import { evPdfData } from '../../shared/quoteDocs';
 import { makeEvPdf } from '../pdf';
 import { GeneratePdfButton } from './GeneratePdfButton';
+import { MaterialsEditor } from './MaterialsEditor';
 import { PaymentScheduleEditor } from './PaymentScheduleEditor';
 import { SaveBar, takeIncoming, useQuoteSaving, type IncomingQuote, type SaveContent } from './SaveBar';
 
@@ -122,6 +123,17 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
         </section>
 
         <section className="card">
+          <h2>Materials</h2>
+          <MaterialsEditor
+            value={q.materials}
+            onChange={(v) => set('materials', v ?? null)}
+            catalogue={ev.materials ?? []}
+            standardText={`£${ev.standard[chargerBand(result?.charger)].materials} per charger`}
+          />
+          <p className="muted small">The PDF shows itemised materials as one "Installation materials" line; the items stay internal.</p>
+        </section>
+
+        <section className="card">
           <div className="card-head">
             <h2>Options</h2>
             {(q.options?.length ?? 0) > 0 && (
@@ -151,6 +163,15 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
                 <span className="small muted span-all">
                   {o.relation === 'alternative' ? 'Instead of the main option: priced with the same extras, discount and labour.' : 'On top of whichever option the client chooses: just these chargers, no extras.'}
                 </span>
+                <div className="span-all">
+                  <MaterialsEditor
+                    value={o.materials}
+                    onChange={(v) => setOption(o.id, { materials: v })}
+                    catalogue={ev.materials ?? []}
+                    standardText={`£${ev.standard[chargerBand(r?.charger)].materials} per charger`}
+                    inherit={o.relation === 'alternative' ? `Same as ${q.name || 'Option A'}` : undefined}
+                  />
+                </div>
               </div>
             );
           })}

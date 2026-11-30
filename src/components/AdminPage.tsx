@@ -175,23 +175,23 @@ function DataFiles({ onDataChanged }: { onDataChanged: () => void }) {
         </div>
       ))}
       <UploadRow
-        label="EV charger price lists (REX EV template .xlsx)"
+        label="EV charger & materials price lists (REX EV template .xlsx)"
         accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         current={status
           ? (status.evSuppliers.length
-            ? `Loaded: ${status.evSuppliers.map((s) => `${s.name} (${s.chargers} chargers, prices ${s.priceDate ?? 'undated'})`).join('; ')}`
+            ? `Loaded: ${status.evSuppliers.map((s) => `${s.name} (${s.chargers} chargers, ${s.materials} materials, prices ${s.priceDate ?? 'undated'})`).join('; ')}`
             : 'None yet: EV quotes use the 4 built-in chargers (Easee and NexBlue, 7 and 22 kW)')
           : 'Checking…'}
         upload={async (f) => {
           const r = await uploadEvPriceList(f);
-          const done = r.suppliers.map((s) => `${s.name}: ${s.chargers} chargers`).join('; ');
+          const done = r.suppliers.map((s) => `${s.name}: ${s.chargers} chargers, ${s.materials} materials`).join('; ');
           return `Done: ${done}.${r.skipped.length ? ` Skipped ${r.skipped.length} row${r.skipped.length > 1 ? 's' : ''}: ${r.skipped.slice(0, 8).join('; ')}` : ''}`;
         }}
         after={() => { load(); onDataChanged(); }}
       />
       {status?.evSuppliers.map((s) => (
         <div key={s.slug} className="supplier-row small">
-          <span><b>{s.name}</b> · {s.chargers} chargers · prices {s.priceDate ?? 'undated'} · uploaded {when(s.updatedAt)}</span>
+          <span><b>{s.name}</b> · {s.chargers} chargers · {s.materials} materials · prices {s.priceDate ?? 'undated'} · uploaded {when(s.updatedAt)}</span>
           <ConfirmButton label="Remove" confirmLabel={`Remove ${s.name}?`} onConfirm={async () => { await removeEvSupplierList(s.slug); load(); onDataChanged(); }} />
         </div>
       ))}

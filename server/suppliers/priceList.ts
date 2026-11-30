@@ -80,7 +80,7 @@ export async function parsePriceList(data: Buffer): Promise<ParsedPriceList> {
     const catText = str(col(r, 'category', 'type')).toLowerCase();
     if (!supplier && !brand && !model) return; // blank row
     const where = `Row ${n}${model ? ` (${model})` : ''}`;
-    if (/^example/i.test(supplier) || /^example/i.test(str(col(r, 'notes')))) { skipped.push(`${where}: example row`); return; }
+    if (/^example/i.test(supplier) || /^example/i.test(str(col(r, 'notes')))) return; // the template's example rows
     const category = CATEGORIES[catText];
     const cost = num(col(r, 'cost'));
     if (!supplier) { skipped.push(`${where}: no supplier`); return; }

@@ -24,8 +24,25 @@ export interface EvCharger {
 export const chargerBand = (c?: { power: number } | null): '7' | '22' => ((c?.power ?? 7) > 7.4 ? '22' : '7');
 export const isThreePhase = (c?: { power: number } | null) => chargerBand(c) === '22';
 
+/** An item on the EV materials list (from the Materials tab of the EV price list) */
+export interface EvMaterial { id: string; supplier?: string; name: string; unit: string; cost: number }
+
+/** A materials line on a quote: copied from the list when added, so later price changes don't alter saved quotes */
+export interface EvMaterialLine { id: string; materialId: string | null; name: string; unit: string; cost: number; qty: number }
+
+/**
+ * Materials for a job: the standard allowance per charger, or an itemised list for
+ * the whole job (shown on the PDF as one "Installation materials" line).
+ */
+export type EvMaterials = { mode: 'standard' } | { mode: 'itemised'; lines: EvMaterialLine[] };
+
+export const materialsTotal = (m: EvMaterials | null | undefined) =>
+  m?.mode === 'itemised' ? round2(m.lines.reduce((t, l) => t + (l.cost || 0) * (l.qty || 0), 0)) : 0;
+
 export interface EvSettings {
   chargers: EvCharger[];
+  /** Materials to pick from, uploaded on the EV price list template */
+  materials?: EvMaterial[];
   /** Standard allowances per charger, by power */
   standard: Record<'7' | '22', { materials: number; labour: number; profit: number }>;
   vatRate: number;
@@ -57,6 +74,8 @@ export interface EvInput {
   costOverrides?: Record<string, number>;
   /** Profit per charger, replacing the standard figure */
   profitOverride?: number | null;
+  /** Standard allowance (default) or an itemised materials list */
+  materials?: EvMaterials | null;
   /** Name of the main option when there are others (default "Option A") */
   name?: string;
   /** Further options: a different charger instead (alternative), or something on top (addition) */
@@ -69,6 +88,8 @@ export interface EvOption {
   chargerId: string;
   qty: number;
   relation: 'alternative' | 'addition';
+  /** Materials for this option; not set = an alternative uses the main option's, an addition the standard allowance */
+  materials?: EvMaterials | null;
 }
 
 export interface EvOptionResult extends EvResult { id: string; name: string; relation: 'alternative' | 'addition' }
@@ -83,8 +104,9 @@ export function priceEvOptions(input: EvInput, s: EvSettings): EvOptionResult[] 
     // A changed charger cost only applies to the main option's charger
     const { charger: _c, ...overrides } = input.costOverrides ?? {};
     const costOverrides = o.chargerId === input.chargerId ? input.costOverrides : overrides;
+    const materials = o.materials ?? (o.relation === 'addition' ? null : input.materials);
     const r = priceEv({
-      ...input, chargerId: o.chargerId, qty: o.qty, costOverrides,
+      ...input, chargerId: o.chargerId, qty: o.qty, costOverrides, materials,
       extras: o.relation === 'addition' ? [] : input.extras,
     }, s);
     return { ...r, id: o.id, name: o.name, relation: o.relation };
@@ -106,6 +128,8 @@ export interface EvResult {
   payments: { pct: number; label: string; amount: number }[];
   /** Internal, per charger */
   costLines: EvCostLine[];
+  /** Itemised materials for the whole job (0 with the standard allowance) */
+  materialsTotal: number;
   profitPerCharger: number;
   standardProfit: number;
   /** Whole quote */
@@ -122,10 +146,13 @@ export function priceEv(input: EvInput, s: EvSettings): EvResult {
   if (!charger) warnings.push('Choose a charger.');
   const std = s.standard[chargerBand(charger)];
 
+  const itemised = input.materials?.mode === 'itemised';
+  const jobMaterials = materialsTotal(input.materials);
   const costLines: EvCostLine[] = charger
     ? [
         { key: 'charger', description: `${productName(charger)}`, amount: charger.cost },
-        { key: 'materials', description: 'Materials (cable, protection, fixings)', amount: std.materials },
+        // Itemised materials are for the whole job, not per charger
+        ...(itemised ? [] : [{ key: 'materials', description: 'Materials (cable, protection, fixings)', amount: std.materials }]),
         { key: 'labour', description: 'Labour – standard installation', amount: std.labour },
       ]
     : [];
@@ -151,6 +178,9 @@ export function priceEv(input: EvInput, s: EvSettings): EvResult {
       qty, unit, amount: round2(unit * qty),
     });
   }
+  if (itemised && jobMaterials > 0) {
+    lines.push({ description: 'Installation materials', qty: 1, unit: jobMaterials, amount: jobMaterials });
+  }
   for (const x of extras) lines.push({ description: x.description || 'Additional works', qty: 1, unit: round2(x.price || 0), amount: round2(x.price || 0) });
 
   const subtotal = round2(lines.reduce((t, l) => t + l.amount, 0));
@@ -162,12 +192,13 @@ export function priceEv(input: EvInput, s: EvSettings): EvResult {
   const payments = schedule.map((p) => ({ ...p, amount: round2((gross * p.pct) / 100) }));
   if (Math.abs(schedule.reduce((t, p) => t + p.pct, 0) - 100) > 0.01) warnings.push('Payment stages do not add up to 100%.');
 
-  const cost = round2(costPerCharger * qty + extras.reduce((t, x) => t + (x.cost || 0), 0));
+  const cost = round2(costPerCharger * qty + jobMaterials + extras.reduce((t, x) => t + (x.cost || 0), 0));
+  if (itemised && !(jobMaterials > 0)) warnings.push('Itemised materials is chosen but no materials are listed.');
   const profit = round2(net - cost);
   if (extras.some((x) => x.price && !x.cost)) warnings.push('Some extras have no cost entered, so profit is overstated.');
   return {
     charger, qty, lines, subtotal, discount, net, vat, gross, payments,
-    costLines, profitPerCharger, standardProfit, cost, profit,
+    costLines, profitPerCharger, standardProfit, materialsTotal: jobMaterials, cost, profit,
     profitPct: net > 0 ? round2((profit / net) * 100) : 0,
     warnings,
   };

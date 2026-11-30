@@ -100,3 +100,22 @@ describe('EV charger price lists', () => {
     expect(priceEv(q, s.ev).net).toBe(690 + 200 + 220 + 350);
   });
 });
+
+describe('EV materials list', () => {
+  it('reads the Materials tab and keeps a supplier’s chargers when only materials are uploaded', async () => {
+    const { importEvPriceList, uploadedChargers, uploadedMaterials } = await import('../server/suppliers/evPriceList');
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await readFile('public/rex-ev-price-list-template.xlsx'));
+    wb.getWorksheet('Chargers')!.spliceRows(2, 2);
+    const m = wb.getWorksheet('Materials')!;
+    const keys = (m.getRow(1).values as string[]).slice(1);
+    m.spliceRows(2, 4);
+    [{ Supplier: 'EV Wholesale', Item: '6mm² 3-core SWA cable', Unit: 'm', 'Cost ex VAT (£)': 3.4 }, { Supplier: 'EV Wholesale', Item: 'Type A RCBO 40A', 'Cost ex VAT (£)': 27 }]
+      .forEach((r, i) => { m.getRow(2 + i).values = keys.map((k) => (r as Record<string, unknown>)[k] ?? null) as ExcelJS.CellValue[]; });
+    const before = (await uploadedChargers()).length;
+    const r = await importEvPriceList(Buffer.from(await wb.xlsx.writeBuffer()));
+    expect(r.suppliers[0].materials.map((x) => [x.name, x.unit, x.cost])).toEqual([['6mm² 3-core SWA cable', 'm', 3.4], ['Type A RCBO 40A', 'each', 27]]);
+    expect((await uploadedChargers()).length).toBe(before);
+    expect((await uploadedMaterials()).map((x) => x.name)).toEqual(['6mm² 3-core SWA cable', 'Type A RCBO 40A']);
+  });
+});

@@ -106,3 +106,34 @@ describe('EV quote options', () => {
     expect((await PDFDocument.load(bytes)).getPageCount()).toBe(11);
   });
 });
+
+describe('EV materials', () => {
+  const lines = [
+    { id: '1', materialId: null, name: '6mm SWA', unit: 'm', cost: 3.2, qty: 25 },
+    { id: '2', materialId: null, name: 'RCBO', unit: 'each', cost: 28, qty: 1 },
+  ];
+  it('replaces the standard allowance with an itemised list for the whole job, shown as one line', () => {
+    const r = priceEv(input({ qty: 2, materials: { mode: 'itemised', lines } }), ev);
+    expect(r.materialsTotal).toBe(108);
+    expect(r.costLines.some((l) => l.key === 'materials')).toBe(false);
+    expect(r.lines.map((l) => l.description)).toEqual(['Easee 7kW smart charger – supplied and installed', 'Installation materials']);
+    expect(r.net).toBe((385 + 220 + 250) * 2 + 108);
+    expect(r.cost).toBe((385 + 220) * 2 + 108);
+  });
+
+  it('options use the main materials, their own, or the standard allowance', async () => {
+    const { priceEvOptions } = await import('../shared/ev');
+    const q = input({
+      materials: { mode: 'itemised', lines },
+      options: [
+        { id: 'b', name: 'B', chargerId: 'easee-7', qty: 1, relation: 'alternative' },
+        { id: 'c', name: 'C', chargerId: 'easee-7', qty: 1, relation: 'alternative', materials: { mode: 'standard' } },
+        { id: 'd', name: 'D', chargerId: 'easee-7', qty: 1, relation: 'addition' },
+      ],
+    });
+    const [b, c, d] = priceEvOptions(q, ev);
+    expect(b.materialsTotal).toBe(108);
+    expect(c.net).toBe(955);
+    expect(d.net).toBe(955);
+  });
+});
