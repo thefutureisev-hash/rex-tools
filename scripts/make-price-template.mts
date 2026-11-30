@@ -57,17 +57,17 @@ const help = wb.addWorksheet('How to fill in');
 help.columns = [{ width: 110 }];
 const lines = [
   ['REX price list template', true],
-  ['Use this sheet for any supplier other than Midsummer (Midsummer\'s own price sheet can be uploaded as it comes).', false],
+  ['This one sheet is the whole solar price list: put every supplier on it, Midsummer included.', false],
   ['', false],
   ['1. One row per product on the "Products" sheet. Delete the grey EXAMPLE rows.', false],
   ['2. Supplier: the supplier\'s name, the same on every row for that supplier (e.g. "City Plumbing" or "Segen").', false],
-  ['   You can put several suppliers in one file. Uploading replaces the prices of each supplier in the file; other suppliers stay as they are.', false],
+  ['   Uploading it replaces ALL solar supplier prices with what is in the file (the previous list can be restored with Undo on Team & data).', false],
   ['3. Category: Panel, Inverter, Battery or Bundle (an inverter and battery sold together as one price).', false],
   ['4. Cost ex VAT: our trade price per item, excluding VAT.', false],
   ['5. Fill in the size column for the category:', false],
   ['   Panel: Watts.   Inverter: AC kW, Phase (1 or 3), Hybrid (Y if it can take a battery).   Battery: Battery kWh.   Bundle: AC kW, Phase and Battery kWh.', false],
   ['6. Optional: Supplier code (keeps products distinct), In stock, Lead time, Price date, Notes (shown as a warning when the product is chosen).', false],
-  ['7. Save as .xlsx and upload it on Team & data → "Other suppliers\' price lists". The upload summary lists any rows that were skipped and why.', false],
+  ['7. Save as .xlsx and upload it on Team & data → "Supplier price list". The upload summary lists any rows that were skipped and why.', false],
   ['', false],
   ['Tip: paste the supplier\'s product list into Brand / Model / Cost first, then fill the size columns. Keep the first row (headings) as it is.', false],
 ] as const;

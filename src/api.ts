@@ -121,10 +121,9 @@ export interface DataStatus {
 }
 export const getDataStatus = () => api<DataStatus>('/api/admin/data-status');
 
-export const uploadMidsummer = (file: File) => upload<UploadSummary>('/api/suppliers/midsummer/upload', file);
 export const uploadTemplate = (file: File) => upload<{ bytes: number; kind: 'solar' | 'ev' }>('/api/admin/template', file);
 export const uploadPriceList = (file: File) =>
-  upload<{ suppliers: { name: string; products: number }[]; skipped: string[] }>('/api/admin/price-list', file);
+  upload<{ kind: 'template' | 'midsummer'; priceDate?: string; suppliers: { name: string; products: number }[]; skipped: string[] }>('/api/admin/price-list', file);
 export const removeSupplierList = (slug: string) => api(`/api/admin/suppliers/${encodeURIComponent(slug)}`, { method: 'DELETE' });
 export const uploadEvPriceList = (file: File) =>
   upload<{ suppliers: { name: string; chargers: number; materials: number }[]; skipped: string[] }>('/api/admin/ev-price-list', file);

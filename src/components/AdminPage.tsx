@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
-  addUser, changeOwnPassword, getDataStatus, listDataChanges, undoDataChange, type DataChange, listUsers, removeEvSupplierList, removeSupplierList, removeUser, resetPassword, setUserRole, uploadExtraProducts, uploadEvPriceList, uploadMidsummer, uploadPriceList, uploadTemplate,
+  addUser, changeOwnPassword, getDataStatus, listDataChanges, undoDataChange, type DataChange, listUsers, removeEvSupplierList, removeSupplierList, removeUser, resetPassword, setUserRole, uploadExtraProducts, uploadEvPriceList, uploadPriceList, uploadTemplate,
   type DataStatus, type User,
 } from '../api';
 import { ConfirmButton } from './ConfirmButton';
@@ -160,17 +160,7 @@ function DataFiles({ onDataChanged }: { onDataChanged: () => void }) {
     <>
       {loadError && <p className="warn">Could not read what is loaded: {loadError}</p>}
       <UploadRow
-        label="Midsummer trade price sheet (.xlsx)"
-        accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        current={status ? (ms ? `Loaded: prices dated ${ms.priceDate ?? 'unknown'}, ${ms.products} products (uploaded ${when(ms.updatedAt)})` : 'Not uploaded yet') : 'Checking…'}
-        upload={async (f) => {
-          const r = await uploadMidsummer(f);
-          return `Done: prices${r.priceDate ? ` dated ${r.priceDate}` : ''}, ${r.panels} panels, ${r.inverters} inverters, ${r.batteries} batteries, ${r.bundles} bundle options.`;
-        }}
-        after={() => { load(); onDataChanged(); }}
-      />
-      <UploadRow
-        label="Other suppliers' price lists (REX template .xlsx)"
+        label="Supplier price list: panels, inverters, batteries (.xlsx)"
         accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         current={status
           ? (status.suppliers.length
@@ -180,13 +170,13 @@ function DataFiles({ onDataChanged }: { onDataChanged: () => void }) {
         upload={async (f) => {
           const r = await uploadPriceList(f);
           const done = r.suppliers.map((s) => `${s.name}: ${s.products} products`).join('; ');
-          return `Done: ${done}.${r.skipped.length ? ` Skipped ${r.skipped.length} row${r.skipped.length > 1 ? 's' : ''}: ${r.skipped.slice(0, 8).join('; ')}${r.skipped.length > 8 ? '…' : ''}` : ''}`;
+          return `Done${r.kind === 'midsummer' ? ' (Midsummer prices updated; other suppliers kept)' : ' (all solar supplier prices replaced)'}: ${done}.${r.skipped.length ? ` Skipped ${r.skipped.length} row${r.skipped.length > 1 ? 's' : ''}: ${r.skipped.slice(0, 8).join('; ')}${r.skipped.length > 8 ? '…' : ''}` : ''}`;
         }}
         after={() => { load(); onDataChanged(); }}
       />
       <p className="small muted">
-        Use the solar price list template (see Templates above): one row per product; several suppliers can share a file.
-        Uploading replaces the prices of each supplier in the file and leaves the others.
+        Upload the solar price list template (see Templates above) with every supplier on it, Midsummer included: it replaces all
+        solar supplier prices. Midsummer's own price sheet is also accepted here and updates just the Midsummer prices.
       </p>
       {status?.suppliers.map((s) => (
         <div key={s.slug} className="supplier-row small">

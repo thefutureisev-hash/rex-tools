@@ -157,7 +157,7 @@ export function Results({ result, catalog, onRefresh, onUpload, uploading, canUp
           </div>
           <div className="supplier-actions">
             {!IS_STATIC && canUpload && <label className="link upload">
-              {uploading ? 'Uploading…' : 'Upload Midsummer price sheet'}
+              {uploading ? 'Uploading…' : 'Upload supplier price list'}
               <input
                 type="file"
                 accept=".xlsx"

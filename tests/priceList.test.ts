@@ -119,3 +119,17 @@ describe('EV materials list', () => {
     expect((await uploadedMaterials()).map((x) => x.name)).toEqual(['6mm² 3-core SWA cable', 'Type A RCBO 40A']);
   });
 });
+
+describe('one combined supplier price list', () => {
+  it('replaces every solar supplier, including a Midsummer sheet, when uploaded as the whole list', async () => {
+    const { writePrivateJson, readPrivateJson } = await import('../server/storage');
+    await writePrivateJson('midsummer.json', { products: [{ sku: 'MS-1' }] });
+    await mod.importPriceList(await sheet([{ Supplier: 'Old Supplier', Category: 'Panel', Brand: 'A', Model: 'Old 400W', 'Cost ex VAT (£)': 50, 'Watts (panels)': 400 }]));
+    await mod.importPriceList(await sheet([
+      { Supplier: 'Midsummer Wholesale', Category: 'Panel', Brand: 'Trina', Model: 'Vertex S+ 455W', 'Cost ex VAT (£)': 49, 'Watts (panels)': 455 },
+      { Supplier: 'Segen', Category: 'Panel', Brand: 'Aiko', Model: 'Neostar 480W', 'Cost ex VAT (£)': 60, 'Watts (panels)': 480 },
+    ]), { replaceAll: true });
+    expect((await mod.listSupplierFiles()).map((s) => s.name)).toEqual(['Midsummer Wholesale', 'Segen']);
+    expect(await readPrivateJson('midsummer.json')).toBeNull();
+  });
+});

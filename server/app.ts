@@ -17,7 +17,7 @@ import { getSettings } from './settings';
 import { readPrivateFile, readPrivateJson, statPrivateFile, writePrivateFile, writePrivateJson } from './storage';
 import { clearCatalogCache, getCatalog } from './suppliers';
 import { importMidsummerSheet } from './suppliers/midsummerProvider';
-import { importPriceList, listSupplierFiles, removeSupplier } from './suppliers/priceList';
+import { importPriceList, listSupplierFiles, MIDSUMMER_SLUG, parsePriceList, removeSupplier } from './suppliers/priceList';
 import { importEvPriceList, listEvSupplierFiles, removeEvSupplier } from './suppliers/evPriceList';
 
 export const app = express();
@@ -134,7 +134,10 @@ app.get('/api/admin/data-status', requireAdmin, async (_req, res) => {
     template: tpl ? { ...tpl, problem: await checkTemplate(new Uint8Array((await readPrivateFile('templates/solar-quote-template.pdf'))!)) } : null,
     extraProducts: extra ? { products: extra.products.length, updatedAt: extraFile?.updatedAt } : null,
     evSuppliers: (await listEvSupplierFiles()).map((f) => ({ name: f.name, slug: f.slug, chargers: f.chargers.length, materials: f.materials?.length ?? 0, priceDate: f.priceDate ?? null, updatedAt: f.importedAt })),
-    suppliers: (await listSupplierFiles()).map((f) => ({ name: f.name, slug: f.slug, products: f.products.length, priceDate: f.priceDate ?? null, updatedAt: f.importedAt })),
+    suppliers: [
+      ...(ms ? [{ name: 'Midsummer Wholesale (Midsummer\'s own sheet)', slug: MIDSUMMER_SLUG, products: ms.products.length, priceDate: ms.priceDate ?? null, updatedAt: ms.importedAt ?? msFile?.updatedAt ?? '' }] : []),
+      ...(await listSupplierFiles()).map((f) => ({ name: f.name, slug: f.slug, products: f.products.length, priceDate: f.priceDate ?? null, updatedAt: f.importedAt })),
+    ],
     evTemplate: evTpl ? { ...evTpl, problem: await checkEvTemplate(new Uint8Array((await readPrivateFile(EV_TEMPLATE.file))!)) } : null,
   });
 });
@@ -182,9 +185,34 @@ app.post('/api/admin/template', requireAdmin, raw, async (req, res) => {
 // Any supplier's prices on the REX price list template (.xlsx)
 app.post('/api/admin/price-list', requireAdmin, raw, async (req, res) => {
   try {
-    const parsed = await withHistory('Supplier price list uploaded', who(req), [], () => importPriceList(req.body as Buffer));
+    const body = req.body as Buffer;
+    // The REX template (whole price list) or Midsummer's own sheet (Midsummer prices only)
+    let isTemplate = true;
+    try {
+      await parsePriceList(body);
+    } catch (e) {
+      if (!/REX price list template/.test((e as Error).message)) throw e;
+      isTemplate = false;
+    }
+    if (isTemplate) {
+      const parsed = await withHistory('Supplier price list uploaded (all solar prices replaced)', who(req), [], () => importPriceList(body, { replaceAll: true }));
+      clearCatalogCache();
+      res.json({ kind: 'template', suppliers: parsed.suppliers.map((s) => ({ name: s.name, products: s.products.length })), skipped: parsed.skipped });
+      return;
+    }
+    let ms;
+    try {
+      ms = await withHistory('Midsummer price sheet uploaded', who(req), [], async () => {
+        const parsed = await importMidsummerSheet(body);
+        // It replaces any Midsummer rows from the combined price list, so Midsummer isn't listed twice
+        for (const f of await listSupplierFiles()) if (/midsummer/i.test(f.name)) await removeSupplier(f.slug);
+        return parsed;
+      });
+    } catch {
+      throw new Error('This file is neither the REX price list template nor Midsummer\'s price sheet. Download the template from Team & data.');
+    }
     clearCatalogCache();
-    res.json({ suppliers: parsed.suppliers.map((s) => ({ name: s.name, products: s.products.length })), skipped: parsed.skipped });
+    res.json({ kind: 'midsummer', priceDate: ms.priceDate, suppliers: [{ name: 'Midsummer Wholesale', products: ms.products.length }], skipped: [] });
   } catch (e) {
     res.status(400).json({ error: (e as Error).message });
   }

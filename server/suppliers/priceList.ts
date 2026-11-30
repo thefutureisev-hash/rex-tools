@@ -132,9 +132,21 @@ export async function parsePriceList(data: Buffer): Promise<ParsedPriceList> {
   return { suppliers: [...bySupplier.values()], skipped };
 }
 
-export async function importPriceList(data: Buffer) {
+/** The Midsummer sheet's entry in the supplier list (its own format, uploaded as it comes) */
+export const MIDSUMMER_SLUG = 'midsummer-sheet';
+
+/**
+ * The REX template holds the whole solar price list (every supplier, Midsummer
+ * included), so uploading it replaces all supplier prices, including a
+ * Midsummer sheet uploaded in Midsummer's own format.
+ */
+export async function importPriceList(data: Buffer, o: { replaceAll?: boolean } = {}) {
   const parsed = await parsePriceList(data);
   if (!parsed.suppliers.length) throw new Error(`No products found.${parsed.skipped.length ? ` ${parsed.skipped.slice(0, 5).join('; ')}` : ''}`);
+  if (o.replaceAll) {
+    await rm(path.join(PRIVATE_DIR, DIR), { recursive: true, force: true });
+    await rm(path.join(PRIVATE_DIR, 'midsummer.json'), { force: true });
+  }
   const importedAt = new Date().toISOString();
   for (const s of parsed.suppliers) {
     await writePrivateJson(`${DIR}/${supplierSlug(s.name)}.json`, { ...s, priceDate: s.priceDate ?? importedAt.slice(0, 10), importedAt } satisfies SupplierFile);
@@ -156,6 +168,10 @@ export async function listSupplierFiles(): Promise<(SupplierFile & { slug: strin
 
 export async function removeSupplier(slug: string) {
   if (!/^[a-z0-9-]+$/.test(slug)) throw new Error('Unknown supplier.');
+  if (slug === MIDSUMMER_SLUG) {
+    await rm(path.join(PRIVATE_DIR, 'midsummer.json'), { force: true });
+    return;
+  }
   await rm(path.join(PRIVATE_DIR, DIR, `${slug}.json`), { force: true });
 }
 

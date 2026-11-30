@@ -6,7 +6,7 @@ import { makeQuotePdf } from './pdf';
 import { ScopeNotes } from './components/ScopeNotes';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Catalog, ExtraInput, Product, Settings, HouseTypeInput, QuoteInput, QuoteResult } from '../shared/types';
-import { calculate, fetchCatalog, fetchSettings, IS_STATIC, uid, uploadMidsummer, type User } from './api';
+import { calculate, fetchCatalog, fetchSettings, IS_STATIC, uid, uploadPriceList, type User } from './api';
 import { HouseTypeCard } from './components/HouseTypeCard';
 import { developerPdfData } from '../shared/quoteDocs';
 import { AdminPage } from './components/AdminPage';
@@ -350,8 +350,8 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
           onUpload={async (file) => {
             setUploading(true);
             try {
-              const s = await uploadMidsummer(file);
-              setNotice(`Midsummer prices${s.priceDate ? ` dated ${s.priceDate}` : ''} loaded: ${s.panels} panels, ${s.inverters} inverters, ${s.batteries} batteries, ${s.bundles} inverter + battery bundle options.`);
+              const r = await uploadPriceList(file);
+              setNotice(`Supplier prices loaded${r.kind === 'midsummer' ? ' (Midsummer only)' : ''}: ${r.suppliers.map((s) => `${s.name} ${s.products} products`).join(', ')}.${r.skipped.length ? ` ${r.skipped.length} rows skipped; see Team & data.` : ''}`);
               setError('');
               await loadCatalog(true);
             } catch (e) {
