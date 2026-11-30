@@ -1,3 +1,4 @@
+import { ScopeNotes } from './ScopeNotes';
 import { useEffect, useMemo, useState } from 'react';
 import { priceEv, type EvInput } from '../../shared/ev';
 import type { Settings } from '../../shared/types';
@@ -132,6 +133,8 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
             <button className="chip" onClick={() => set('extras', [...q.extras, { id: uid(), description: '', cost: 0, price: 0 }])}>+ Extra</button>
           </div>
         </section>
+
+        <ScopeNotes value={q.scopeNotes} onChange={(v) => set('scopeNotes', v)} />
 
         <section className="card">
           <h2>Discount, VAT &amp; payment terms</h2>

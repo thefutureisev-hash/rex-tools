@@ -117,6 +117,15 @@ describe('quote PDF', () => {
     expect(after.sections[0].scope.footnote).toMatch(/final following our site visit/);
   });
 
+  it('adds the team scope notes to every scope page', async () => {
+    const q = { ...devQuote([house()]), scopeNotes: '  Cable route via the loft, client to clear access.  ' };
+    const r = priceQuote(q, catalog, settings);
+    const data = developerPdfData(q, r, settings, catalog);
+    expect(data.sections[0].scope.notes).toBe('Cable route via the loft, client to clear access.');
+    expect(developerPdfData(devQuote([house()]), r, settings, catalog).sections[0].scope.notes).toBeUndefined();
+    await buildQuotePdf({ ...data, sections: [{ ...data.sections[0], scope: { ...data.sections[0].scope, notes: 'word '.repeat(400) } }] }, await assets());
+  });
+
   it('uses a custom payment schedule when agreed', () => {
     const q = { ...devQuote([house()]), paymentSchedule: [{ pct: 100, label: 'On completion' }] };
     const r = priceQuote(q, catalog, settings);

@@ -77,14 +77,19 @@ export const SITE_VISIT_NOTES = {
   done: 'This quotation follows our site visit and is final, subject to DNO approval.',
 };
 
-function finish(raw: QuotePdfData, o: { hideDiscount?: boolean; siteVisitDone?: boolean }): QuotePdfData {
+function finish(raw: QuotePdfData, o: { hideDiscount?: boolean; siteVisitDone?: boolean; scopeNotes?: string }): QuotePdfData {
   const visit = o.siteVisitDone;
   const d: QuotePdfData = {
     ...raw,
     notes: [visit ? SITE_VISIT_NOTES.done : SITE_VISIT_NOTES.pending, ...raw.notes],
-    sections: raw.sections.map((s) => (visit
-      ? { ...s, scope: { ...s.scope, footnote: 'final following our site visit, subject to DNO acceptance.' } }
-      : s)),
+    sections: raw.sections.map((s) => ({
+      ...s,
+      scope: {
+        ...s.scope,
+        ...(visit ? { footnote: 'final following our site visit, subject to DNO acceptance.' } : {}),
+        notes: o.scopeNotes?.trim() || undefined,
+      },
+    })),
   };
   if (!o.hideDiscount) return d;
   const sections = d.sections.map(hideDiscount);
@@ -443,6 +448,7 @@ export function evPdfData(input: EvInput, result: EvResult, settings: Settings, 
         input.siteVisitDone ? SITE_VISIT_NOTES.done : SITE_VISIT_NOTES.pending,
         ...settings.ev.pdf.notes,
       ].join(' '),
+      notes: input.scopeNotes?.trim() || undefined,
     },
     sitePlan,
     rows,

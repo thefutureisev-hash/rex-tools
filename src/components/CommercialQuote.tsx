@@ -1,3 +1,4 @@
+import { ScopeNotes } from './ScopeNotes';
 import { useEffect, useState } from 'react';
 import {
   commercialRate, commercialSolarPrice,
@@ -179,6 +180,8 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
           </div>
           <p className="muted small">Access applies to every option. Take the unit rate from the client's bill (including CCL); the export rate is their SEG or export tariff.</p>
         </section>
+
+        <ScopeNotes value={q.scopeNotes} onChange={(v) => set('scopeNotes', v)} many={q.options.length > 1} />
 
         <section className="card">
           <h2>Discount, VAT &amp; payment terms</h2>

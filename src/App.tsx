@@ -1,3 +1,4 @@
+import { ScopeNotes } from './components/ScopeNotes';
 import { useCallback, useEffect, useState } from 'react';
 import type { Catalog, ExtraInput, Product, Settings, HouseTypeInput, QuoteInput, QuoteResult } from '../shared/types';
 import { calculate, fetchCatalog, fetchSettings, IS_STATIC, uid, uploadMidsummer, type User } from './api';
@@ -259,6 +260,8 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
               <button className="chip" onClick={() => setQuote((q) => ({ ...q, extras: [...q.extras, { id: uid(), description: '', unitCost: 0, qty: 1, per: 'plot' }] }))}>+ Custom</button>
             </div>
           </section>
+
+          <ScopeNotes value={quote.scopeNotes} onChange={(v) => setQuote((q) => ({ ...q, scopeNotes: v }))} />
 
           <section className="card">
             <h2>Discount, VAT &amp; payment terms</h2>

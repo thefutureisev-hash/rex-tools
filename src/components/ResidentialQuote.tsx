@@ -1,3 +1,4 @@
+import { ScopeNotes } from './ScopeNotes';
 import { useEffect, useState } from 'react';
 import { solarPrice, type ResidentialInput, type ResidentialResult } from '../../shared/residential';
 import { ORIENTATION_LABELS } from '../../shared/pricing';
@@ -186,6 +187,8 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
             <button className="chip" onClick={() => set('extras', [...q.extras, { id: uid(), description: '', price: 0 }])}>+ Custom</button>
           </div>
         </section>
+
+        <ScopeNotes value={q.scopeNotes} onChange={(v) => set('scopeNotes', v)} />
 
         <section className="card">
           <h2>Discount, VAT &amp; payment terms</h2>

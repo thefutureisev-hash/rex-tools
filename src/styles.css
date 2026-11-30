@@ -198,3 +198,4 @@ table.saved td { vertical-align: top; }
 .conn-badge.offline { background: #fde68a; color: #78350f; }
 .conn-badge.pending { background: #fef3c7; color: #92400e; }
 .conn-badge.ok { background: #dcfce7; color: #166534; }
+.scope-notes { width: 100%; box-sizing: border-box; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; resize: vertical; background: var(--card); color: inherit; }

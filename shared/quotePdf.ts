@@ -65,6 +65,8 @@ export interface QuoteSection {
     rows: Record<ScopeRow, [string, string]>;
     /** Follows "Final design and pricing: " */
     footnote: string;
+    /** Free text typed by the team, shown under the scope */
+    notes?: string;
   };
   layout?: { line1: string; line2: string; image: { bytes: Uint8Array; type: 'png' | 'jpg' } };
   production?: {
@@ -249,6 +251,24 @@ function drawScope(page: PDFPage, d: QuoteSection, f: Fonts) {
   });
   const foot = wrap(`Final design and pricing: ${d.scope.footnote}`, f.regular, 8, 505);
   foot.slice(0, 2).forEach((l, i) => text(page, l, 42, 652 + i * 11, 8, f.regular, C.faint));
+  if (d.scope.notes?.trim()) drawNotesBlock(page, d.scope.notes, f, 42, 680, 511, 796);
+}
+
+/** "Additional notes" typed by the team: shrinks the text to fit the space, then trims */
+export function drawNotesBlock(page: PDFPage, notes: string, f: Fonts, x: number, top: number, width: number, bottom: number, title = 'Additional notes') {
+  text(page, title, x, top, 9.5, f.bold, C.heading);
+  const y0 = top + 15;
+  for (const size of [8.5, 8, 7.5, 7]) {
+    const lh = size * 1.35;
+    const lines = wrap(notes.trim(), f.regular, size, width);
+    const fits = Math.floor((bottom - y0) / lh);
+    if (lines.length <= fits || size === 7) {
+      const shown = lines.slice(0, fits);
+      if (lines.length > fits) shown[fits - 1] = `${shown[fits - 1].replace(/\s*\S*$/, '')} …`;
+      shown.forEach((l, i) => text(page, l, x, y0 + i * lh, size, f.regular, C.value));
+      return;
+    }
+  }
 }
 
 async function drawLayout(page: PDFPage, l: NonNullable<QuoteSection['layout']>, f: Fonts, doc: PDFDocument) {

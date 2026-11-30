@@ -104,6 +104,8 @@ export interface QuoteInput {
   hideDiscount?: boolean;
   /** A site visit has been done: the quote is final, subject to DNO */
   siteVisitDone?: boolean;
+  /** Optional free text added to the scope of works on the PDF */
+  scopeNotes?: string;
   vatRate: number;
   /** Override the automatic multi-plot labour discount (percent); null = automatic */
   labourDiscountPct?: number | null;

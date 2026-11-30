@@ -1,7 +1,7 @@
 import fontkit from '@pdf-lib/fontkit';
 import { PDFDocument, type PDFPage, rgb } from 'pdf-lib';
 import {
-  C, type Fonts, hex, hline, money, pageTop, type PdfAssets, text, wrap,
+  C, drawNotesBlock, type Fonts, hex, hline, money, pageTop, type PdfAssets, text, wrap,
 } from './quotePdf';
 
 /**
@@ -41,6 +41,8 @@ export interface EvPdfData {
     summary: { heading: string; text: string }[];
     works: string[];
     assumptions: string;
+    /** Free text typed by the team */
+    notes?: string;
   };
   sitePlan?: { bytes: Uint8Array; type: 'png' | 'jpg' };
   rows: { description: string; detail?: string; qty: number; amount: number }[];
@@ -125,10 +127,15 @@ function paragraphs(page: PDFPage, items: { text: string; font: Fonts[keyof Font
 function drawScope(page: PDFPage, d: EvPdfData, f: Fonts) {
   const s = d.scope;
   paragraphs(page, s.intro.map((t) => ({ text: t, font: f.medium, size: 8, color: hex('#3f4f47'), gap: 6 })), 61, 190, 458, 308);
-  paragraphs(page, s.summary.flatMap((x) => [
+  // Typed notes go after the warranty if they fit there, otherwise under the "Works Included" box
+  const note = s.notes?.trim();
+  const height = (items: { text: string }[]) => items.reduce((n, x) => n + 10.6 + wrap(x.text, f.regular, 7.8, 460).length * 10.3 + 8, 0);
+  const inMiddle = !!note && 348 + height([...s.summary, { text: note }]) <= 486;
+  paragraphs(page, [...s.summary, ...(inMiddle ? [{ heading: 'Additional notes', text: note! }] : [])].flatMap((x) => [
     { text: x.heading, font: f.medium, size: 8, color: C.ink, gap: 2 },
     { text: x.text, font: f.regular, size: 7.8, color: grey, gap: 8 },
   ]), 61, 348, 460, 486);
+  if (note && !inMiddle) drawNotesBlock(page, note, f, 61, 716, 470, 798);
   let y = paragraphs(page, s.works.map((t) => ({ text: t, font: f.regular, size: 8, color: grey, gap: 6 })), 61, 534, 470, 640);
   y += 2;
   text(page, 'Assumptions / Exclusions', 61, y, 8, f.medium, C.ink);

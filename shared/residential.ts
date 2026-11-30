@@ -67,6 +67,8 @@ export interface ResidentialInput {
   hideDiscount?: boolean;
   /** A site visit has been done: the quote is final, subject to DNO */
   siteVisitDone?: boolean;
+  /** Optional free text added to the scope of works on the PDF */
+  scopeNotes?: string;
   vatRate: number;
   /** Manual internal cost per line, by line key */
   costOverrides?: Record<string, number>;
