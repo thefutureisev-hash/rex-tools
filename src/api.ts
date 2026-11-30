@@ -52,6 +52,7 @@ export const changeOwnPassword = (current: string, password: string) => api('/ap
 export const listUsers = () => api<User[]>('/api/users');
 export const addUser = (d: { name: string; email: string; role: User['role']; password: string }) => api<User>('/api/users', { json: d });
 export const removeUser = (id: string) => api(`/api/users/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const setUserRole = (id: string, role: User['role']) => api<User>(`/api/users/${encodeURIComponent(id)}/role`, { json: { role } });
 export const resetPassword = (id: string, password: string) => api(`/api/users/${encodeURIComponent(id)}/password`, { json: { password } });
 
 // ---------- pricing ----------

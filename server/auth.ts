@@ -234,6 +234,32 @@ export async function removeUser(req: Request, res: Response) {
   res.json({ ok: true });
 }
 
+/** Admin switches someone between staff and admin. */
+export async function setRole(req: Request, res: Response) {
+  const role = req.body?.role;
+  if (role !== 'admin' && role !== 'staff') {
+    res.status(400).json({ error: 'Role must be admin or staff.' });
+    return;
+  }
+  const users = await loadUsers();
+  const target = users.find((u) => u.id === req.params.id);
+  if (!target) {
+    res.status(404).json({ error: 'User not found.' });
+    return;
+  }
+  if (target.id === req.user!.id && role !== 'admin') {
+    res.status(400).json({ error: "You can't remove your own admin access; ask another admin." });
+    return;
+  }
+  if (target.role === 'admin' && role === 'staff' && users.filter((u) => u.role === 'admin').length === 1) {
+    res.status(400).json({ error: 'Keep at least one admin.' });
+    return;
+  }
+  target.role = role;
+  await saveUsers(users);
+  res.json(toPublic(target));
+}
+
 /** Admin sets a new password for someone, or a user changes their own (needs the current one). */
 export async function setPassword(req: Request, res: Response) {
   const users = await loadUsers();

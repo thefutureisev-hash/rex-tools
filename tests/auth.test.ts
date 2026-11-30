@@ -102,6 +102,21 @@ describe('login', () => {
     expect((await call('/api/references/next')).status).toBe(401);
   });
 
+  it('lets an admin switch someone between staff and admin without removing them', async () => {
+    const add = await call('/api/users', { json: { name: 'Kim', email: 'kim@example.com', role: 'staff', password: 'staff-password-3' }, cookie: admin });
+    const kimId = add.body.id;
+    const kim = (await call('/api/auth/login', { json: { email: 'kim@example.com', password: 'staff-password-3' } })).cookie!;
+    expect((await call('/api/users', { cookie: kim })).status).toBe(403);
+    expect((await call(`/api/users/${kimId}/role`, { json: { role: 'admin' }, cookie: admin })).body.role).toBe('admin');
+    expect((await call('/api/users', { cookie: kim })).status).toBe(200); // takes effect straight away
+    expect((await call(`/api/users/${kimId}/role`, { json: { role: 'staff' }, cookie: admin })).body.role).toBe('staff');
+    expect((await call('/api/users', { cookie: kim })).status).toBe(403);
+    expect((await call(`/api/users/${kimId}/role`, { json: { role: 'admin' }, cookie: kim })).status).toBe(403);
+    const me = (await call('/api/auth/me', { cookie: admin })).body.user;
+    expect((await call(`/api/users/${me.id}/role`, { json: { role: 'staff' }, cookie: admin })).status).toBe(400);
+    expect((await call(`/api/users/${kimId}/role`, { json: { role: 'owner' }, cookie: admin })).status).toBe(400);
+  });
+
   it('never returns password hashes', async () => {
     const r = await call('/api/users', { cookie: admin });
     expect(JSON.stringify(r.body)).not.toMatch(/hash|salt/);

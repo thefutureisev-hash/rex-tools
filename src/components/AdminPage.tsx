@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
-  addUser, changeOwnPassword, getDataStatus, listUsers, removeEvSupplierList, removeSupplierList, removeUser, resetPassword, uploadExtraProducts, uploadEvPriceList, uploadMidsummer, uploadPriceList, uploadTemplate,
+  addUser, changeOwnPassword, getDataStatus, listUsers, removeEvSupplierList, removeSupplierList, removeUser, resetPassword, setUserRole, uploadExtraProducts, uploadEvPriceList, uploadMidsummer, uploadPriceList, uploadTemplate,
   type DataStatus, type User,
 } from '../api';
 import { ConfirmButton } from './ConfirmButton';
@@ -57,7 +57,22 @@ export function AdminPage({ me, onDataChanged }: { me: User; onDataChanged: () =
                   <tr key={u.id}>
                     <td>{u.name}{u.id === me.id ? ' (you)' : ''}</td>
                     <td>{u.email}</td>
-                    <td>{u.role === 'admin' ? 'Admin' : 'Staff'}</td>
+                    <td>
+                      {u.id === me.id ? 'Admin' : (
+                        <select
+                          className="role-select"
+                          aria-label={`Role for ${u.name}`}
+                          value={u.role}
+                          onChange={(e) => {
+                            const role = e.target.value as User['role'];
+                            run(() => setUserRole(u.id, role), `${u.name} is now ${role === 'admin' ? 'an admin' : 'staff'}.`);
+                          }}
+                        >
+                          <option value="staff">Staff</option>
+                          <option value="admin">Admin</option>
+                        </select>
+                      )}
+                    </td>
                     <td className="n"><div className="actions">
                       {resetFor?.id === u.id ? (
                         <form className="inline" onSubmit={(e) => { e.preventDefault(); run(() => resetPassword(u.id, resetFor.password), `New password set for ${u.name}.`).then(() => setResetFor(null)); }}>

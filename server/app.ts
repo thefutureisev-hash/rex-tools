@@ -5,7 +5,7 @@ import { priceCommercial, type CommercialInput } from '../shared/commercial';
 import { priceResidential, type ResidentialInput } from '../shared/residential';
 import type { QuoteInput } from '../shared/types';
 import {
-  addUser, listUsers, login, logout, me, removeUser, requireAdmin, requireUser, setPassword, setup,
+  addUser, listUsers, login, logout, me, removeUser, requireAdmin, requireUser, setPassword, setRole, setup,
 } from './auth';
 import { checkTemplate } from '../shared/quotePdf';
 import { checkEvTemplate, EV_TEMPLATE } from '../shared/evPdf';
@@ -117,6 +117,7 @@ app.get('/api/users', requireAdmin, listUsers);
 app.post('/api/users', requireAdmin, addUser);
 app.delete('/api/users/:id', requireAdmin, removeUser);
 app.post('/api/users/:id/password', requireAdmin, setPassword);
+app.post('/api/users/:id/role', requireAdmin, setRole);
 
 // What data is currently loaded on the server
 app.get('/api/admin/data-status', requireAdmin, async (_req, res) => {

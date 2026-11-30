@@ -231,3 +231,4 @@ a.button:hover { filter: brightness(1.1); }
 .materials-table input.unit { width: 60px; }
 .materials-table td.n input { width: 80px; text-align: right; }
 select.add-material { width: auto; max-width: 100%; }
+.role-select { width: auto; padding: 4px 8px; }

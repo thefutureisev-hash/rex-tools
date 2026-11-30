@@ -24,19 +24,27 @@ const src = process.argv[2];
 if (!src) throw new Error('Usage: prepare-template.mts <template.pdf> [solar|ev]');
 const kind = process.argv[3] ?? 'solar';
 const T = kind === 'ev'
-  ? { id: EV_TEMPLATE.id, pageCount: EV_TEMPLATE.pageCount, patches: EV_TEMPLATE.patches, file: EV_TEMPLATE.file }
-  : { id: TEMPLATE.id, pageCount: 11, patches: TEMPLATE.patches, file: 'templates/solar-quote-template.pdf' };
+  ? { id: EV_TEMPLATE.id, pageCount: EV_TEMPLATE.pageCount, patches: EV_TEMPLATE.patches, removeText: EV_TEMPLATE.removeText, file: EV_TEMPLATE.file }
+  : { id: TEMPLATE.id, pageCount: 11, patches: TEMPLATE.patches, removeText: {} as Record<number, number[][]>, file: 'templates/solar-quote-template.pdf' };
 const work = await mkdtemp(path.join(tmpdir(), 'rex-template-'));
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-const doc = await PDFDocument.load(await readFile(src));
+// First take the placeholder text out of the patched areas, so it isn't left hidden in the file
+const clean = path.join(work, 'clean.pdf');
+const areas: Record<string, number[][]> = {};
+for (const [i, boxes] of Object.entries(T.patches)) areas[i] = [...Object.values(boxes)];
+for (const [i, boxes] of Object.entries(T.removeText)) areas[i] = [...(areas[i] ?? []), ...boxes];
+await writeFile(path.join(work, 'areas.json'), JSON.stringify(areas));
+execFileSync('python3', ['-I', path.join(here, 'redact_text.py'), src, clean, path.join(work, 'areas.json')], { stdio: 'inherit' });
+
+const doc = await PDFDocument.load(await readFile(clean));
 const pages = doc.getPages();
 if (pages.length !== T.pageCount) console.warn(`Expected ${T.pageCount} pages, found ${pages.length}: check the template layout.`);
 
 for (const [index, boxes] of Object.entries(T.patches)) {
   const i = Number(index);
   const png = path.join(work, `page-${i}`);
-  execFileSync('pdftoppm', ['-r', '300', '-png', '-f', String(i + 1), '-l', String(i + 1), '-singlefile', src, png]);
+  execFileSync('pdftoppm', ['-r', '300', '-png', '-f', String(i + 1), '-l', String(i + 1), '-singlefile', clean, png]);
   const regions = Object.entries(boxes).map(([name, box]) => ({ name: `p${i}-${name}`, box }));
   await writeFile(path.join(work, `regions-${i}.json`), JSON.stringify(regions));
   execFileSync('python3', ['-I', path.join(here, 'template_patches.py'), `${png}.png`, work, path.join(work, `regions-${i}.json`)], { stdio: 'inherit' });

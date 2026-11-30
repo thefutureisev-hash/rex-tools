@@ -29,6 +29,8 @@ export const EV_TEMPLATE = {
     9: { num: [540, 780, 557, 794] },
     10: { num: [535, 780, 557, 794] },
   } as Record<number, Record<string, Box>>,
+  /** Placeholder text to remove where no patch is needed (e.g. a sample row half under a box) */
+  removeText: { 6: [[42, 583, 330, 604]] } as Record<number, Box[]>,
 };
 
 export interface EvPdfData {
