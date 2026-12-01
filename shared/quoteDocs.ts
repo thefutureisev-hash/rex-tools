@@ -4,7 +4,7 @@ import type { QuotePdfData, QuoteSection, ScopeRow } from './quotePdf';
 import type { CommercialInput, CommercialResult } from './commercial';
 import { isThreePhase, priceEvOptions, type EvAddOnResult, type EvInput, type EvMaterials, type EvResult } from './ev';
 import type { EvPdfData } from './evPdf';
-import type { EvCommercialInput, EvCommercialResult } from './evCommercial';
+import { priceEvCommercialOptions, type EvCommercialInput, type EvCommercialParts, type EvCommercialResult } from './evCommercial';
 import type { ResidentialInput, ResidentialResult } from './residential';
 import type { Catalog, Orientation, PaymentStage, Product, QuoteInput, QuoteResult, RoofType, Settings } from './types';
 
@@ -580,27 +580,83 @@ export function evPdfData(input: EvInput, result: EvResult, settings: Settings, 
   };
 }
 
-/** Commercial EV: one costing, on the EV template */
+/** Commercial EV: a costing per option, on the EV template; items listed, only the totals priced */
 export function evCommercialPdfData(input: EvCommercialInput, result: EvCommercialResult, settings: Settings, sitePlan?: Image, date = new Date()): EvPdfData {
-  const n = result.chargers;
+  const ev = settings.ev;
   const phase = input.phase === 3 ? 'three-phase' : 'single-phase';
   const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0] ?? '');
-  const chargers = list(result.chargerLines.filter((l) => l.charger).map((l) => `${l.qty} × ${l.charger!.brand} ${l.charger!.power} kW smart charger${l.qty > 1 ? 's' : ''}`)) || 'EV chargers';
+  const chargersText = (r: EvCommercialResult) => list(r.chargerLines.filter((l) => l.charger).map((l) => `${l.qty} × ${l.charger!.brand} ${l.charger!.power} kW smart charger${l.qty > 1 ? 's' : ''}`)) || 'EV chargers';
   const mounting = input.mounting === 'post' ? 'post mounted' : input.mounting === 'mixed' ? 'wall and post mounted' : 'wall mounted';
-  const others = input.other.filter((o) => o.description).map((o) => o.description);
   const address = input.client.address;
   const until = new Date(date.getTime() + settings.pdf.validityDays * 86_400_000);
+  const others = priceEvCommercialOptions(input, ev, settings.evCommercial);
+  const mainName = input.name || 'Option A';
+  const optionParts = (id: string | null): EvCommercialParts => {
+    const o = id ? (input.options ?? []).find((x) => x.id === id) : null;
+    return o ?? input;
+  };
 
-  let rows = result.lines.map((l) => ({ description: l.description, detail: l.detail, qty: l.qty, amount: l.amount }));
-  let { subtotal, discount, vat, gross: total, payments } = result;
-  if (input.hideDiscount && discount && subtotal) {
-    const factor = (subtotal - discount) / subtotal;
-    rows = rows.map((x) => ({ ...x, amount: Math.round(x.amount * factor * 100) / 100 }));
-    subtotal = Math.round(rows.reduce((s, x) => s + x.amount, 0) * 100) / 100;
-    discount = 0;
-    total = Math.round((subtotal + vat) * 100) / 100;
-    payments = payments.map((p) => ({ ...p, amount: Math.round(total * p.pct) / 100 }));
-  }
+  // Rows: each charger, each material (with its quantity), labour, groundworks and other costs
+  const MAX_ROWS = 10;
+  type Row = { description: string; detail?: string; qty: number | string; amount: number };
+  const itemRows = (r: EvCommercialResult, parts: EvCommercialParts): Row[] => {
+    const rows: Row[] = r.lines.map((l) => ({ description: l.description, detail: l.detail, qty: l.qty, amount: l.amount }));
+    const items = parts.materials.filter((m) => m.name && m.qty);
+    const at = rows.findIndex((x) => x.description === 'Installation materials');
+    if (at < 0 || !items.length) return rows;
+    const room = MAX_ROWS - (rows.length - 1);
+    const fmt = (m: (typeof items)[number]): Row => ({ description: m.name, qty: !m.unit || m.unit === 'each' ? m.qty : `${m.qty} ${m.unit}`, amount: 0 });
+    const listed = items.length <= room
+      ? items.map(fmt)
+      : [...items.slice(0, Math.max(0, room - 1)).map(fmt), {
+          description: 'Further installation materials',
+          detail: items.slice(Math.max(0, room - 1)).map((m) => m.name).join(', '),
+          qty: 1, amount: 0,
+        }];
+    return [...rows.slice(0, at), ...listed, ...rows.slice(at + 1)];
+  };
+  const costing = (r: EvCommercialResult, parts: EvCommercialParts) => {
+    let { subtotal, discount, vat, gross: total, payments } = r;
+    // Rows show no prices, so a hidden discount just comes off the subtotal
+    if (input.hideDiscount && discount && subtotal) {
+      subtotal = Math.round((subtotal - discount) * 100) / 100;
+      discount = 0;
+      total = Math.round((subtotal + vat) * 100) / 100;
+      payments = payments.map((p) => ({ ...p, amount: Math.round(total * p.pct) / 100 }));
+    }
+    return { rows: itemRows(r, parts), subtotal, discount, vatRate: input.vatRate, vat, total, payments };
+  };
+  const main = costing(result, input);
+  const label = (name: string, relation: 'alternative' | 'addition') => (relation === 'addition' ? `${name} (in addition)` : `${name} (alternative to ${mainName})`);
+  const moreCostings = others.map((o) => ({ ...costing(o, optionParts(o.id)), costingLabel: `${label(o.name, o.relation)}: ${chargersText(o)}` }));
+
+  const comparison = () => {
+    if (!others.length) return undefined;
+    const all = [{ name: mainName, relation: 'main' as const, r: result as EvCommercialResult, parts: input as EvCommercialParts }, ...others.map((o) => ({ name: o.name, relation: o.relation, r: o as EvCommercialResult, parts: optionParts(o.id) }))];
+    const totals = all.map((x) => costing(x.r, x.parts));
+    const adds = all.map((x, i) => ({ ...x, total: totals[i] })).filter((x) => x.relation === 'addition');
+    const gbp2 = (n: number) => `£${n.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return {
+      columns: all.map((x) => (x.relation === 'addition' ? `${x.name} (in addition)` : x.name)),
+      rows: [
+        { label: 'Chargers', values: all.map((x) => chargersText(x.r)) },
+        { label: 'Groundworks', values: all.map((x) => (x.r.costs.groundworks ? 'Included' : '—')) },
+        { label: 'Price ex VAT', values: totals.map((c) => gbp2(c.subtotal - c.discount)) },
+        { label: `VAT (${input.vatRate}%)`, values: totals.map((c) => gbp2(c.vat)) },
+        { label: 'Total inc. VAT', values: totals.map((c) => gbp2(c.total)), strong: true },
+        ...adds.map((a) => ({
+          label: `Total with ${a.name}, inc. VAT`,
+          values: all.map((x, i) => (x.relation === 'addition' ? '—' : gbp2(totals[i].total + a.total.total))),
+          strong: true,
+        })),
+      ],
+      notes: adds.length ? [`${adds.map((a) => a.name).join(' and ')} can be added to any of the other options; the "Total with" rows show the combined price.`] : [],
+    };
+  };
+
+  const chargers = chargersText(result);
+  const ground = result.costs.groundworks ? result.lines.find((l) => l.description === 'Groundworks')?.detail : undefined;
+  const otherWorks = input.other.filter((o) => o.description).map((o) => o.description);
   return {
     clientName: input.client.company || input.client.contact,
     address,
@@ -613,9 +669,10 @@ export function evCommercialPdfData(input: EvCommercialInput, result: EvCommerci
         input.newBoard
           ? `A new ${phase} distribution board will be installed to serve the charging circuits.`
           : 'The circuits will be served from the existing distribution board, which is assumed to have the capacity and space required.',
+        ...(others.length ? [`This describes ${mainName}; ${others.map((o) => `${o.name} (${o.relation === 'addition' ? 'in addition' : 'alternative'})`).join(' and ')} ${others.length > 1 ? 'are' : 'is'} priced on the following cost pages.`] : []),
       ],
       summary: [
-        { heading: 'Project summary', text: `Supply & install of ${chargers}, ${mounting}${result.costs.groundworks ? ', with groundworks' : ''}${others.length ? `, plus: ${others.join('; ')}` : ''}.` },
+        { heading: 'Project summary', text: `Supply & install of ${chargers}, ${mounting}${ground ? ', with groundworks' : ''}${otherWorks.length ? `, plus: ${otherWorks.join('; ')}` : ''}.` },
         { heading: 'Electrical works', text: `Dedicated circuits with cabling, containment, protection and isolation${input.newBoard ? `, a new ${phase} distribution board` : ''}, testing, commissioning, certification and notification to the DNO.` },
         { heading: 'Warranty', text: 'All our works are guaranteed for 2 years from date of completion of installation; EV charging units covered by 3 years manufacturer warranty.' },
       ],
@@ -623,25 +680,23 @@ export function evCommercialPdfData(input: EvCommercialInput, result: EvCommerci
         `Supply and installation of ${chargers}, ${mounting}.`,
         'Dedicated circuits with cabling, containment, protection and isolation.',
         ...(input.newBoard ? [`New ${phase} distribution board.`] : []),
-        ...(result.costs.groundworks ? [`Groundworks: ${result.lines.find((l) => l.description === 'Groundworks')?.detail ?? 'trenching, ducting and reinstatement'}.`] : []),
-        ...others.map((x) => `${x}.`),
-        `Testing, commissioning, certification, app set-up and handover of ${n === 1 ? 'the charger' : `all ${n} chargers`}.`,
+        ...(ground ? [`Groundworks: ${ground}.`] : []),
+        ...otherWorks.map((x) => `${x}.`),
+        `Testing, commissioning, certification, app set-up and handover of ${result.chargers === 1 ? 'the charger' : `all ${result.chargers} chargers`}.`,
         'DNO notification.',
       ],
       assumptions: [input.estimate ? SITE_VISIT_NOTES.pending : SITE_VISIT_NOTES.done, ...settings.evCommercial.pdf.notes].join(' '),
       notes: input.scopeNotes?.trim() || undefined,
     },
     sitePlan,
-    rows,
-    subtotal,
-    discount,
-    vatRate: input.vatRate,
-    vat,
-    total,
+    ...main,
+    listOnly: true,
+    costingLabel: others.length ? `${mainName}: ${chargers}` : undefined,
+    moreCostings,
+    comparison: comparison(),
     pricingNotes: [
       `This quotation is valid for ${settings.pdf.validityDays} days, until ${longDate(until)}.`,
       input.estimate ? 'Prepared without a site visit; the price may vary slightly once a visit has been carried out.' : 'Final price, subject to DNO approval.',
     ],
-    payments,
   };
 }

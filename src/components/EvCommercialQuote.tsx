@@ -1,7 +1,7 @@
 import { SearchSelect } from './SearchSelect';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { chargerBand } from '../../shared/ev';
-import { groundworksCost, priceEvCommercial, type EvChargerLine, type EvCommercialInput, type EvGroundworks, type EvLabourLine } from '../../shared/evCommercial';
+import { groundworksCost, partsOf, priceEvCommercial, priceEvCommercialOptions, type EvChargerLine, type EvCommercialInput, type EvCommercialOption, type EvCommercialParts, type EvGroundworks, type EvLabourLine } from '../../shared/evCommercial';
 import { evCommercialPdfData } from '../../shared/quoteDocs';
 import { makePriceLock, type Settings } from '../../shared/types';
 import { money, num, uid } from '../api';
@@ -45,6 +45,7 @@ function loadDraft(): EvCommercialInput {
 export function EvCommercialQuote({ settings, incoming }: { settings: Settings | null; incoming?: IncomingQuote | null }) {
   const [q, setQ] = useState<EvCommercialInput>(loadDraft);
   const [internal, setInternal] = useState(true);
+  const [active, setActive] = useState<string>('main');
   const saving = useQuoteSaving('ev-commercial');
   const [image, setImage] = useState<{ bytes: Uint8Array; type: 'png' | 'jpg'; name?: string } | null>(null);
   // A saved quote is priced with the settings it was saved with
@@ -57,6 +58,7 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
     if (!inc) return;
     setQ({ ...blank(settings), ...(inc.input as EvCommercialInput) });
     setImage(inc.images.sitePlan ?? null);
+    setActive('main');
     saving.opened(inc.id);
   }, [incoming?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(q)); } catch { /* ignore */ } }, [q]);
@@ -69,17 +71,35 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
   }, [settings]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const result = useMemo(() => (ev && s ? priceEvCommercial(q, ev, s) : null), [q, ev, s]);
+  const optionResults = useMemo(() => (ev && s ? priceEvCommercialOptions(q, ev, s) : []), [q, ev, s]);
   const set = <K extends keyof EvCommercialInput>(k: K, v: EvCommercialInput[K]) => setQ((x) => ({ ...x, [k]: v }));
+  // Which option the costing sections are editing: the main one, or a further option
+  const options = q.options ?? [];
+  const activeOption = options.find((o) => o.id === active) ?? null;
+  const cur: EvCommercialParts = activeOption ?? q;
+  const setPart = <K extends keyof EvCommercialParts>(k: K, v: EvCommercialParts[K]) => setQ((x) => (
+    activeOption ? { ...x, options: (x.options ?? []).map((o) => (o.id === activeOption.id ? { ...o, [k]: v } : o)) } : { ...x, [k]: v }
+  ));
+  const setOption = (id: string, o: Partial<EvCommercialOption>) => set('options', options.map((x) => (x.id === id ? { ...x, ...o } : x)));
+  const LETTERS = 'BCDEFGH';
+  const addOption = () => {
+    const id = uid();
+    set('options', [...options, { ...partsOf(cur), id, name: `Option ${LETTERS[options.length] ?? options.length + 2}`, relation: 'alternative' }]);
+    setActive(id);
+  };
+  const view = (activeOption ? optionResults.find((x) => x.id === activeOption.id) : null) ?? result;
+  const mainName = q.name || 'Option A';
+  const activeName = activeOption ? activeOption.name : mainName;
   const setClient = (k: keyof EvCommercialInput['client'], v: string) => setQ((x) => ({ ...x, client: { ...x.client, [k]: v } }));
-  const setCharger = (id: string, c: Partial<EvChargerLine>) => set('chargers', q.chargers.map((x) => (x.id === id ? { ...x, ...c } : x)));
-  const setLabour = (id: string, c: Partial<EvLabourLine>) => set('labour', q.labour.map((x) => (x.id === id ? { ...x, ...c } : x)));
-  const ground = q.groundworks ?? [];
-  const setGround = (id: string, c: Partial<EvGroundworks>) => set('groundworks', ground.map((x) => (x.id === id ? { ...x, ...c } : x)));
+  const setCharger = (id: string, c: Partial<EvChargerLine>) => setPart('chargers', cur.chargers.map((x) => (x.id === id ? { ...x, ...c } : x)));
+  const setLabour = (id: string, c: Partial<EvLabourLine>) => setPart('labour', cur.labour.map((x) => (x.id === id ? { ...x, ...c } : x)));
+  const ground = cur.groundworks ?? [];
+  const setGround = (id: string, c: Partial<EvGroundworks>) => setPart('groundworks', ground.map((x) => (x.id === id ? { ...x, ...c } : x)));
   const addGround = () => {
     const sf = s?.surfaces[0];
-    set('groundworks', [...ground, { id: uid(), surface: sf?.id ?? 'grass', method: 'perMetre', metres: 0, rate: sf?.ratePerMetre ?? 0, cost: 0 }]);
+    setPart('groundworks', [...ground, { id: uid(), surface: sf?.id ?? 'grass', method: 'perMetre', metres: 0, rate: sf?.ratePerMetre ?? 0, cost: 0 }]);
   };
-  const setOther = (id: string, c: { description?: string; cost?: number }) => set('other', q.other.map((x) => (x.id === id ? { ...x, ...c } : x)));
+  const setOther = (id: string, c: { description?: string; cost?: number }) => setPart('other', cur.other.map((x) => (x.id === id ? { ...x, ...c } : x)));
   const quoteNo = useQuoteNumber(q, setQ, (x) => x.reference, (x, reference) => ({ ...x, reference }));
   const pdfQuote = useRef(q);
   const lockPrices = (qq: EvCommercialInput): EvCommercialInput => (qq.priceLock || !settings ? qq : { ...qq, priceLock: makePriceLock(settings) });
@@ -98,7 +118,7 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
         <section className="card">
           <div className="card-head">
             <h2>Client</h2>
-            <ConfirmButton label="New quote" confirmLabel="Click again to clear" onConfirm={() => { setQ(blank(settings)); setImage(null); saving.reset(); }} />
+            <ConfirmButton label="New quote" confirmLabel="Click again to clear" onConfirm={() => { setQ(blank(settings)); setImage(null); setActive('main'); saving.reset(); }} />
           </div>
           <div className="grid">
             <label>Company<input value={q.client.company} onChange={(e) => setClient('company', e.target.value)} /></label>
@@ -146,8 +166,49 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
         </section>
 
         <section className="card">
-          <h2>Chargers</h2>
-          {q.chargers.map((l) => {
+          <div className="card-head">
+            <h2>Options</h2>
+            {options.length > 0 && !activeOption && (
+              <label className="inline-name">Name<input value={q.name ?? ''} placeholder="Option A" onChange={(e) => set('name', e.target.value)} /></label>
+            )}
+          </div>
+          <div className="option-tabs">
+            <button type="button" className={!activeOption ? 'on' : ''} onClick={() => setActive('main')}>{mainName}{result ? ` · ${money(result.net)}` : ''}</button>
+            {options.map((o) => {
+              const r = optionResults.find((x) => x.id === o.id);
+              return (
+                <button type="button" key={o.id} className={activeOption?.id === o.id ? 'on' : ''} onClick={() => setActive(o.id)}>
+                  {o.name} {o.relation === 'addition' ? '(+)' : '(or)'}{r ? ` · ${money(r.net)}` : ''}
+                </button>
+              );
+            })}
+            <button type="button" className="add" onClick={addOption}>+ Add option</button>
+          </div>
+          {activeOption ? (
+            <div className="option-head">
+              <label>Name<input value={activeOption.name} onChange={(e) => setOption(activeOption.id, { name: e.target.value })} /></label>
+              <div className="seg">
+                <button type="button" className={activeOption.relation === 'alternative' ? 'on' : ''} onClick={() => setOption(activeOption.id, { relation: 'alternative' })}>Alternative (OR)</button>
+                <button type="button" className={activeOption.relation === 'addition' ? 'on' : ''} onClick={() => setOption(activeOption.id, { relation: 'addition' })}>In addition (AND)</button>
+              </div>
+              <ConfirmButton label="Remove option" confirmLabel="Click again to remove" onConfirm={() => { set('options', options.filter((x) => x.id !== activeOption.id)); setActive('main'); }} />
+              <p className="muted small span-all">
+                {activeOption.relation === 'alternative'
+                  ? `Instead of ${mainName}: the chargers, materials, labour, groundworks and other costs below are for this option only.`
+                  : 'On top of whichever option the client chooses: enter only the extra chargers and works.'}
+                {' '}Client, site, discount, VAT and payment terms are shared.
+              </p>
+            </div>
+          ) : (
+            <p className="muted small">
+              Editing <b>{mainName}</b>. "+ Add option" copies the option you're on, so you only change what differs; choose whether it's an <b>alternative</b> (instead) or <b>in addition</b> (on top). Each gets its own cost page in the PDF, plus a comparison page.
+            </p>
+          )}
+        </section>
+
+        <section className="card">
+          <h2>Chargers{options.length > 0 ? ` – ${activeName}` : ''}</h2>
+          {cur.chargers.map((l) => {
             const c = ev.chargers.find((x) => x.id === l.chargerId);
             return (
               <div key={l.id} className="charger-line">
@@ -162,38 +223,38 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
                 </SearchSelect>
                 <input type="number" min={1} title="Number of chargers" value={l.qty || ''} onChange={(e) => setCharger(l.id, { qty: Math.max(0, Math.round(+e.target.value)) })} />
                 <span className="small n">{money((c?.cost ?? 0) * (l.qty || 0))}</span>
-                <button className="link danger" disabled={q.chargers.length < 2} onClick={() => set('chargers', q.chargers.filter((x) => x.id !== l.id))}>✕</button>
+                <button className="link danger" disabled={cur.chargers.length < 2} onClick={() => setPart('chargers', cur.chargers.filter((x) => x.id !== l.id))}>✕</button>
               </div>
             );
           })}
           <div className="chips">
-            <button className="chip" onClick={() => set('chargers', [...q.chargers, { id: uid(), chargerId: q.chargers[q.chargers.length - 1]?.chargerId ?? '', qty: 1 }])}>+ Another charger type</button>
-            {result && <span className="small"><b>{result.chargers}</b> charger{result.chargers === 1 ? '' : 's'} · cost {money(result.costs.chargers)}</span>}
+            <button className="chip" onClick={() => setPart('chargers', [...cur.chargers, { id: uid(), chargerId: cur.chargers[cur.chargers.length - 1]?.chargerId ?? '', qty: 1 }])}>+ Another charger type</button>
+            {view && <span className="small"><b>{view.chargers}</b> charger{view.chargers === 1 ? '' : 's'} · cost {money(view.costs.chargers)}</span>}
           </div>
         </section>
 
         <section className="card">
           <h2>Materials</h2>
           <p className="muted small">Cable, containment, protection, boards, posts… from the materials list on the EV price list, or typed in. One "Installation materials" line on the PDF.</p>
-          <MaterialLines lines={q.materials} onChange={(v) => set('materials', v)} catalogue={ev.materials ?? []} />
-          {result && <p className="small"><b>Materials cost {money(result.costs.materials)}</b></p>}
+          <MaterialLines lines={cur.materials} onChange={(v) => setPart('materials', v)} catalogue={ev.materials ?? []} />
+          {view && <p className="small"><b>Materials cost {money(view.costs.materials)}</b></p>}
         </section>
 
         <section className="card">
           <h2>Labour</h2>
-          {q.labour.length > 0 && (
+          {cur.labour.length > 0 && (
             <div className="scroll-x">
               <table className="lines materials-table">
                 <thead><tr><th>Labour</th><th>Unit</th><th className="n">Qty</th><th className="n">Rate £</th><th className="n">Total</th><th /></tr></thead>
                 <tbody>
-                  {q.labour.map((l) => (
+                  {cur.labour.map((l) => (
                     <tr key={l.id}>
                       <td><input value={l.description} placeholder="e.g. Electrician" onChange={(e) => setLabour(l.id, { description: e.target.value })} /></td>
                       <td><input className="unit" value={l.unit} onChange={(e) => setLabour(l.id, { unit: e.target.value })} /></td>
                       <td className="n"><input type="number" min={0} step="any" value={l.qty || ''} onChange={(e) => setLabour(l.id, { qty: +e.target.value })} /></td>
                       <td className="n"><input type="number" min={0} step="any" value={l.rate || ''} placeholder="£" onChange={(e) => setLabour(l.id, { rate: +e.target.value })} /></td>
                       <td className="n">{money((l.qty || 0) * (l.rate || 0))}</td>
-                      <td><button className="link danger" onClick={() => set('labour', q.labour.filter((x) => x.id !== l.id))}>✕</button></td>
+                      <td><button className="link danger" onClick={() => setPart('labour', cur.labour.filter((x) => x.id !== l.id))}>✕</button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -202,10 +263,10 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
           )}
           <div className="chips">
             {s.labourPresets.map((p) => (
-              <button key={p.description} className="chip" onClick={() => set('labour', [...q.labour, { id: uid(), description: p.description, unit: p.unit, qty: 1, rate: p.rate }])}>+ {p.description} ({p.unit}{p.rate ? ` £${num(p.rate)}` : ''})</button>
+              <button key={p.description} className="chip" onClick={() => setPart('labour', [...cur.labour, { id: uid(), description: p.description, unit: p.unit, qty: 1, rate: p.rate }])}>+ {p.description} ({p.unit}{p.rate ? ` £${num(p.rate)}` : ''})</button>
             ))}
-            <button className="chip" onClick={() => set('labour', [...q.labour, { id: uid(), description: '', unit: 'day', qty: 1, rate: 0 }])}>+ Labour</button>
-            {result && <span className="small"><b>Labour cost {money(result.costs.labour)}</b></span>}
+            <button className="chip" onClick={() => setPart('labour', [...cur.labour, { id: uid(), description: '', unit: 'day', qty: 1, rate: 0 }])}>+ Labour</button>
+            {view && <span className="small"><b>Labour cost {money(view.costs.labour)}</b></span>}
           </div>
         </section>
 
@@ -213,7 +274,7 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
           <div className="card-head">
             <h2>Groundworks</h2>
             <label className="toggle">
-              <input type="checkbox" checked={ground.length > 0} onChange={(e) => (e.target.checked ? addGround() : set('groundworks', []))} /> Groundworks needed
+              <input type="checkbox" checked={ground.length > 0} onChange={(e) => (e.target.checked ? addGround() : setPart('groundworks', []))} /> Groundworks needed
             </label>
           </div>
           {ground.length > 0 && (
@@ -242,14 +303,14 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
                       <label className="inline">Cost £<input type="number" min={0} step="any" value={g.cost || ''} onChange={(e) => setGround(g.id, { cost: +e.target.value })} /></label>
                     )}
                     <span className="small n">{money(groundworksCost(g))}</span>
-                    <button className="link danger" onClick={() => set('groundworks', ground.filter((x) => x.id !== g.id))}>✕</button>
+                    <button className="link danger" onClick={() => setPart('groundworks', ground.filter((x) => x.id !== g.id))}>✕</button>
                     <input className="span-all" placeholder="Note (optional, internal): e.g. car park to bay 3, 600 mm deep" value={g.description ?? ''} onChange={(e) => setGround(g.id, { description: e.target.value })} />
                   </div>
                 );
               })}
               <div className="chips">
                 <button className="chip" onClick={addGround}>+ Another run</button>
-                {result && <span className="small"><b>Groundworks cost {money(result.costs.groundworks)}</b></span>}
+                {view && <span className="small"><b>Groundworks cost {money(view.costs.groundworks)}</b></span>}
               </div>
             </>
           )}
@@ -258,15 +319,15 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
         <section className="card">
           <h2>Other costs</h2>
           <p className="muted small">Subcontractors, hire, supply upgrade, bay markings, signage… Each shows as its own line on the PDF.</p>
-          {q.other.map((o) => (
+          {cur.other.map((o) => (
             <div className="extra other" key={o.id}>
               <input placeholder="Description" value={o.description} onChange={(e) => setOther(o.id, { description: e.target.value })} />
               <input type="number" min={0} placeholder="Cost £" title="Our cost" value={o.cost || ''} onChange={(e) => setOther(o.id, { cost: +e.target.value })} />
-              <button className="link danger" onClick={() => set('other', q.other.filter((y) => y.id !== o.id))}>✕</button>
+              <button className="link danger" onClick={() => setPart('other', cur.other.filter((y) => y.id !== o.id))}>✕</button>
             </div>
           ))}
           <div className="chips">
-            <button className="chip" onClick={() => set('other', [...q.other, { id: uid(), description: '', cost: 0 }])}>+ Other cost</button>
+            <button className="chip" onClick={() => setPart('other', [...cur.other, { id: uid(), description: '', cost: 0 }])}>+ Other cost</button>
           </div>
         </section>
 
@@ -275,28 +336,28 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
           <div className="grid">
             <label className="span2">Add profit as
               <div className="seg">
-                <button type="button" className={q.profit.mode === 'perCharger' ? 'on' : ''} onClick={() => set('profit', { mode: 'perCharger', value: s.profitPerCharger, worksPct: s.worksUpliftPct })}>£ per charger + % on groundworks &amp; other costs</button>
-                <button type="button" className={q.profit.mode === 'margin' ? 'on' : ''} onClick={() => set('profit', { mode: 'margin', value: s.marginPct })}>% uplift on the whole job</button>
+                <button type="button" className={cur.profit.mode === 'perCharger' ? 'on' : ''} onClick={() => setPart('profit', { mode: 'perCharger', value: s.profitPerCharger, worksPct: s.worksUpliftPct })}>£ per charger + % on groundworks &amp; other costs</button>
+                <button type="button" className={cur.profit.mode === 'margin' ? 'on' : ''} onClick={() => setPart('profit', { mode: 'margin', value: s.marginPct })}>% uplift on the whole job</button>
               </div>
             </label>
-            <label>{q.profit.mode === 'margin' ? 'Uplift on cost %' : 'Profit per charger £'}
-              <input type="number" min={0} step="any" value={q.profit.value} onChange={(e) => set('profit', { ...q.profit, value: +e.target.value })} />
+            <label>{cur.profit.mode === 'margin' ? 'Uplift on cost %' : 'Profit per charger £'}
+              <input type="number" min={0} step="any" value={cur.profit.value} onChange={(e) => setPart('profit', { ...cur.profit, value: +e.target.value })} />
             </label>
-            {q.profit.mode === 'perCharger' && (
+            {cur.profit.mode === 'perCharger' && (
               <label>Uplift on groundworks &amp; other costs %
-                <input type="number" min={0} step="any" value={q.profit.worksPct ?? s.worksUpliftPct} onChange={(e) => set('profit', { ...q.profit, worksPct: +e.target.value })} />
+                <input type="number" min={0} step="any" value={cur.profit.worksPct ?? s.worksUpliftPct} onChange={(e) => setPart('profit', { ...cur.profit, worksPct: +e.target.value })} />
               </label>
             )}
           </div>
           <p className="muted small">
-            {q.profit.mode === 'perCharger'
+            {cur.profit.mode === 'perCharger'
               ? 'Simple installs: the £ per charger covers the standard work, and digging or other extra works get their own uplift on top.'
               : 'Complex jobs: the same % is added to every cost, chargers, materials, labour, groundworks and the rest.'}
           </p>
-          {result && result.cost > 0 && (
+          {view && view.cost > 0 && (
             <p className="small">
-              Profit {money(result.plannedProfit)} on cost {money(result.cost)}
-              {' '}= {result.chargers ? `${money(result.plannedProfit / result.chargers)} per charger, ` : ''}{num(result.cost ? (result.plannedProfit / result.cost) * 100 : 0, 1)}% uplift. Minimum £{s.profitPerCharger} per charger.
+              Profit {money(view.plannedProfit)} on cost {money(view.cost)}
+              {' '}= {view.chargers ? `${money(view.plannedProfit / view.chargers)} per charger, ` : ''}{num(view.cost ? (view.plannedProfit / view.cost) * 100 : 0, 1)}% uplift. Minimum £{s.profitPerCharger} per charger.
             </p>
           )}
         </section>
@@ -306,7 +367,7 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
         <section className="card">
           <h2>Discount, VAT &amp; payment terms</h2>
           <div className="grid">
-            <PriceOverrideField value={q.priceOverride} onChange={(v) => set('priceOverride', v)} calculated={result?.net} label="Final price ex VAT (optional)" />
+            <PriceOverrideField value={cur.priceOverride} onChange={(v) => setPart('priceOverride', v)} calculated={view?.net} label={`Final price ex VAT${options.length ? ` for ${activeName}` : ''} (optional)`} />
             <label>Discount
               <div className="row">
                 <input type="number" min={0} value={q.discount.value} onChange={(e) => set('discount', { ...q.discount, value: +e.target.value })} />
@@ -339,11 +400,12 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
             <input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Show cost &amp; profit
           </label>
         </div>
-        {result && (
+        {result && view && (
           <>
+            {options.length > 0 && <p className="small"><b>{activeName}</b>{activeOption ? (activeOption.relation === 'addition' ? ' (in addition)' : ' (alternative)') : ''}</p>}
             <table className="lines">
               <tbody>
-                {result.lines.map((l, i) => (
+                {view.lines.map((l, i) => (
                   <tr key={i}>
                     <td>{l.description}{l.qty > 1 ? ` × ${l.qty}` : ''}</td>
                     <td className="n">{money(l.amount)}</td>
@@ -352,28 +414,44 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
               </tbody>
             </table>
             <div className="totals">
-              {result.discount > 0 && <div><span>Subtotal</span><span>{money(result.subtotal)}</span></div>}
-              {result.discount > 0 && <div className="good"><span>Discount</span><span>−{money(result.discount)}</span></div>}
-              <div><span>Net</span><span>{money(result.net)}</span></div>
-              <div><span>VAT ({q.vatRate}%)</span><span>{money(result.vat)}</span></div>
-              <div className="grand"><span>Total</span><span>{money(result.gross)}</span></div>
+              {view.discount > 0 && <div><span>Subtotal</span><span>{money(view.subtotal)}</span></div>}
+              {view.discount > 0 && <div className="good"><span>Discount</span><span>−{money(view.discount)}</span></div>}
+              <div><span>Net</span><span>{money(view.net)}</span></div>
+              <div><span>VAT ({q.vatRate}%)</span><span>{money(view.vat)}</span></div>
+              <div className="grand"><span>Total</span><span>{money(view.gross)}</span></div>
               {internal && (
                 <div className="internal">
-                  <div className="small muted"><span>Chargers</span><span>{money(result.costs.chargers)}</span></div>
-                  <div className="small muted"><span>Materials</span><span>{money(result.costs.materials)}</span></div>
-                  <div className="small muted"><span>Labour</span><span>{money(result.costs.labour)}</span></div>
-                  {result.costs.groundworks > 0 && <div className="small muted"><span>Groundworks</span><span>{money(result.costs.groundworks)}</span></div>}
-                  <div className="small muted"><span>Other costs</span><span>{money(result.costs.other)}</span></div>
-                  <div><span>Cost</span><span>{money(result.cost)}</span></div>
-                  <div><span>Profit</span><span>{money(result.profit)}</span></div>
-                  <div className="small muted"><span>Per charger · uplift · margin</span><span>{money(result.profitEach)} · {num(result.upliftPct, 1)}% · {num(result.profitPct, 1)}%</span></div>
+                  <div className="small muted"><span>Chargers</span><span>{money(view.costs.chargers)}</span></div>
+                  <div className="small muted"><span>Materials</span><span>{money(view.costs.materials)}</span></div>
+                  <div className="small muted"><span>Labour</span><span>{money(view.costs.labour)}</span></div>
+                  {view.costs.groundworks > 0 && <div className="small muted"><span>Groundworks</span><span>{money(view.costs.groundworks)}</span></div>}
+                  <div className="small muted"><span>Other costs</span><span>{money(view.costs.other)}</span></div>
+                  <div><span>Cost</span><span>{money(view.cost)}</span></div>
+                  <div><span>Profit</span><span>{money(view.profit)}</span></div>
+                  <div className="small muted"><span>Per charger · uplift · margin</span><span>{money(view.profitEach)} · {num(view.upliftPct, 1)}% · {num(view.profitPct, 1)}%</span></div>
                 </div>
               )}
             </div>
+            {optionResults.length > 0 && (
+              <>
+                <h3>Options</h3>
+                <table className="lines">
+                  <tbody>
+                    <tr><td>{mainName} (main)</td><td className="n">{money(result.gross)}</td></tr>
+                    {optionResults.map((o) => (
+                      <tr key={o.id}>
+                        <td>{o.name} {o.relation === 'addition' ? '(in addition)' : '(alternative)'}</td>
+                        <td className="n">{o.relation === 'addition' ? `+ ${money(o.gross)}` : money(o.gross)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
             <h3>Payment schedule</h3>
             <table className="lines">
               <tbody>
-                {result.payments.map((p) => <tr key={p.label}><td>{p.pct}% · {p.label}</td><td className="n">{money(p.amount)}</td></tr>)}
+                {view.payments.map((p) => <tr key={p.label}><td>{p.pct}% · {p.label}</td><td className="n">{money(p.amount)}</td></tr>)}
               </tbody>
             </table>
             <SaveBar saving={saving} content={async () => {
@@ -393,7 +471,7 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
               }}
               onGenerated={() => { const c = content(pdfQuote.current); if (c) saving.save(c, { pdf: true }); }}
             />
-            {result.warnings.map((w) => <p key={w} className="warn">{w}</p>)}
+            {view.warnings.map((w) => <p key={w} className="warn">{w}</p>)}
           </>
         )}
       </aside>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import settingsJson from '../data/settings.json';
-import { priceEvCommercial, type EvCommercialInput } from '../shared/evCommercial';
+import { partsOf, priceEvCommercial, priceEvCommercialOptions, type EvCommercialInput } from '../shared/evCommercial';
 import { evCommercialPdfData } from '../shared/quoteDocs';
 import type { Settings } from '../shared/types';
 
@@ -91,5 +91,31 @@ describe('commercial EV pricing', () => {
     expect(d.total).toBe(r.gross);
     expect(d.scope.works.join(' ')).toContain('Groundworks');
     expect(d.scope.works.join(' ')).toContain('New three-phase distribution board');
+  });
+
+  it('prices options with their own parts and lists items on the PDF', () => {
+    const input: EvCommercialInput = {
+      ...base,
+      options: [
+        { ...partsOf(base), id: 'b', name: 'Option B', relation: 'alternative', chargers: [{ id: 'c', chargerId: 'easee-22', qty: 6 }] },
+        { ...partsOf(base), id: 'c', name: 'Option C', relation: 'addition', chargers: [{ id: 'c', chargerId: 'easee-22', qty: 2 }], materials: [], labour: [], other: [] },
+      ],
+    };
+    const main = priceEvCommercial(input, ev, s);
+    const [b, c] = priceEvCommercialOptions(input, ev, s);
+    expect(main.chargers).toBe(4);
+    expect(b.chargers).toBe(6);
+    expect(b.cost).toBe(main.cost + charger.cost * 2);
+    expect(c.relation).toBe('addition');
+    expect(c.cost).toBe(charger.cost * 2);
+
+    const d = evCommercialPdfData(input, main, settings);
+    expect(d.listOnly).toBe(true);
+    expect(d.rows.map((r) => r.description)).toContain('10mm² 5-core SWA');
+    expect(d.rows.find((r) => r.description === '10mm² 5-core SWA')!.qty).toBe('60 m');
+    expect(d.moreCostings).toHaveLength(2);
+    expect(d.moreCostings![1].costingLabel).toContain('Option C (in addition)');
+    expect(d.comparison!.columns).toEqual(['Option A', 'Option B', 'Option C (in addition)']);
+    expect(d.comparison!.rows.some((r) => r.label === 'Total with Option C, inc. VAT')).toBe(true);
   });
 });

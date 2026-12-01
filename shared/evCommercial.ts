@@ -70,6 +70,20 @@ export interface EvCommercialInput {
   vatRate: number;
   paymentSchedule?: PaymentStage[] | null;
   priceLock?: PriceLock | null;
+  /** Name of the main option when there are others (default "Option A") */
+  name?: string;
+  options?: EvCommercialOption[];
+}
+
+/** The parts of a quote that each option has its own copy of */
+export const OPTION_PARTS = ['chargers', 'materials', 'labour', 'groundworks', 'other', 'profit', 'priceOverride'] as const;
+export type EvCommercialParts = Pick<EvCommercialInput, (typeof OPTION_PARTS)[number]>;
+
+/** A further option: instead of the main one (alternative), or on top of whichever is chosen (addition) */
+export interface EvCommercialOption extends EvCommercialParts {
+  id: string;
+  name: string;
+  relation: 'alternative' | 'addition';
 }
 
 type ClientLine = { description: string; detail?: string; qty: number; unit: number; amount: number };
@@ -190,4 +204,17 @@ export function priceEvCommercial(input: EvCommercialInput, ev: EvSettings, s: E
     profit, profitPct: net > 0 ? round2((profit / net) * 100) : 0, upliftPct: cost > 0 ? round2((profit / cost) * 100) : 0,
     profitEach: n ? round2(profit / n) : 0, minProfit, warnings,
   };
+}
+
+export interface EvCommercialOptionResult extends EvCommercialResult { id: string; name: string; relation: 'alternative' | 'addition' }
+
+/** The main option's parts, e.g. to copy into a new option */
+export const partsOf = (x: EvCommercialParts): EvCommercialParts => JSON.parse(JSON.stringify(Object.fromEntries(OPTION_PARTS.map((k) => [k, x[k]]))));
+
+/** Each further option priced with its own parts and the quote's discount, VAT and payment terms */
+export function priceEvCommercialOptions(input: EvCommercialInput, ev: EvSettings, s: EvCommercialSettings): EvCommercialOptionResult[] {
+  return (input.options ?? []).map((o) => ({
+    ...priceEvCommercial({ ...input, ...partsOf(o), options: [] }, ev, s),
+    id: o.id, name: o.name, relation: o.relation,
+  }));
 }
