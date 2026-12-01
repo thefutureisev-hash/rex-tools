@@ -1,3 +1,4 @@
+import { SearchSelect } from './SearchSelect';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { chargerBand } from '../../shared/ev';
 import { groundworksCost, priceEvCommercial, type EvChargerLine, type EvCommercialInput, type EvGroundworks, type EvLabourLine } from '../../shared/evCommercial';
@@ -150,7 +151,7 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
             const c = ev.chargers.find((x) => x.id === l.chargerId);
             return (
               <div key={l.id} className="charger-line">
-                <select value={l.chargerId} onChange={(e) => setCharger(l.id, { chargerId: e.target.value })}>
+                <SearchSelect value={l.chargerId} onChange={(e) => setCharger(l.id, { chargerId: e.target.value })}>
                   {[7, 22].map((p) => (
                     <optgroup key={p} label={p === 22 ? 'Three-phase (above 7.4 kW)' : 'Single-phase (up to 7.4 kW)'}>
                       {ev.chargers.filter((c) => chargerBand(c) === String(p)).map((c) => (
@@ -158,7 +159,7 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
                       ))}
                     </optgroup>
                   ))}
-                </select>
+                </SearchSelect>
                 <input type="number" min={1} title="Number of chargers" value={l.qty || ''} onChange={(e) => setCharger(l.id, { qty: Math.max(0, Math.round(+e.target.value)) })} />
                 <span className="small n">{money((c?.cost ?? 0) * (l.qty || 0))}</span>
                 <button className="link danger" disabled={q.chargers.length < 2} onClick={() => set('chargers', q.chargers.filter((x) => x.id !== l.id))}>✕</button>

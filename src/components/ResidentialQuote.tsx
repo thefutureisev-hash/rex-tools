@@ -1,3 +1,4 @@
+import { SearchSelect } from './SearchSelect';
 import { PriceOverrideField } from './PriceOverrideField';
 import { makePriceLock } from '../../shared/types';
 import { PriceLockBanner } from './PriceLockBanner';
@@ -122,10 +123,10 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
           <h2>System</h2>
           <div className="grid">
             <label className="span2">Panel
-              <select value={selectValue(q.panelSku)} onChange={(e) => setQ((x) => choose(x, 'r', 'panel', e.target.value, 'panelSku'))}>
+              <SearchSelect value={selectValue(q.panelSku)} onChange={(e) => setQ((x) => choose(x, 'r', 'panel', e.target.value, 'panelSku'))}>
                 <option value={MANUAL}>Enter manually…</option>
                 {panels.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name}{sup(p)}</option>)}
-              </select>
+              </SearchSelect>
             </label>
             {isCustomSku(q.panelSku) && <ManualFields kind="panel" custom={q.custom} onChange={(c) => set('custom', c)} />}
             <label>Number of panels

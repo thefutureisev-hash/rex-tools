@@ -1,3 +1,4 @@
+import { SearchSelect } from './SearchSelect';
 import { newEvAddOn, type EvAddOn, type EvSettings } from '../../shared/ev';
 import { num, uid } from '../api';
 
@@ -39,9 +40,9 @@ export function EvAddOnCard({ value, onChange, ev, allowCommercial }: {
             {value.pricing === 'standard' && (
               <>
                 <label className="span2">Charger
-                  <select value={value.chargerId} onChange={(e) => set('chargerId', e.target.value)}>
+                  <SearchSelect value={value.chargerId} onChange={(e) => set('chargerId', e.target.value)}>
                     {ev.chargers.map((c) => <option key={c.id} value={c.id}>{c.brand} {c.name} (cost £{num(c.cost)}){c.supplier ? ` · ${c.supplier}` : ""}</option>)}
-                  </select>
+                  </SearchSelect>
                 </label>
                 <label>Number of chargers
                   <input type="number" min={1} value={value.qty} onChange={(e) => set('qty', Math.max(1, +e.target.value))} />

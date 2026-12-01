@@ -242,3 +242,19 @@ select.add-material { width: auto; max-width: 100%; }
 .ground label.inline { display: flex; align-items: center; gap: 6px; }
 .ground label.inline input { min-width: 0; width: 100%; }
 @media (max-width: 700px) { .ground { grid-template-columns: 1fr 1fr; } }
+
+/* Searchable drop-down */
+.search-select { position: relative; width: 100%; min-width: 0; }
+.ss-button { font: inherit; width: 100%; text-align: left; padding: 7px 28px 7px 9px; border: 1px solid var(--field-border); border-radius: 6px; background: var(--field); color: var(--ink); cursor: pointer; position: relative; }
+.ss-button span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-button::after { content: ''; position: absolute; right: 11px; top: 50%; margin-top: -5px; width: 6px; height: 6px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(45deg); }
+.ss-button:disabled { background: var(--bg); color: var(--muted); cursor: default; }
+.ss-input { border-color: var(--brand) !important; }
+.ss-list { position: absolute; z-index: 50; left: 0; right: 0; top: calc(100% + 2px); min-width: 260px; max-height: 320px; overflow-y: auto; margin: 0; padding: 4px 0; list-style: none; background: var(--card); border: 1px solid var(--field-border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+.ss-list li { padding: 6px 10px; cursor: pointer; font-size: 14px; }
+.ss-list li.on { background: var(--tint); }
+.ss-list li.sel { font-weight: 600; }
+.ss-list li.ss-group { cursor: default; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; padding-top: 8px; }
+.ss-list li.ss-empty { cursor: default; color: var(--muted); }
+.ev-option .search-select { flex: 1 1 220px; width: auto; }
+.search-select.add-material { width: 360px; max-width: 100%; }

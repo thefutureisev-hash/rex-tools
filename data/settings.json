@@ -36,8 +36,8 @@
   "flatEastWestPerPanel": 24.75,
   "ballast": {
     "blockCost": 2.57,
-    "blocksPerPanelSouth": 3,
-    "blocksPerPanelEW": 1.5
+    "blocksPerPanelSouth": 4,
+    "blocksPerPanelEW": 4
   },
   "labour": {
     "flatCurve": [

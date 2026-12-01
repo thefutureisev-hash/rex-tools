@@ -112,11 +112,12 @@ describe('priceQuote', () => {
     expect(ballast.qty).toBe(Math.ceil(8 * settings.ballast.blocksPerPanelEW));
   });
 
-  it('needs more ballast for south-facing flat roofs than east/west', () => {
+  it('assumes 4 ballast blocks per panel on flat roofs, either layout', () => {
     const blocks = (orientation: 'S' | 'E_W') =>
-      priceQuote(quote([house({ roofType: 'flat', orientation })]), catalog, settings)
+      priceQuote(quote([house({ roofType: 'flat', orientation, panelCount: 8 })]), catalog, settings)
         .houseTypes[0].lines.find((l) => l.description === 'Ballast blocks')!.qty;
-    expect(blocks('S')).toBeGreaterThan(blocks('E_W'));
+    expect(blocks('S')).toBe(32);
+    expect(blocks('E_W')).toBe(32);
   });
 
   it('does not add ballast on pitched roofs', () => {

@@ -1,3 +1,4 @@
+import { SearchSelect } from './SearchSelect';
 import { PriceOverrideField } from './PriceOverrideField';
 import { makePriceLock } from '../../shared/types';
 import { PriceLockBanner } from './PriceLockBanner';
@@ -421,10 +422,10 @@ function OptionCard({ value, first, products, used, result, image, onImage, onCh
       )}
       <div className="grid">
         <label className="span2">Panel
-          <select value={selectValue(value.panelSku)} onChange={(e) => onChange(choose(value, value.id, 'panel', e.target.value, 'panelSku'))}>
+          <SearchSelect value={selectValue(value.panelSku)} onChange={(e) => onChange(choose(value, value.id, 'panel', e.target.value, 'panelSku'))}>
             <option value={MANUAL}>Enter manually…</option>
             <ProductOptions items={panels} used={used.panel} label="All panels" render={(p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>} />
-          </select>
+          </SearchSelect>
         </label>
         {isCustomSku(value.panelSku) && <ManualFields kind="panel" custom={value.custom} onChange={(c) => set('custom', c)} />}
         <label>Number of panels
@@ -450,7 +451,7 @@ function OptionCard({ value, first, products, used, result, image, onImage, onCh
             onBlur={() => { if ((value.dcCableMetres || 0) < 100) set('dcCableMetres', 100); }} />
         </label>
         <label className="span2">Battery
-          <select value={selectValue(value.batterySku)} onChange={(e) => onChange(choose(value, value.id, 'battery', e.target.value, 'batterySku'))}>
+          <SearchSelect value={selectValue(value.batterySku)} onChange={(e) => onChange(choose(value, value.id, 'battery', e.target.value, 'batterySku'))}>
             <option value="">No battery</option>
             <option value={MANUAL}>Enter manually…</option>
             {[...batteries, ...bundles].some((p) => used.battery.has(p.sku)) && (
@@ -468,7 +469,7 @@ function OptionCard({ value, first, products, used, result, image, onImage, onCh
                 {bundles.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>)}
               </optgroup>
             )}
-          </select>
+          </SearchSelect>
         </label>
         {isCustomSku(value.batterySku) && <ManualFields kind="battery" custom={value.custom} onChange={(c) => set('custom', c)} />}
         {battery && battery.category !== 'bundle' && (
@@ -477,11 +478,11 @@ function OptionCard({ value, first, products, used, result, image, onImage, onCh
           </label>
         )}
         <label className="span2">Inverter
-          <select value={selectValue(value.inverterSku)} disabled={battery?.category === 'bundle'} onChange={(e) => onChange(choose(value, value.id, 'inverter', e.target.value, 'inverterSku'))}>
+          <SearchSelect value={selectValue(value.inverterSku)} disabled={battery?.category === 'bundle'} onChange={(e) => onChange(choose(value, value.id, 'inverter', e.target.value, 'inverterSku'))}>
             <option value="">Auto-select</option>
             <option value={MANUAL}>Enter manually…</option>
             <ProductOptions items={inverters} used={used.inverter} label="All inverters" render={(p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>} />
-          </select>
+          </SearchSelect>
         </label>
         {isCustomSku(value.inverterSku) && <ManualFields kind="inverter" custom={value.custom} onChange={(c) => set('custom', c)} />}
         <label>Annual generation (kWh, from Pylon)

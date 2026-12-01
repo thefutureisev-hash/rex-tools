@@ -1,3 +1,4 @@
+import { SearchSelect } from './SearchSelect';
 import { materialsTotal, type EvMaterial, type EvMaterialLine, type EvMaterials } from '../../shared/ev';
 import { money, uid } from '../api';
 
@@ -74,7 +75,7 @@ export function MaterialLines({ lines, onChange, catalogue }: {
       )}
       <div className="chips">
         {catalogue.length > 0 && (
-          <select className="add-material" value="" onChange={(e) => {
+          <SearchSelect className="add-material" value="" onChange={(e) => {
             const m = catalogue.find((x) => x.id === e.target.value);
             if (m) onChange([...lines, { id: uid(), materialId: m.id, name: m.name, unit: m.unit, cost: m.cost, qty: 1 }]);
           }}>
@@ -84,7 +85,7 @@ export function MaterialLines({ lines, onChange, catalogue }: {
                 {ms.map((m) => <option key={m.id} value={m.id}>{m.name} – £{m.cost.toFixed(2)} / {m.unit}{m.supplier ? ` · ${m.supplier}` : ''}</option>)}
               </optgroup>
             ))}
-          </select>
+          </SearchSelect>
         )}
         <button className="chip" onClick={() => onChange([...lines, { id: uid(), materialId: null, name: '', unit: 'each', cost: 0, qty: 1 }])}>+ Add item by hand</button>
       </div>

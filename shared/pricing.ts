@@ -223,8 +223,8 @@ export function priceHouseType(
     if (p?.notes && !warnings.includes(p.notes)) warnings.push(`${productName(p)}: ${p.notes}`);
   }
 
-  // Mounting: kit per panel by roof type. Flat roofs also need ballast; east/west
-  // back-to-back frames share parts and need less ballast than south-facing rows.
+  // Mounting: kit per panel by roof type. Flat roofs also need ballast blocks
+  // (assumed 4 per panel; the numbers per layout are in settings).
   if (ht.panelCount > 0) {
     const flatEW = ht.roofType === 'flat' && ht.orientation === 'E_W';
     if (flatEW) {

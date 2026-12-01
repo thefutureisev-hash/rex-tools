@@ -1,3 +1,4 @@
+import { SearchSelect } from './SearchSelect';
 import { PriceOverrideField } from './PriceOverrideField';
 import { makePriceLock } from '../../shared/types';
 import { PriceLockBanner } from './PriceLockBanner';
@@ -101,7 +102,7 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
           <h2>Charger</h2>
           <div className="grid">
             <label className="span2">Charger
-              <select value={q.chargerId} onChange={(e) => set('chargerId', e.target.value)}>
+              <SearchSelect value={q.chargerId} onChange={(e) => set('chargerId', e.target.value)}>
                 {[7, 22].map((p) => (
                   <optgroup key={p} label={p === 22 ? 'Three-phase (above 7.4 kW)' : 'Single-phase (up to 7.4 kW)'}>
                     {ev.chargers.filter((c) => chargerBand(c) === String(p)).map((c) => (
@@ -109,7 +110,7 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
                     ))}
                   </optgroup>
                 ))}
-              </select>
+              </SearchSelect>
             </label>
             <label>Number of chargers
               <input type="number" min={1} value={q.qty} onChange={(e) => set('qty', Math.max(1, +e.target.value))} />
@@ -161,9 +162,9 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
                   <button type="button" className={o.relation === 'alternative' ? 'on' : ''} onClick={() => setOption(o.id, { relation: 'alternative' })}>Alternative (OR)</button>
                   <button type="button" className={o.relation === 'addition' ? 'on' : ''} onClick={() => setOption(o.id, { relation: 'addition' })}>In addition (AND)</button>
                 </div>
-                <select value={o.chargerId} onChange={(e) => setOption(o.id, { chargerId: e.target.value })}>
+                <SearchSelect value={o.chargerId} onChange={(e) => setOption(o.id, { chargerId: e.target.value })}>
                   {ev.chargers.map((c) => <option key={c.id} value={c.id}>{c.brand} {c.name} (cost £{num(c.cost)}){c.supplier ? ` · ${c.supplier}` : ""}</option>)}
-                </select>
+                </SearchSelect>
                 <label className="inline">Chargers<input type="number" min={1} value={o.qty} onChange={(e) => setOption(o.id, { qty: Math.max(1, +e.target.value) })} /></label>
                 <span className="small">{r ? `${money(r.net)} + VAT = ${money(r.gross)}` : ''}</span>
                 <button className="link danger" onClick={() => set('options', (q.options ?? []).filter((x) => x.id !== o.id))}>✕</button>
