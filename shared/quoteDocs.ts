@@ -2,7 +2,8 @@ import { productName, withCustom } from './custom';
 import { effectivePanels, ORIENTATION_LABELS, ROOF_LABELS } from './pricing';
 import type { QuotePdfData, QuoteSection, ScopeRow } from './quotePdf';
 import type { CommercialInput, CommercialResult } from './commercial';
-import { isThreePhase, priceEvOptions, type EvAddOnResult, type EvInput, type EvMaterials, type EvResult } from './ev';
+import { isThreePhase, priceEvOptions, type EvAddOnResult, type EvInput, type EvResult } from './ev';
+import { SUMMARY_HEADINGS } from './evScope';
 import type { EvPdfData } from './evPdf';
 import { priceEvCommercialOptions, type EvCommercialInput, type EvCommercialParts, type EvCommercialResult } from './evCommercial';
 import type { ResidentialInput, ResidentialResult } from './residential';
@@ -459,35 +460,36 @@ export function evPdfData(input: EvInput, result: EvResult, settings: Settings, 
   const chargers = c ? `${qty > 1 ? `${qty} × ` : ''}${c.brand} ${c.power} kW smart charger${qty > 1 ? 's' : ''}` : 'EV charger';
   const extras = input.extras.filter((x) => x.description).map((x) => x.description);
   const address = input.client.address;
+  // The top of the Scope of Works page, written by hand when chosen
+  const custom = input.scopeText ?? null;
   const until = new Date(date.getTime() + settings.pdf.validityDays * 86_400_000);
 
-  // The client sees what's included as a list; only the totals carry prices
-  const MAX_ROWS = 10;
-  const itemRows = (r: EvResult, materials: EvMaterials | null | undefined) => {
-    const rows: { description: string; detail?: string; qty: number | string; amount: number }[] = r.lines.map((l) => ({ description: l.description, detail: l.detail, qty: l.qty, amount: l.amount }));
-    const items = materials?.mode === 'itemised' ? materials.lines.filter((m) => m.name && m.qty) : [];
-    const at = rows.findIndex((x) => x.description === 'Installation materials');
-    if (at < 0 || !items.length) return rows;
-    const room = MAX_ROWS - (rows.length - 1);
-    const fmt = (m: (typeof items)[number]) => ({ description: m.name, detail: undefined, qty: !m.unit || m.unit === 'each' ? m.qty : `${m.qty} ${m.unit}` as number | string, amount: 0 });
-    const listed = items.length <= room
-      ? items.map(fmt)
-      : [...items.slice(0, Math.max(0, room - 1)).map(fmt), {
-          description: 'Further installation materials',
-          detail: items.slice(Math.max(0, room - 1)).map((m) => m.name).join(', '),
-          qty: 1, amount: 0,
-        }];
-    return [...rows.slice(0, at), ...listed, ...rows.slice(at + 1)];
+  // One line for the charger, materials and installation at the full price; extras as their own lines
+  const itemRows = (r: EvResult) => {
+    const extras = r.lines.filter((l) => !l.description.endsWith('– supplied and installed') && l.description !== 'Installation materials');
+    const core = round2(r.lines.filter((l) => !extras.includes(l)).reduce((s, l) => s + l.amount, 0));
+    return [
+      ...(r.charger ? [{
+        description: `${productName(r.charger)} – supplied and installed`,
+        detail: 'Including all materials, installation, testing and commissioning',
+        qty: r.qty as number | string, amount: core,
+      }] : []),
+      ...extras.map((l) => ({ description: l.description, detail: l.detail, qty: l.qty as number | string, amount: l.amount })),
+    ];
   };
-  const costing = (r: EvResult, materials: EvMaterials | null | undefined = input.materials) => {
-    const rows = itemRows(r, materials);
+  const costing = (r: EvResult) => {
+    let rows = itemRows(r);
     let { subtotal, discount, vat, gross: total } = r;
     let payments = r.payments;
-    // Rows show no prices, so a hidden discount just comes off the subtotal
     if (input.hideDiscount && discount && subtotal) {
-      subtotal = Math.round((subtotal - discount) * 100) / 100;
+      const factor = (subtotal - discount) / subtotal;
+      rows = rows.map((x) => ({ ...x, amount: round2(x.amount * factor) }));
+      subtotal = round2(subtotal - discount);
+      // Keep the lines adding up to the subtotal exactly
+      const diff = round2(subtotal - rows.reduce((s, x) => s + x.amount, 0));
+      if (diff && rows[0]) rows[0] = { ...rows[0], amount: round2(rows[0].amount + diff) };
       discount = 0;
-      total = Math.round((subtotal + vat) * 100) / 100;
+      total = round2(subtotal + vat);
       payments = payments.map((p) => ({ ...p, amount: Math.round(total * p.pct) / 100 }));
     }
     return { rows, subtotal, discount, vatRate: input.vatRate, vat, total, payments };
@@ -522,12 +524,10 @@ export function evPdfData(input: EvInput, result: EvResult, settings: Settings, 
       notes: adds.length ? [`${adds.map((a) => a.name).join(' and ')} can be added to any of the other options; the "Total with" rows show the combined price.`] : [],
     };
   };
-  const optionMaterials = (id: string) => {
-    const o = (input.options ?? []).find((x) => x.id === id);
-    return o?.materials ?? (o?.relation === 'addition' ? null : input.materials);
-  };
   const moreCostings = others.map((o) => ({
-    ...costing(o, optionMaterials(o.id)),
+    ...costing(o),
+    costingTitle: o.name,
+    costingSubtitle: o.relation === 'addition' ? 'In addition to your chosen option' : `Alternative to ${mainName}`,
     costingLabel: `${o.name}${o.relation === 'addition' ? ` (in addition): ${chargerName(o)}` : ` (alternative to ${mainName}): ${chargerName(o)}`}`,
   }));
 
@@ -537,13 +537,15 @@ export function evPdfData(input: EvInput, result: EvResult, settings: Settings, 
     date: longDate(date),
     reference: input.reference,
     scope: {
-      intro: [
+      intro: custom ? custom.intro.split(/\n+/).map((x) => x.trim()).filter(Boolean) : [
         `The client is looking to install ${chargers} at ${address || 'their property'}.`,
         `The proposed ${c ? `${c.brand} ${c.power} kW` : ''} ${phase} charger is a smart charger with app control and scheduling, so charging can be timed for cheaper off-peak electricity.`,
         `The charger will be connected to the property’s ${isThreePhase(c) ? 'three-phase ' : ''}supply, with the installation including the required cabling, protection, testing, commissioning and certification.`,
         ...(others.length ? [`This describes ${mainName}; ${others.map((o) => `${o.name} (${o.relation === 'addition' ? 'in addition' : 'alternative'})`).join(' and ')} ${others.length > 1 ? 'are' : 'is'} priced on the following cost pages.`] : []),
       ],
-      summary: [
+      summary: custom
+        ? SUMMARY_HEADINGS.map((heading, k) => ({ heading, text: (custom.summary[k] ?? '').trim() })).filter((x) => x.text)
+        : [
         { heading: 'Project summary', text: `Supply & install of ${chargers}, wall mounted at the agreed location${extras.length ? `, plus: ${extras.join('; ')}` : ''}.` },
         { heading: 'Electrical works', text: 'A dedicated circuit from the consumer unit with the required protection, cabling to the charger location, testing, commissioning and certification, and notification to the DNO.' },
         { heading: 'Warranty', text: 'All our works are guaranteed for 2 years from date of completion of installation; EV charging units covered by 3 years manufacturer warranty.' },
@@ -568,7 +570,7 @@ export function evPdfData(input: EvInput, result: EvResult, settings: Settings, 
     vatRate: input.vatRate,
     vat,
     total,
-    listOnly: true,
+    costingTitle: others.length ? mainName : undefined,
     costingLabel: others.length ? `${mainName}: ${chargerName(result)}` : undefined,
     moreCostings,
     comparison: evComparison(),
@@ -628,7 +630,12 @@ export function evCommercialPdfData(input: EvCommercialInput, result: EvCommerci
   };
   const main = costing(result, input);
   const label = (name: string, relation: 'alternative' | 'addition') => (relation === 'addition' ? `${name} (in addition)` : `${name} (alternative to ${mainName})`);
-  const moreCostings = others.map((o) => ({ ...costing(o, optionParts(o.id)), costingLabel: `${label(o.name, o.relation)}: ${chargersText(o)}` }));
+  const moreCostings = others.map((o) => ({
+    ...costing(o, optionParts(o.id)),
+    costingLabel: `${label(o.name, o.relation)}: ${chargersText(o)}`,
+    costingTitle: o.name,
+    costingSubtitle: o.relation === 'addition' ? 'In addition to your chosen option' : `Alternative to ${mainName}`,
+  }));
 
   const comparison = () => {
     if (!others.length) return undefined;
@@ -691,6 +698,7 @@ export function evCommercialPdfData(input: EvCommercialInput, result: EvCommerci
     sitePlan,
     ...main,
     listOnly: true,
+    costingTitle: others.length ? mainName : undefined,
     costingLabel: others.length ? `${mainName}: ${chargers}` : undefined,
     moreCostings,
     comparison: comparison(),

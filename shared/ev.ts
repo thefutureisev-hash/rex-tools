@@ -66,6 +66,8 @@ export interface EvInput {
   estimate?: boolean;
   /** Optional free text added to the scope of works on the PDF */
   scopeNotes?: string;
+  /** The top of the Scope of Works page written by hand (otherwise filled in automatically) */
+  scopeText?: import('./evScope').EvScopeText | null;
   /** A final price ex VAT typed in by hand: the lines are adjusted to add up to it, instead of a discount */
   priceOverride?: number | null;
   /** The reference is the next quote number, not yet taken (it is when saved or a PDF is made) */

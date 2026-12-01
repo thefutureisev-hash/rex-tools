@@ -156,10 +156,11 @@ describe('EV final price', () => {
 });
 
 describe('residential EV PDF', () => {
-  it('lists the items, including itemised materials, with only the totals priced', async () => {
+  it('shows the charger, materials and installation as one line at the full price, extras on their own', async () => {
     const { evPdfData } = await import('../shared/quoteDocs');
     const settings = settingsJson as unknown as Settings;
     const q = input({
+      qty: 2,
       materials: { mode: 'itemised', lines: [
         { id: 'a', materialId: null, name: '6mm² 3-core SWA', unit: 'm', cost: 3.2, qty: 15 },
         { id: 'b', materialId: null, name: '40A Type A RCBO', unit: 'each', cost: 28, qty: 1 },
@@ -169,10 +170,38 @@ describe('residential EV PDF', () => {
     });
     const r = priceEv(q, settings.ev);
     const d = evPdfData(q, r, settings);
-    expect(d.listOnly).toBe(true);
-    expect(d.rows.map((x) => x.description)).toEqual([r.lines[0].description, '6mm² 3-core SWA', '40A Type A RCBO', 'Extra 10 m of cable']);
+    expect(d.listOnly).toBeFalsy();
+    expect(d.rows).toHaveLength(2);
+    expect(d.rows[0].description).toContain('supplied and installed');
+    expect(d.rows[0].qty).toBe(2);
+    expect(d.rows[1].description).toBe('Extra 10 m of cable');
+    expect(d.rows.reduce((s, x) => s + x.amount, 0)).toBeCloseTo(r.net, 2);
     expect(d.subtotal).toBe(r.net);
     expect(d.discount).toBe(0);
     expect(d.total).toBe(r.gross);
+  });
+
+  it('uses the scope written by hand, and marks each option on its cost page', async () => {
+    const { evPdfData } = await import('../shared/quoteDocs');
+    const settings = settingsJson as unknown as Settings;
+    const q = input({
+      scopeText: { intro: 'First paragraph.\n\nSecond paragraph.', summary: ['Our summary.', '', 'Two years.'] },
+      options: [{ id: 'o', name: 'Option B', chargerId: 'nexblue-7', qty: 1, relation: 'alternative' }],
+    });
+    const d = evPdfData(q, priceEv(q, settings.ev), settings);
+    expect(d.scope.intro).toEqual(['First paragraph.', 'Second paragraph.']);
+    expect(d.scope.summary).toEqual([{ heading: 'Project summary', text: 'Our summary.' }, { heading: 'Warranty', text: 'Two years.' }]);
+    expect(d.costingTitle).toBe('Option A');
+    expect(d.moreCostings![0].costingTitle).toBe('Option B');
+    expect(d.moreCostings![0].costingSubtitle).toBe('Alternative to Option A');
+  });
+
+  it('knows how much scope text fits', async () => {
+    const { introUse, summaryLines, notesLines } = await import('../shared/evScope');
+    expect(introUse('x'.repeat(200))).toBeLessThan(1);
+    expect(introUse('x'.repeat(1400))).toBeGreaterThan(1);
+    expect(introUse(Array(12).fill('short').join('\n'))).toBeGreaterThan(1);
+    expect(summaryLines(['x'.repeat(130), 'y', ''])).toBe(3);
+    expect(notesLines('a\nb\nc')).toBe(3);
   });
 });

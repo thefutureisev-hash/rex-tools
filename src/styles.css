@@ -265,3 +265,10 @@ select.add-material { width: auto; max-width: 100%; }
 .option-head { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: end; }
 .option-head .span-all { grid-column: 1 / -1; margin: 0; }
 @media (max-width: 600px) { .option-head { grid-template-columns: 1fr; } }
+.scope-box { display: block; margin-top: 10px; }
+.scope-box textarea { width: 100%; font: inherit; padding: 7px 9px; border: 1px solid var(--field-border); border-radius: 6px; background: var(--field); color: var(--ink); resize: vertical; }
+.fit-meter { display: flex; align-items: center; gap: 10px; margin: 4px 0 2px; }
+.fit-meter .bar { flex: 0 0 140px; height: 6px; border-radius: 3px; background: var(--row-line); overflow: hidden; }
+.fit-meter .bar span { display: block; height: 100%; background: var(--accent); }
+.fit-meter .bar span.near { background: #f59e0b; }
+.fit-meter .bar span.full { background: var(--bad); }

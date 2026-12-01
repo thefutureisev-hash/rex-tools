@@ -4,6 +4,7 @@ import { makePriceLock } from '../../shared/types';
 import { PriceLockBanner } from './PriceLockBanner';
 import { useQuoteNumber } from '../reference';
 import { ScopeNotes } from './ScopeNotes';
+import { EvScopeEditor } from './EvScopeEditor';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { chargerBand, priceEv, priceEvOptions, type EvInput, type EvOption } from '../../shared/ev';
 import type { Settings } from '../../shared/types';
@@ -138,7 +139,7 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
             catalogue={ev.materials ?? []}
             standardText={`£${ev.standard[chargerBand(result?.charger)].materials} per charger`}
           />
-          <p className="muted small">The PDF shows itemised materials as one "Installation materials" line; the items stay internal.</p>
+          <p className="muted small">On the PDF the charger, materials and installation are one line at the full price; the items stay internal.</p>
         </section>
 
         <section className="card">
@@ -212,7 +213,17 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
           </div>
         </section>
 
-        <ScopeNotes value={q.scopeNotes} onChange={(v) => set('scopeNotes', v)} />
+        <EvScopeEditor
+          value={q.scopeText}
+          onChange={(v) => set('scopeText', v)}
+          auto={() => {
+            const sc = settings && result ? evPdfData({ ...q, scopeText: null }, result, q.priceLock?.settings ?? settings).scope : null;
+            const para = (h: string) => sc?.summary.find((x) => x.heading === h)?.text ?? '';
+            return { intro: (sc?.intro ?? []).join('\n\n'), summary: [para('Project summary'), para('Electrical works'), para('Warranty')] };
+          }}
+        />
+
+        <ScopeNotes value={q.scopeNotes} onChange={(v) => set('scopeNotes', v)} fitEv />
 
         <section className="card">
           <h2>Discount, VAT &amp; payment terms</h2>

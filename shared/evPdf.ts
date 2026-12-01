@@ -59,6 +59,10 @@ export interface EvPdfData {
   payments: { pct: number; label: string; amount: number }[];
   /** List the items without a price on each; only the totals are priced */
   listOnly?: boolean;
+  /** Large heading on the cost page when there are several options, e.g. "Option B" */
+  costingTitle?: string;
+  /** Under the heading, e.g. "Alternative to Option A" */
+  costingSubtitle?: string;
   /** Shown in the project box when the quote has several options, e.g. "Option A" */
   costingLabel?: string;
   /** Further options, each on its own cost summary page */
@@ -67,7 +71,7 @@ export interface EvPdfData {
   comparison?: { columns: string[]; rows: { label: string; values: string[]; strong?: boolean }[]; notes: string[] };
 }
 
-export type EvCosting = Pick<EvPdfData, 'rows' | 'subtotal' | 'discount' | 'vatRate' | 'vat' | 'total' | 'payments'> & { costingLabel: string };
+export type EvCosting = Pick<EvPdfData, 'rows' | 'subtotal' | 'discount' | 'vatRate' | 'vat' | 'total' | 'payments' | 'costingTitle' | 'costingSubtitle'> & { costingLabel: string };
 
 const grey = hex('#5c6b64');
 const pageGreen = rgb(27 / 255, 123 / 255, 52 / 255);
@@ -180,6 +184,11 @@ async function drawSitePlan(page: PDFPage, image: { bytes: Uint8Array; type: 'pn
 function drawCosting(page: PDFPage, d: EvPdfData, f: Fonts) {
   text(page, d.address || d.clientName || '—', 58.9, 206.5, 9.5, f.medium, C.ink, { max: 470 });
   if (d.costingLabel) text(page, d.costingLabel, 58.9, 221, 9.5, f.bold, C.green, { max: 470 });
+  // With several options, a large "Option A / B…" beside the Cost summary heading
+  if (d.costingTitle) {
+    text(page, d.costingTitle, 520, 300, 22, f.bold, C.green, { align: 'right', max: 300 });
+    if (d.costingSubtitle) text(page, d.costingSubtitle, 520, 326, 9, f.medium, C.muted, { align: 'right', max: 300 });
+  }
 
   // Table rows, in the template's columns
   const [X0, Y0, X1, Y1] = [42.5, 371, 473.5, 590];
