@@ -49,7 +49,7 @@ export interface EvPdfData {
     notes?: string;
   };
   sitePlan?: { bytes: Uint8Array; type: 'png' | 'jpg' };
-  rows: { description: string; detail?: string; qty: number; amount: number }[];
+  rows: { description: string; detail?: string; qty: number | string; amount: number }[];
   subtotal: number;
   discount: number;
   vatRate: number;
@@ -57,6 +57,8 @@ export interface EvPdfData {
   total: number;
   pricingNotes: string[];
   payments: { pct: number; label: string; amount: number }[];
+  /** List the items without a price on each; only the totals are priced */
+  listOnly?: boolean;
   /** Shown in the project box when the quote has several options, e.g. "Option A" */
   costingLabel?: string;
   /** Further options, each on its own cost summary page */
@@ -196,7 +198,7 @@ function drawCosting(page: PDFPage, d: EvPdfData, f: Fonts) {
     text(page, r.description, 86, ty, 8.5, f.medium, C.ink, { max: 250 });
     if (two) text(page, r.detail!, 86, ty + 11.5, 7, f.regular, C.muted, { max: 250 });
     text(page, String(r.qty), 348, ty, 8.5, f.regular, C.ink, { align: 'center' });
-    text(page, money(r.amount), 468, ty, 8.5, f.medium, C.ink, { align: 'right' });
+    text(page, d.listOnly ? 'Included' : money(r.amount), 468, ty, 8.5, d.listOnly ? f.regular : f.medium, d.listOnly ? C.muted : C.ink, { align: 'right' });
     hline(page, X0, X1, y + h, hex('#cfe3d3'), 0.6);
   });
   // Side borders down to the last row

@@ -2,7 +2,7 @@ import { productName, withCustom } from './custom';
 import { effectivePanels, ORIENTATION_LABELS, ROOF_LABELS } from './pricing';
 import type { QuotePdfData, QuoteSection, ScopeRow } from './quotePdf';
 import type { CommercialInput, CommercialResult } from './commercial';
-import { isThreePhase, priceEvOptions, type EvAddOnResult, type EvInput, type EvResult } from './ev';
+import { isThreePhase, priceEvOptions, type EvAddOnResult, type EvInput, type EvMaterials, type EvResult } from './ev';
 import type { EvPdfData } from './evPdf';
 import type { EvCommercialInput, EvCommercialResult } from './evCommercial';
 import type { ResidentialInput, ResidentialResult } from './residential';
@@ -461,14 +461,31 @@ export function evPdfData(input: EvInput, result: EvResult, settings: Settings, 
   const address = input.client.address;
   const until = new Date(date.getTime() + settings.pdf.validityDays * 86_400_000);
 
-  const costing = (r: EvResult) => {
-    let rows = r.lines.map((l) => ({ description: l.description, detail: l.detail, qty: l.qty, amount: l.amount }));
+  // The client sees what's included as a list; only the totals carry prices
+  const MAX_ROWS = 10;
+  const itemRows = (r: EvResult, materials: EvMaterials | null | undefined) => {
+    const rows: { description: string; detail?: string; qty: number | string; amount: number }[] = r.lines.map((l) => ({ description: l.description, detail: l.detail, qty: l.qty, amount: l.amount }));
+    const items = materials?.mode === 'itemised' ? materials.lines.filter((m) => m.name && m.qty) : [];
+    const at = rows.findIndex((x) => x.description === 'Installation materials');
+    if (at < 0 || !items.length) return rows;
+    const room = MAX_ROWS - (rows.length - 1);
+    const fmt = (m: (typeof items)[number]) => ({ description: m.name, detail: undefined, qty: !m.unit || m.unit === 'each' ? m.qty : `${m.qty} ${m.unit}` as number | string, amount: 0 });
+    const listed = items.length <= room
+      ? items.map(fmt)
+      : [...items.slice(0, Math.max(0, room - 1)).map(fmt), {
+          description: 'Further installation materials',
+          detail: items.slice(Math.max(0, room - 1)).map((m) => m.name).join(', '),
+          qty: 1, amount: 0,
+        }];
+    return [...rows.slice(0, at), ...listed, ...rows.slice(at + 1)];
+  };
+  const costing = (r: EvResult, materials: EvMaterials | null | undefined = input.materials) => {
+    const rows = itemRows(r, materials);
     let { subtotal, discount, vat, gross: total } = r;
     let payments = r.payments;
+    // Rows show no prices, so a hidden discount just comes off the subtotal
     if (input.hideDiscount && discount && subtotal) {
-      const factor = (subtotal - discount) / subtotal;
-      rows = rows.map((x) => ({ ...x, amount: Math.round(x.amount * factor * 100) / 100 }));
-      subtotal = Math.round(rows.reduce((s, x) => s + x.amount, 0) * 100) / 100;
+      subtotal = Math.round((subtotal - discount) * 100) / 100;
       discount = 0;
       total = Math.round((subtotal + vat) * 100) / 100;
       payments = payments.map((p) => ({ ...p, amount: Math.round(total * p.pct) / 100 }));
@@ -505,8 +522,12 @@ export function evPdfData(input: EvInput, result: EvResult, settings: Settings, 
       notes: adds.length ? [`${adds.map((a) => a.name).join(' and ')} can be added to any of the other options; the "Total with" rows show the combined price.`] : [],
     };
   };
+  const optionMaterials = (id: string) => {
+    const o = (input.options ?? []).find((x) => x.id === id);
+    return o?.materials ?? (o?.relation === 'addition' ? null : input.materials);
+  };
   const moreCostings = others.map((o) => ({
-    ...costing(o),
+    ...costing(o, optionMaterials(o.id)),
     costingLabel: `${o.name}${o.relation === 'addition' ? ` (in addition): ${chargerName(o)}` : ` (alternative to ${mainName}): ${chargerName(o)}`}`,
   }));
 
@@ -547,6 +568,7 @@ export function evPdfData(input: EvInput, result: EvResult, settings: Settings, 
     vatRate: input.vatRate,
     vat,
     total,
+    listOnly: true,
     costingLabel: others.length ? `${mainName}: ${chargerName(result)}` : undefined,
     moreCostings,
     comparison: evComparison(),

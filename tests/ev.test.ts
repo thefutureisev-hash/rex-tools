@@ -154,3 +154,25 @@ describe('EV final price', () => {
     expect(priceEvOptions(q, ev)[0].net).toBe(1300);
   });
 });
+
+describe('residential EV PDF', () => {
+  it('lists the items, including itemised materials, with only the totals priced', async () => {
+    const { evPdfData } = await import('../shared/quoteDocs');
+    const settings = settingsJson as unknown as Settings;
+    const q = input({
+      materials: { mode: 'itemised', lines: [
+        { id: 'a', materialId: null, name: '6mm² 3-core SWA', unit: 'm', cost: 3.2, qty: 15 },
+        { id: 'b', materialId: null, name: '40A Type A RCBO', unit: 'each', cost: 28, qty: 1 },
+      ] },
+      extras: [{ id: 'x', description: 'Extra 10 m of cable', cost: 40, price: 90 }],
+      discount: { type: 'amount', value: 50 }, hideDiscount: true,
+    });
+    const r = priceEv(q, settings.ev);
+    const d = evPdfData(q, r, settings);
+    expect(d.listOnly).toBe(true);
+    expect(d.rows.map((x) => x.description)).toEqual([r.lines[0].description, '6mm² 3-core SWA', '40A Type A RCBO', 'Extra 10 m of cable']);
+    expect(d.subtotal).toBe(r.net);
+    expect(d.discount).toBe(0);
+    expect(d.total).toBe(r.gross);
+  });
+});
