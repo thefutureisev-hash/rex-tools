@@ -547,7 +547,7 @@ export function evPdfData(input: EvInput, result: EvResult, settings: Settings, 
         ? SUMMARY_HEADINGS.map((heading, k) => ({ heading, text: (custom.summary[k] ?? '').trim() })).filter((x) => x.text)
         : [
         { heading: 'Project summary', text: `Supply & install of ${chargers}, wall mounted at the agreed location${extras.length ? `, plus: ${extras.join('; ')}` : ''}.` },
-        { heading: 'Electrical works', text: 'A dedicated circuit from the consumer unit with the required protection, cabling to the charger location, testing, commissioning and certification, and notification to the DNO.' },
+        { heading: 'Electrical works', text: 'A dedicated circuit from the consumer unit with the required protection, cabling to the charger location, testing and commissioning.' },
         { heading: 'Warranty', text: 'All our works are guaranteed for 2 years from date of completion of installation; EV charging units covered by 3 years manufacturer warranty.' },
       ],
       works: [
