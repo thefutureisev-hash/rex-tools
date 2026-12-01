@@ -186,13 +186,6 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
             <button className="link" onClick={onSignOut}>Sign out</button>
           </div>
         )}
-        {tab === 'developer' && (
-          <ConfirmButton
-            label="New quote"
-            confirmLabel="Click again to clear this quote"
-            onConfirm={() => { setQuote({ ...blankQuote(), houseTypes: [newHouseType(1, firstPanel)] }); setLayout(null); devSaving.reset(); }}
-          />
-        )}
       </header>
 
       {error && <p className="error">{error}</p>}
@@ -210,7 +203,14 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
         <div className="form">
           <PriceLockBanner lock={quote.priceLock} onUnlock={() => setQuote((q) => ({ ...q, priceLock: null }))} />
           <section className="card">
-            <h2>Project</h2>
+            <div className="card-head">
+              <h2>Project</h2>
+              <ConfirmButton
+                label="New quote"
+                confirmLabel="Click again to clear"
+                onConfirm={() => { setQuote({ ...blankQuote(), houseTypes: [newHouseType(1, firstPanel)] }); setLayout(null); devSaving.reset(); }}
+              />
+            </div>
             <div className="grid">
               <label>Developer / client<input value={quote.project.clientName} onChange={(e) => setProject('clientName', e.target.value)} /></label>
               <label>Contact name<input value={quote.project.contactName ?? ''} onChange={(e) => setProject('contactName', e.target.value)} /></label>
