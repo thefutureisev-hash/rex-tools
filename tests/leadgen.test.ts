@@ -41,9 +41,12 @@ describe('numbers and targets', () => {
     const week = progress(plan, log, 'weekly', '2026-12-02'); // 3/7 of the week gone
     const sent = week.find((p) => p.metric.id === 'emails_sent')!;
     expect(sent.actual).toBe(100);
-    expect(sent.state).toBe('behind'); // pace is 250 × 3/7 ≈ 107
-    expect(week.find((p) => p.metric.id === 'calls_booked')!.state).toBe('on-track'); // 1 vs 2 × 3/7
-    expect(progress(plan, log, 'daily', '2026-12-02').map((p) => p.metric.id)).toEqual(['emails_sent']);
+    expect(sent.state).toBe('hit'); // weekly target 25
+    expect(week.find((p) => p.metric.id === 'replies')!.state).toBe('hit'); // 5 vs 3
+    expect(week.find((p) => p.metric.id === 'site_visits')!.state).toBe('behind'); // 0 vs 2 × 3/7
+    plan.metrics.find((m) => m.id === 'emails_sent')!.targets.weekly = 250;
+    expect(progress(plan, log, 'weekly', '2026-12-02').find((p) => p.metric.id === 'emails_sent')!.state).toBe('behind'); // pace ≈ 107
+    expect(progress(plan, log, 'daily', '2026-12-02').map((p) => p.metric.id)).toEqual(['contacted']);
   });
 
   it('tidies counts sent by the outreach app', () => {

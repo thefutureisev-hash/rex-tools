@@ -13,7 +13,7 @@ import { DIST_DIR, WELL_KNOWN_DIRS } from './paths';
 import { listChanges, undoLatest, withHistory } from './history';
 import { deleteQuote, getQuote, listQuotes, saveQuote } from './quotes';
 import { allocateReference, peekReference } from './references';
-import { createToken, deleteToken, getLeadGen, ingest, saveDay, savePlan } from './leadgen';
+import { connectMonday, createToken, deleteToken, disconnectMonday, getLeadGen, ingest, saveDay, savePlan, syncMondayNow } from './leadgen';
 import { getSettings } from './settings';
 import { readPrivateFile, readPrivateJson, statPrivateFile, writePrivateFile, writePrivateJson } from './storage';
 import { clearCatalogCache, getCatalog } from './suppliers';
@@ -65,6 +65,9 @@ app.put('/api/leadgen/plan', savePlan);
 app.put('/api/leadgen/log/:date', saveDay);
 app.post('/api/leadgen/token', createToken);
 app.delete('/api/leadgen/token', deleteToken);
+app.put('/api/leadgen/monday', connectMonday);
+app.delete('/api/leadgen/monday', disconnectMonday);
+app.post('/api/leadgen/monday/sync', syncMondayNow);
 
 app.get('/api/catalog', async (req, res) => {
   res.json(await getCatalog(req.query.refresh === '1'));

@@ -4,12 +4,18 @@ import {
   periodKey, periodRange, progress, rangeTotal, rate,
   type Cadence, type Idea, type IdeaStatus, type LeadGenLog, type LeadGenPlan, type Metric, type Place, type PlaceStatus, type Task,
 } from '../../shared/leadgen';
-import { getLeadGen, makeLeadGenToken, removeLeadGenToken, saveLeadGenDay, saveLeadGenPlan, uid, type LeadGenData } from '../api';
+import {
+  connectMonday, disconnectMonday, getLeadGen, makeLeadGenToken, removeLeadGenToken, saveLeadGenDay, saveLeadGenPlan, syncMonday, uid, type LeadGenData,
+} from '../api';
 import { ConfirmButton } from './ConfirmButton';
 
 type View = 'today' | 'numbers' | 'tasks' | 'places' | 'ideas' | 'setup';
 const VIEWS: [View, string][] = [['today', 'Today'], ['numbers', 'Numbers'], ['tasks', 'Tasks'], ['places', 'Places'], ['ideas', 'Ideas'], ['setup', 'Targets & setup']];
 const fmtDay = (d: string, opts: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short' }) => parseDay(d).toLocaleDateString('en-GB', opts);
+const ago = (iso: string) => {
+  const m = Math.round((Date.now() - Date.parse(iso)) / 60_000);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : new Date(iso).toLocaleDateString('en-GB');
+};
 const pct = (n: number | null) => (n === null ? '–' : `${(n * 100).toFixed(1)}%`);
 
 export function LeadGen() {
@@ -22,8 +28,19 @@ export function LeadGen() {
   useEffect(() => { try { localStorage.setItem('rex-leadgen-view', view); } catch { /* ignore */ } }, [view]);
   const today = dayKey();
 
-  const load = () => getLeadGen().then((d) => { setData(d); setError(''); }).catch((e) => setError((e as Error).message));
-  useEffect(() => { load(); }, []);
+  const load = () => getLeadGen().then((d) => { setData(d); setError(''); return d; }).catch((e) => { setError((e as Error).message); return null; });
+  useEffect(() => {
+    // The server refreshes stale monday.com numbers in the background: look again shortly
+    load().then((d) => {
+      const m = d?.monday;
+      if (m?.connected && (!m.lastSyncAt || Date.now() - Date.parse(m.lastSyncAt) > 30 * 60_000)) setTimeout(load, 10_000);
+    });
+  }, []);
+  const [syncing, setSyncing] = useState(false);
+  const sync = async () => {
+    setSyncing(true);
+    try { setData(await syncMonday()); setError(''); } catch (e) { setError((e as Error).message); load(); } finally { setSyncing(false); }
+  };
 
   // Save the plan shortly after each change
   const pending = useRef<LeadGenPlan | null>(null);
@@ -53,15 +70,20 @@ export function LeadGen() {
     <main className="lg">
       <div className="lg-nav">
         {VIEWS.map(([v, l]) => <button key={v} className={view === v ? 'active' : ''} onClick={() => setView(v)}>{l}</button>)}
+        {data.monday.connected && (
+          <button className="lg-sync" onClick={sync} disabled={syncing} title={data.monday.lastError ?? 'Read the latest numbers from monday.com'}>
+            {syncing ? 'Syncing monday.com…' : `monday.com ${data.monday.lastError ? '⚠' : '↻'} ${data.monday.lastSyncAt ? ago(data.monday.lastSyncAt) : ''}`}
+          </button>
+        )}
         <span className={`small lg-save ${saving}`}>{saving === 'saving' ? 'Saving…' : saving === 'error' ? 'Not saved' : 'Saved'}</span>
       </div>
       {error && <p className="error">{error}</p>}
-      {view === 'today' && <Today plan={plan} log={log} today={today} setPlan={setPlan} setLog={setLog} goto={setView} />}
+      {view === 'today' && <Today plan={plan} log={log} today={today} setPlan={setPlan} setLog={setLog} goto={setView} monday={data.monday} />}
       {view === 'numbers' && <Numbers plan={plan} log={log} today={today} setLog={setLog} />}
       {view === 'tasks' && <Tasks plan={plan} today={today} setPlan={setPlan} />}
       {view === 'places' && <Places plan={plan} today={today} setPlan={setPlan} />}
       {view === 'ideas' && <Ideas plan={plan} setPlan={setPlan} />}
-      {view === 'setup' && <Setup plan={plan} setPlan={setPlan} connection={data.connection} reload={load} />}
+      {view === 'setup' && <Setup plan={plan} setPlan={setPlan} connection={data.connection} reload={load} monday={data.monday} setData={setData} syncing={syncing} sync={sync} />}
     </main>
   );
 }
@@ -103,7 +125,7 @@ function Bar({ p }: { p: ReturnType<typeof progress>[number] }) {
   );
 }
 
-function Today({ plan, log, today, setPlan, setLog, goto }: PlanProps & { log: LeadGenLog; today: string; setLog: (l: LeadGenLog) => void; goto: (v: View) => void }) {
+function Today({ plan, log, today, setPlan, setLog, goto, monday }: PlanProps & { log: LeadGenLog; today: string; setLog: (l: LeadGenLog) => void; goto: (v: View) => void; monday: LeadGenData['monday'] }) {
   const live = plan.tasks.filter((t) => !t.archived);
   const oneOffs = live.filter((t) => t.cadence === 'once' && (!isDone(t, today) || t.done.once?.slice(0, 10) === today))
     .sort((a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999'));
@@ -134,6 +156,24 @@ function Today({ plan, log, today, setPlan, setLog, goto }: PlanProps & { log: L
       </div>
       <div className="lg-cols two">
         <QuickLog plan={plan} log={log} day={today} setLog={setLog} />
+        <div>
+        {monday.connected ? (
+          <section className="card">
+            <h2>Waiting in monday.com</h2>
+            {(monday.pipeline ?? []).length === 0 ? <p className="muted small">{monday.lastError ?? 'Not synced yet.'}</p> : (
+              <div className="lg-pipe">
+                {monday.pipeline!.map((l) => (
+                  <details key={l.key} className={l.count ? '' : 'empty'}>
+                    <summary><b>{l.count}</b><span>{l.label}</span><a href={l.url} target="_blank" rel="noreferrer noopener" onClick={(e) => e.stopPropagation()}>Open</a></summary>
+                    {l.names.length > 0 && <ul className="small muted">{l.names.map((n, i) => <li key={i}>{n}</li>)}{l.count > l.names.length && <li>…and {l.count - l.names.length} more</li>}</ul>}
+                  </details>
+                ))}
+              </div>
+            )}
+          </section>
+        ) : (
+          <section className="card"><p className="small muted" style={{ margin: 0 }}>Connect monday.com to fill in your numbers and see what's waiting there. <button className="link" onClick={() => goto('setup')}>Set it up</button></p></section>
+        )}
         <section className="card">
           <h2>On the go</h2>
           {oneOffs.length > 0 && <><h3>One-off tasks</h3>{oneOffs.map((t) => <TaskCheck key={t.id} task={t} day={today} setPlan={setPlan} />)}</>}
@@ -144,12 +184,13 @@ function Today({ plan, log, today, setPlan, setLog, goto }: PlanProps & { log: L
           <table className="lines">
             <thead><tr><th></th><th className="n">This week</th><th className="n">This month</th></tr></thead>
             <tbody>
-              {[['replies', 'emails_sent', 'Reply rate'], ['positive_replies', 'replies', 'Interested ÷ replies'], ['calls_booked', 'positive_replies', 'Booked ÷ interested'], ['deals_won', 'quotes_sent', 'Won ÷ quoted']]
+              {[['replies', 'emails_sent', 'Reply rate'], ['enrolled', 'prospects_found', 'Enrolled ÷ found'], ['outreach_enquiries', 'enrolled', 'Enquiries ÷ enrolled'], ['quotes_sent', 'site_visits', 'Quoted ÷ visited'], ['deals_won', 'quotes_sent', 'Won ÷ quoted']]
                 .filter(([n, d]) => plan.metrics.some((m) => m.id === n) && plan.metrics.some((m) => m.id === d))
                 .map(([n, d, l]) => <tr key={l}><td>{l}</td><td className="n">{pct(rate(log, n, d, wFrom, wTo))}</td><td className="n">{pct(rate(log, n, d, mFrom, mTo))}</td></tr>)}
             </tbody>
           </table>
         </section>
+        </div>
       </div>
     </>
   );
@@ -168,18 +209,19 @@ function QuickLog({ plan, log, day, setLog, title = 'Log today\'s numbers' }: { 
     const values = Object.fromEntries(Object.entries(vals).filter(([, v]) => v.trim() !== '').map(([k, v]) => [k, Number(v)]));
     try { setLog((await saveLeadGenDay(day, values)).log); setMsg('Saved'); } catch (e) { setMsg((e as Error).message); }
   };
-  const anyOutreach = plan.metrics.some((m) => dayValue(log, m.id, day, 'outreach') > 0);
+  const anyOutreach = plan.metrics.some((m) => dayValue(log, m.id, day, 'outreach') + dayValue(log, m.id, day, 'monday') > 0);
   return (
     <section className="card">
       <h2>{title}</h2>
-      <p className="muted small">Type in anything the outreach app doesn't send (calls, quotes, wins…). {anyOutreach && 'Numbers from the outreach app are shown and added on.'}</p>
+      <p className="muted small">Type in anything the outreach app doesn't send (calls, quotes, wins…). {anyOutreach && 'Numbers from monday.com and the outreach app are shown underneath and added on.'}</p>
       <div className="grid">
         {plan.metrics.map((m) => {
           const o = dayValue(log, m.id, day, 'outreach');
+          const mo = dayValue(log, m.id, day, 'monday');
           return (
             <label key={m.id}>{m.name}
               <input type="number" min={0} inputMode="numeric" value={vals[m.id] ?? ''} placeholder="0" onChange={(e) => { setVals({ ...vals, [m.id]: e.target.value }); setMsg(''); }} />
-              {o > 0 && <span className="small muted">+ {o} from outreach</span>}
+              {(o > 0 || mo > 0) && <span className="small muted">+ {[mo > 0 && `${mo} from monday.com`, o > 0 && `${o} from outreach`].filter(Boolean).join(', ')}</span>}
             </label>
           );
         })}
@@ -418,7 +460,60 @@ function Ideas({ plan, setPlan }: PlanProps) {
   );
 }
 
-function Setup({ plan, setPlan, connection, reload }: PlanProps & { connection: LeadGenData['connection']; reload: () => void }) {
+function MondayConnect({ monday, setData, syncing, sync }: { monday: LeadGenData['monday']; setData: (d: LeadGenData) => void; syncing: boolean; sync: () => void }) {
+  const [token, setToken] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const connect = async () => {
+    setBusy(true); setErr('');
+    try { setData(await connectMonday(token)); setToken(''); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <section className="card">
+      <h2>monday.com</h2>
+      {monday.connected ? (
+        <>
+          <p className="small">
+            Connected as <b>{monday.account}</b>. {monday.lastSyncAt ? `Last read ${ago(monday.lastSyncAt)}` : 'Not read yet'}; it refreshes every hour and when you open this page.
+          </p>
+          {monday.lastError && <p className="warn">Last sync failed: {monday.lastError}</p>}
+          <div className="card-foot">
+            <button className="primary" onClick={sync} disabled={syncing}>{syncing ? 'Syncing…' : 'Sync now'}</button>
+            <ConfirmButton label="Disconnect" confirmLabel="Disconnect and remove its numbers?" onConfirm={async () => { try { setData(await disconnectMonday()); } catch (e) { setErr((e as Error).message); } }} />
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="small">
+            Reads the <b>AI Prospecting</b>, <b>My Commercial Leads</b> and <b>Commercial / Residential Enquiries</b> boards to fill in your numbers
+            and list what's waiting for you. In monday.com: your avatar → <b>Developers</b> → <b>API token</b> → Copy, then paste it here.
+            It's stored on the server only and never shown again.
+          </p>
+          <div className="lg-add">
+            <input type="password" autoComplete="off" value={token} placeholder="monday.com API token" onChange={(e) => setToken(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && connect()} />
+            <button className="primary" onClick={connect} disabled={busy || !token.trim()}>{busy ? 'Connecting…' : 'Connect'}</button>
+          </div>
+        </>
+      )}
+      {err && <p className="warn">{err}</p>}
+      <details className="small muted" style={{ marginTop: 12 }}>
+        <summary>What it counts</summary>
+        <ul>
+          <li><b>Prospects found</b>: new items on AI Prospecting (not the coverage log), by the day they were added.</li>
+          <li><b>Emails sent</b>: each email in a lead's Outreach Control record, on the day it went.</li>
+          <li><b>Leads contacted</b>: Date Last Contacted on My Commercial Leads, plus Last Outreach on AI Prospecting.</li>
+          <li><b>Prospects enrolled</b> and <b>Replies</b>: when a prospect reaches Actioned / Enrolled / In Sequence, or a lead's Sequence State becomes Replied. These have no date on the board, so they count from the day a sync first sees them (anything already there at the first sync is the starting point).</li>
+          <li><b>Enquiries</b> (and those whose source is Cold Outreach), <b>Site visits</b> and <b>Quotes sent</b>: Date Received, Site Inspection and Date Quote Sent on both enquiry boards.</li>
+          <li><b>Jobs won</b>: Sales Status Won, on its Decision Date (or when first seen).</li>
+        </ul>
+      </details>
+    </section>
+  );
+}
+
+function Setup({ plan, setPlan, connection, reload, monday, setData, syncing, sync }: PlanProps & {
+  connection: LeadGenData['connection']; reload: () => void; monday: LeadGenData['monday']; setData: (d: LeadGenData) => void; syncing: boolean; sync: () => void;
+}) {
   const [newName, setNewName] = useState('');
   const [token, setToken] = useState('');
   const [err, setErr] = useState('');
@@ -438,6 +533,7 @@ function Setup({ plan, setPlan, connection, reload }: PlanProps & { connection: 
   const url = `${location.origin}/api/leadgen/ingest`;
   return (
     <>
+      <MondayConnect monday={monday} setData={setData} syncing={syncing} sync={sync} />
       <section className="card">
         <h2>Numbers and targets</h2>
         <p className="muted small">Leave a target blank if it doesn't apply. The id is what the outreach app sends.</p>
@@ -470,7 +566,7 @@ function Setup({ plan, setPlan, connection, reload }: PlanProps & { connection: 
       </section>
 
       <section className="card">
-        <h2>Connect the outreach app</h2>
+        <h2>Other apps (optional)</h2>
         <p className="small">
           {connection.connected
             ? <>Connected since {new Date(connection.createdAt!).toLocaleDateString('en-GB')}. {connection.lastUsedAt ? `Last numbers received ${new Date(connection.lastUsedAt).toLocaleString('en-GB')}.` : 'No numbers received yet.'}</>

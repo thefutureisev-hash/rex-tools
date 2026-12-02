@@ -326,3 +326,13 @@ select.add-material { width: auto; max-width: 100%; }
 .lg-code { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 12px; overflow-x: auto; white-space: pre; }
 .lg-token { word-break: break-all; user-select: all; }
 .lg .lines th.n { text-align: right; }
+.lg-sync { margin-left: auto; border: 1px solid var(--line); background: var(--card); color: var(--muted); border-radius: 999px; padding: 5px 12px; font-size: 12px; }
+.lg-sync + .lg-save { margin-left: 8px; }
+.lg-pipe details { border-bottom: 1px solid var(--row-line); }
+.lg-pipe summary { display: grid; grid-template-columns: 36px 1fr auto; gap: 8px; align-items: baseline; padding: 6px 0; cursor: pointer; list-style: none; }
+.lg-pipe summary::-webkit-details-marker { display: none; }
+.lg-pipe summary b { font-size: 17px; color: var(--brand); text-align: right; font-variant-numeric: tabular-nums; }
+.lg-pipe .empty summary b, .lg-pipe .empty summary span { color: var(--muted); }
+.lg-pipe summary a { font-size: 12px; color: var(--brand); }
+.lg-pipe ul { margin: 0 0 8px 44px; padding: 0; list-style: none; }
+.lg-cols.two > div > .card:last-child { margin-bottom: 0; }

@@ -134,8 +134,24 @@ plan and numbers, stored in `PRICE_DATA_DIR/leadgen/`.
 - **Targets & setup**: the numbers tracked and their daily/weekly/monthly targets, and the key the
   outreach app uses.
 
-**Outreach app connection.** Make a key on *Targets & setup*, then have the outreach app (or a
-Zapier/Make step) send:
+**monday.com.** On *Targets & setup*, paste a monday.com API token (avatar → Developers → API
+token). The server reads four boards every hour (and when the page is opened, if it's over 30 minutes
+old) and replaces the tracker's monday.com numbers with what they show now (`server/monday.ts` has the
+board and column ids):
+
+- *REX AI Prospecting & Intelligence*: prospects found (new items, not the coverage log), prospects
+  enrolled (reaching Actioned / Enrolled / In Sequence), Last Outreach.
+- *My Commercial Leads*: leads added, Date Last Contacted, every email in Outreach Control's `sent`
+  list (on the day it went), replies (Sequence State "Replied").
+- *Commercial* and *Residential Enquiries & Sales*: enquiries (Date Received, and those from Cold
+  Outreach), site visits, quotes sent, jobs won (Decision Date).
+
+Changes with no date on the board (enrolled, replied, won without a decision date) count from the
+day a sync first sees them; whatever is already there at the first sync is the starting point. The
+Today page also lists what's waiting in monday.com: prospects to review, emails awaiting approval,
+follow-ups due, enquiries to qualify and quotes to chase.
+
+**Other apps.** Make a key on *Targets & setup*, then have the app (or a Zapier/Make step) send:
 
 ```
 POST /api/leadgen/ingest

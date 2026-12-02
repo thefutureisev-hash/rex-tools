@@ -61,6 +61,10 @@ export interface LeadGenData {
   plan: import('../shared/leadgen').LeadGenPlan;
   log: import('../shared/leadgen').LeadGenLog;
   connection: { connected: boolean; createdAt?: string; lastUsedAt?: string | null };
+  monday: {
+    connected: boolean; account?: string; lastSyncAt?: string | null; lastError?: string | null;
+    pipeline?: { key: string; label: string; count: number; url: string; names: string[] }[];
+  };
 }
 export const getLeadGen = () => api<LeadGenData>('/api/leadgen');
 export const saveLeadGenPlan = (plan: LeadGenData['plan']) => api('/api/leadgen/plan', { method: 'PUT', json: { plan } });
@@ -68,6 +72,9 @@ export const saveLeadGenDay = (date: string, values: Record<string, number>) =>
   api<{ log: LeadGenData['log'] }>(`/api/leadgen/log/${date}`, { method: 'PUT', json: { values } });
 export const makeLeadGenToken = () => api<{ token: string }>('/api/leadgen/token', { method: 'POST' });
 export const removeLeadGenToken = () => api('/api/leadgen/token', { method: 'DELETE' });
+export const connectMonday = (token: string) => api<LeadGenData>('/api/leadgen/monday', { method: 'PUT', json: { token } });
+export const disconnectMonday = () => api<LeadGenData>('/api/leadgen/monday', { method: 'DELETE' });
+export const syncMonday = () => api<LeadGenData>('/api/leadgen/monday/sync', { method: 'POST' });
 
 // ---------- pricing ----------
 

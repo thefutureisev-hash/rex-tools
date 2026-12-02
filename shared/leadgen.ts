@@ -66,7 +66,8 @@ export interface LeadGenPlan {
   ideas: Idea[];
 }
 
-export type LogSource = 'manual' | 'outreach';
+export type LogSource = 'manual' | 'outreach' | 'monday';
+export const LOG_SOURCES: LogSource[] = ['manual', 'outreach', 'monday'];
 /** date (YYYY-MM-DD) → source → metric id → number */
 export interface LeadGenLog {
   days: Record<string, Partial<Record<LogSource, Record<string, number>>>>;
@@ -74,15 +75,19 @@ export interface LeadGenLog {
 
 export const defaultPlan = (): LeadGenPlan => ({
   metrics: [
-    { id: 'emails_sent', name: 'Emails sent', targets: { daily: 50, weekly: 250, monthly: 1000 } },
-    { id: 'replies', name: 'Replies', targets: { weekly: 15, monthly: 60 } },
-    { id: 'positive_replies', name: 'Interested replies', targets: { weekly: 4, monthly: 15 } },
-    { id: 'calls_booked', name: 'Calls / site visits booked', targets: { weekly: 2, monthly: 8 } },
-    { id: 'quotes_sent', name: 'Quotes sent', targets: { monthly: 6 } },
-    { id: 'deals_won', name: 'Jobs won', targets: { monthly: 2 } },
+    { id: 'prospects_found', name: 'Prospects found (AI research)', targets: { weekly: 15, monthly: 60 } },
+    { id: 'enrolled', name: 'Prospects enrolled in outreach', targets: { weekly: 5, monthly: 20 } },
+    { id: 'emails_sent', name: 'Emails sent', targets: { weekly: 25, monthly: 100 } },
+    { id: 'contacted', name: 'Leads contacted', targets: { daily: 3, weekly: 15, monthly: 60 } },
+    { id: 'replies', name: 'Replies', targets: { weekly: 3, monthly: 12 } },
+    { id: 'enquiries', name: 'Enquiries received', targets: { monthly: 20 } },
+    { id: 'outreach_enquiries', name: 'Enquiries from cold outreach', targets: { monthly: 4 } },
+    { id: 'site_visits', name: 'Site visits', targets: { weekly: 2, monthly: 8 } },
+    { id: 'quotes_sent', name: 'Quotes sent', targets: { weekly: 2, monthly: 8 } },
+    { id: 'deals_won', name: 'Jobs won', targets: { monthly: 3 } },
   ],
   tasks: [
-    { id: 't1', title: 'Check outreach replies and answer every one', cadence: 'daily', done: {} },
+    { id: 't1', title: 'Clear the monday.com to-dos: prospects to review, emails to approve, follow-ups due', cadence: 'daily', done: {} },
     { id: 't2', title: 'Add 20 new prospects to the outreach list', cadence: 'daily', done: {} },
     { id: 't3', title: 'Follow up everyone who replied but hasn\'t booked', cadence: 'weekly', done: {} },
     { id: 't4', title: 'Review numbers against targets and pick one idea to test', cadence: 'weekly', done: {} },
@@ -144,14 +149,14 @@ export function dayValue(log: LeadGenLog, metric: string, day: string, source?: 
   const d = log.days[day];
   if (!d) return 0;
   if (source) return d[source]?.[metric] ?? 0;
-  return (d.manual?.[metric] ?? 0) + (d.outreach?.[metric] ?? 0);
+  return LOG_SOURCES.reduce((sum, s) => sum + (d[s]?.[metric] ?? 0), 0);
 }
 
 export function rangeTotal(log: LeadGenLog, metric: string, from: string, to: string): number {
   let sum = 0;
   for (const [day, d] of Object.entries(log.days)) {
     if (day < from || day > to) continue;
-    sum += (d.manual?.[metric] ?? 0) + (d.outreach?.[metric] ?? 0);
+    sum += LOG_SOURCES.reduce((n, s) => n + (d[s]?.[metric] ?? 0), 0);
   }
   return sum;
 }

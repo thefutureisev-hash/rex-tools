@@ -4,7 +4,10 @@ import {
   cleanCounts, dayKey, defaultPlan, isDay, prettyName,
   type LeadGenLog, type LeadGenPlan,
 } from '../shared/leadgen';
-import { readPrivateJson, writePrivateJson } from './storage';
+import { readdir } from 'node:fs/promises';
+import path from 'node:path';
+import { computeMonday, MONDAY_METRICS, readAllBoards, whoAmI, type PipelineLine, type Seen } from './monday';
+import { PRIVATE_DIR, readPrivateJson, writePrivateJson } from './storage';
 
 /**
  * Lead generation tracker, one plan (tasks, targets, places, ideas) and one
@@ -36,6 +39,132 @@ export async function loadLog(uid: string): Promise<LeadGenLog> {
   return (await readPrivateJson<LeadGenLog>(logFile(safeUid(uid)))) ?? { days: {} };
 }
 
+const mondayFile = (uid: string) => `leadgen/${uid}.monday.json`;
+interface MondayLink {
+  token: string;
+  account: string;
+  connectedAt: string;
+  lastSyncAt?: string;
+  lastError?: string | null;
+  seen: Seen;
+  pipeline?: PipelineLine[];
+}
+const loadMonday = (uid: string) => readPrivateJson<MondayLink>(mondayFile(safeUid(uid)));
+const mondayStatus = (m: MondayLink | null) => (m?.token
+  ? { connected: true, account: m.account, lastSyncAt: m.lastSyncAt ?? null, lastError: m.lastError ?? null, pipeline: m.pipeline ?? [] }
+  : { connected: false });
+
+/** Add any metric the log has that the plan doesn't, so it shows in the tracker */
+function addMissingMetrics(plan: LeadGenPlan, ids: string[]) {
+  const known = new Set(plan.metrics.map((m) => m.id));
+  const fresh = [...new Set(ids)].filter((id) => !known.has(id));
+  plan.metrics.push(...fresh.map((id) => ({ id, name: MONDAY_METRICS[id] ?? prettyName(id), targets: {} })));
+  return fresh;
+}
+
+/**
+ * Read the monday.com boards and replace the "monday" numbers in the log with what
+ * they show now. Errors are kept on the link (and thrown) rather than losing the
+ * numbers from the last good sync.
+ */
+const syncing = new Map<string, Promise<void>>();
+export function syncMonday(rawUid: string): Promise<void> {
+  const uid = safeUid(rawUid);
+  const running = syncing.get(uid);
+  if (running) return running;
+  const run = (async () => {
+    const link = await loadMonday(uid);
+    if (!link?.token) throw new Error('monday.com is not connected.');
+    const today = dayKey();
+    let result: ReturnType<typeof computeMonday>;
+    const seen = { ...link.seen };
+    try {
+      result = computeMonday(await readAllBoards(link.token), seen, today);
+    } catch (e) {
+      await serial(async () => {
+        const l = await loadMonday(uid);
+        if (l) await writePrivateJson(mondayFile(uid), { ...l, lastError: (e as Error).message });
+      });
+      throw e;
+    }
+    await serial(async () => {
+      const log = await loadLog(uid);
+      for (const d of Object.values(log.days)) delete d.monday;
+      for (const [date, counts] of Object.entries(result.days)) (log.days[date] ??= {}).monday = counts;
+      await writePrivateJson(logFile(uid), log);
+      const plan = await loadPlan(uid);
+      if (addMissingMetrics(plan, Object.values(result.days).flatMap((d) => Object.keys(d))).length) await writePrivateJson(planFile(uid), plan);
+      const l = await loadMonday(uid);
+      if (l) await writePrivateJson(mondayFile(uid), { ...l, seen, pipeline: result.pipeline, lastSyncAt: new Date().toISOString(), lastError: null });
+    });
+  })().finally(() => syncing.delete(uid));
+  syncing.set(uid, run);
+  return run;
+}
+
+const STALE_MS = 30 * 60_000;
+const isStale = (m: MondayLink) => !m.lastSyncAt || Date.now() - Date.parse(m.lastSyncAt) > STALE_MS;
+
+/** Keep everyone's monday.com numbers fresh (called hourly by the server) */
+export async function syncAllMonday() {
+  let names: string[] = [];
+  try { names = await readdir(path.join(PRIVATE_DIR, 'leadgen')); } catch { return; }
+  for (const n of names.filter((x) => x.endsWith('.monday.json'))) {
+    if (!(await readPrivateJson<MondayLink>(`leadgen/${n}`))?.token) continue;
+    await syncMonday(n.replace(/\.monday\.json$/, '')).catch((e) => console.warn(`monday.com sync failed: ${(e as Error).message}`));
+  }
+}
+
+export async function connectMonday(req: Request, res: Response) {
+  const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+  if (token.length < 20) {
+    res.status(400).json({ error: 'Paste the API token from monday.com (your avatar → Developers → API token).' });
+    return;
+  }
+  let account: string;
+  try {
+    account = await whoAmI(token);
+  } catch (e) {
+    res.status(400).json({ error: (e as Error).message });
+    return;
+  }
+  const uid = safeUid(req.user!.id);
+  const old = await loadMonday(uid);
+  // Keep what earlier syncs saw, so reconnecting doesn't recount anything
+  await serial(() => writePrivateJson(mondayFile(uid), { token, account, connectedAt: new Date().toISOString(), seen: old?.seen ?? {}, pipeline: old?.pipeline }));
+  try { await syncMonday(uid); } catch { /* the error is shown with the status */ }
+  res.json(await leadGenPayload(uid));
+}
+
+export async function disconnectMonday(req: Request, res: Response) {
+  const uid = safeUid(req.user!.id);
+  await serial(async () => {
+    const l = await loadMonday(uid);
+    // Forget the token but keep what was seen, in case it's connected again
+    if (l) await writePrivateJson(mondayFile(uid), { seen: l.seen });
+    const log = await loadLog(uid);
+    for (const d of Object.values(log.days)) delete d.monday;
+    await writePrivateJson(logFile(uid), log);
+  });
+  res.json(await leadGenPayload(uid));
+}
+
+export async function syncMondayNow(req: Request, res: Response) {
+  const uid = safeUid(req.user!.id);
+  try {
+    await syncMonday(uid);
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+    return;
+  }
+  res.json(await leadGenPayload(uid));
+}
+
+async function leadGenPayload(uid: string) {
+  const [plan, log, conn, monday] = await Promise.all([loadPlan(uid), loadLog(uid), connection(uid), loadMonday(uid)]);
+  return { plan, log, connection: conn, monday: mondayStatus(monday) };
+}
+
 async function tokens() {
   return (await readPrivateJson<Record<string, TokenRecord>>(TOKENS)) ?? {};
 }
@@ -46,9 +175,11 @@ async function connection(uid: string) {
 }
 
 export async function getLeadGen(req: Request, res: Response) {
-  const uid = req.user!.id;
-  const [plan, log, conn] = await Promise.all([loadPlan(uid), loadLog(uid), connection(uid)]);
-  res.json({ plan, log, connection: conn });
+  const uid = safeUid(req.user!.id);
+  // Fresh numbers in the background if the last sync was a while ago; the page asks again shortly
+  const m = await loadMonday(uid);
+  if (m?.token && isStale(m) && !m.lastError) syncMonday(uid).catch(() => {});
+  res.json(await leadGenPayload(uid));
 }
 
 const isPlan = (p: unknown): p is LeadGenPlan => {
@@ -155,12 +286,8 @@ export async function ingest(req: Request, res: Response) {
 
     // Show new metrics in the tracker
     const plan = await loadPlan(uid);
-    const known = new Set(plan.metrics.map((m) => m.id));
-    const fresh = [...new Set(days.flatMap((d) => Object.keys(d.metrics)))].filter((m) => !known.has(m));
-    if (fresh.length) {
-      plan.metrics.push(...fresh.map((id) => ({ id, name: prettyName(id), targets: {} })));
-      await writePrivateJson(planFile(uid), plan);
-    }
+    const fresh = addMissingMetrics(plan, days.flatMap((d) => Object.keys(d.metrics)));
+    if (fresh.length) await writePrivateJson(planFile(uid), plan);
 
     const all = await tokens();
     const h = hashToken(token);
