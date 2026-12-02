@@ -13,6 +13,7 @@ import { DIST_DIR, WELL_KNOWN_DIRS } from './paths';
 import { listChanges, undoLatest, withHistory } from './history';
 import { deleteQuote, getQuote, listQuotes, saveQuote } from './quotes';
 import { allocateReference, peekReference } from './references';
+import { createToken, deleteToken, getLeadGen, ingest, saveDay, savePlan } from './leadgen';
 import { getSettings } from './settings';
 import { readPrivateFile, readPrivateJson, statPrivateFile, writePrivateFile, writePrivateJson } from './storage';
 import { clearCatalogCache, getCatalog } from './suppliers';
@@ -43,6 +44,8 @@ app.get('/api/auth/me', me);
 app.post('/api/auth/login', login);
 app.post('/api/auth/logout', logout);
 app.post('/api/auth/setup', setup);
+// The outreach app pushes its numbers here with its own token (not a sign-in)
+app.post('/api/leadgen/ingest', ingest);
 
 // ---------- everything else needs a login ----------
 app.use('/api', requireUser);
@@ -55,6 +58,13 @@ app.get('/api/quotes', listQuotes);
 app.get('/api/quotes/:id', getQuote);
 app.put('/api/quotes/:id', saveQuote);
 app.delete('/api/quotes/:id', deleteQuote);
+
+// Lead generation tracker (each person's own)
+app.get('/api/leadgen', getLeadGen);
+app.put('/api/leadgen/plan', savePlan);
+app.put('/api/leadgen/log/:date', saveDay);
+app.post('/api/leadgen/token', createToken);
+app.delete('/api/leadgen/token', deleteToken);
 
 app.get('/api/catalog', async (req, res) => {
   res.json(await getCatalog(req.query.refresh === '1'));

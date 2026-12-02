@@ -55,6 +55,20 @@ export const removeUser = (id: string) => api(`/api/users/${encodeURIComponent(i
 export const setUserRole = (id: string, role: User['role']) => api<User>(`/api/users/${encodeURIComponent(id)}/role`, { json: { role } });
 export const resetPassword = (id: string, password: string) => api(`/api/users/${encodeURIComponent(id)}/password`, { json: { password } });
 
+// ---------- lead generation ----------
+
+export interface LeadGenData {
+  plan: import('../shared/leadgen').LeadGenPlan;
+  log: import('../shared/leadgen').LeadGenLog;
+  connection: { connected: boolean; createdAt?: string; lastUsedAt?: string | null };
+}
+export const getLeadGen = () => api<LeadGenData>('/api/leadgen');
+export const saveLeadGenPlan = (plan: LeadGenData['plan']) => api('/api/leadgen/plan', { method: 'PUT', json: { plan } });
+export const saveLeadGenDay = (date: string, values: Record<string, number>) =>
+  api<{ log: LeadGenData['log'] }>(`/api/leadgen/log/${date}`, { method: 'PUT', json: { values } });
+export const makeLeadGenToken = () => api<{ token: string }>('/api/leadgen/token', { method: 'POST' });
+export const removeLeadGenToken = () => api('/api/leadgen/token', { method: 'DELETE' });
+
 // ---------- pricing ----------
 
 // The last price list and settings loaded, so quotes can be priced on this device when offline

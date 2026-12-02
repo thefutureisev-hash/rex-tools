@@ -272,3 +272,57 @@ select.add-material { width: auto; max-width: 100%; }
 .fit-meter .bar span { display: block; height: 100%; background: var(--accent); }
 .fit-meter .bar span.near { background: #f59e0b; }
 .fit-meter .bar span.full { background: var(--bad); }
+
+/* ---------- Lead gen tracker ---------- */
+.lg { max-width: 1300px; margin: 0 auto; padding: 16px 24px 32px; }
+@media (max-width: 700px) { .lg { padding: 12px 16px 24px; } }
+.lg-nav { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
+.lg-nav button { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 6px 14px; }
+.lg-nav button.active { background: var(--brand); color: var(--on-brand); border-color: var(--brand); }
+.lg-save { margin-left: auto; color: var(--muted); }
+.lg-save.error { color: var(--bad); }
+.lg-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.lg-cols.two { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+.lg-cols > .card { margin-bottom: 0; }
+.lg-cols + .lg-cols { margin-top: 16px; }
+@media (max-width: 1000px) { .lg-cols, .lg-cols.two { grid-template-columns: 1fr; } }
+.lg-bars { display: grid; gap: 10px; }
+.lg-bar-label { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; margin-bottom: 3px; }
+.lg-bar-label b { font-variant-numeric: tabular-nums; font-weight: 600; }
+.lg-bar-label b.hit, .lg-good { color: var(--brand); }
+.lg-bar-label b.behind, .lg-bad { color: var(--bad); }
+.lg-track { position: relative; height: 8px; border-radius: 999px; background: var(--row-line); overflow: visible; }
+.lg-fill { height: 100%; border-radius: 999px; background: var(--accent); }
+.lg-fill.behind { background: var(--warn); }
+.lg-pace { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--muted); border-radius: 1px; }
+.lg-task { flex-direction: row; align-items: flex-start; gap: 8px; font-size: 14px; color: var(--ink); font-weight: 400; padding: 5px 0; cursor: pointer; }
+.lg-task input { width: auto; margin-top: 3px; accent-color: var(--brand); }
+.lg-task.done > span { text-decoration: line-through; color: var(--muted); }
+.lg-line { padding: 3px 0; }
+.lg-add { display: flex; gap: 8px; margin: 10px 0; flex-wrap: wrap; }
+.lg-add input:first-child { flex: 1 1 260px; width: auto; }
+.lg-add select, .lg-add input[type="date"] { width: auto; }
+.lg-add button { width: auto; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--field-border); background: var(--card); color: var(--ink); }
+.lg-add button.primary { border: 0; background: var(--brand); color: var(--on-brand); }
+.lg .card-foot button.primary { width: auto; }
+.lg-row { display: flex; align-items: center; gap: 8px; padding: 2px 0; border-bottom: 1px solid var(--row-line); }
+.lg-row > input[type="checkbox"] { width: auto; accent-color: var(--brand); }
+.lg-row .title-input { font-weight: 400; font-size: 14px; flex: 1; }
+.lg-streak { display: inline-flex; gap: 3px; }
+.lg-streak i { width: 9px; height: 9px; border-radius: 2px; background: var(--row-line); }
+.lg-streak i.on { background: var(--accent); }
+.lg-place, .lg-idea { border-top: 1px solid var(--line); padding: 12px 0; }
+.lg-place-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.lg-place-head .title-input, .lg-place-head .link.strong { flex: 1; }
+.lg-count button { width: 32px; border: 1px solid var(--field-border); background: var(--card); color: var(--ink); border-radius: 6px; }
+.lg-count input { text-align: center; }
+.lg-idea.testing { border-left: 3px solid var(--accent); padding-left: 10px; }
+.lg-idea.working .link.strong { color: var(--brand); }
+.lg-idea.dropped .link.strong, .lg-idea.parked .link.strong { color: var(--muted); }
+.lg-idea-body { margin-top: 8px; }
+.lg textarea { width: 100%; font: inherit; padding: 7px 9px; border: 1px solid var(--field-border); border-radius: 6px; background: var(--field); color: var(--ink); resize: vertical; }
+.chip.on { background: var(--tint); border-color: var(--accent); color: var(--brand); font-weight: 600; }
+.lg-sel td { background: var(--tint); }
+.lg-code { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 12px; overflow-x: auto; white-space: pre; }
+.lg-token { word-break: break-all; user-select: all; }
+.lg .lines th.n { text-align: right; }

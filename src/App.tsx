@@ -22,6 +22,7 @@ import { CommercialQuote } from './components/CommercialQuote';
 import { ResidentialQuote } from './components/ResidentialQuote';
 import { Results } from './components/Results';
 import { SavedQuotes } from './components/SavedQuotes';
+import { LeadGen } from './components/LeadGen';
 import { SaveBar, useQuoteSaving, type IncomingQuote, type SaveContent } from './components/SaveBar';
 import { openQuote, type SavedQuoteSummary } from './quoteStore';
 
@@ -67,7 +68,7 @@ function loadDraft(): QuoteInput {
   return blankQuote();
 }
 
-type Tab = 'developer' | 'residential' | 'commercial' | 'ev' | 'ev-commercial' | 'saved' | 'admin';
+type Tab = 'developer' | 'residential' | 'commercial' | 'ev' | 'ev-commercial' | 'saved' | 'leadgen' | 'admin';
 
 export default function App({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   const isAdmin = user.role === 'admin';
@@ -81,7 +82,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
   const [tab, setTab] = useState<Tab>(() => {
     try {
       const t = localStorage.getItem('rex-tab');
-      return t === 'residential' || t === 'commercial' || t === 'ev' || t === 'ev-commercial' || t === 'saved' ? t : 'developer';
+      return t === 'residential' || t === 'commercial' || t === 'ev' || t === 'ev-commercial' || t === 'saved' || (t === 'leadgen' && !IS_STATIC) ? t : 'developer';
     } catch { return 'developer'; }
   });
   useEffect(() => { try { localStorage.setItem('rex-tab', tab); } catch { /* ignore */ } }, [tab]);
@@ -177,6 +178,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
           <button className={tab === 'ev' ? 'active' : ''} onClick={() => setTab('ev')}>EV – Residential</button>
           <button className={tab === 'ev-commercial' ? 'active' : ''} onClick={() => setTab('ev-commercial')}>EV – Commercial</button>
           {!IS_STATIC && <button className={tab === 'saved' ? 'active' : ''} onClick={() => setTab('saved')}>Saved quotes</button>}
+          {!IS_STATIC && <button className={tab === 'leadgen' ? 'active' : ''} onClick={() => setTab('leadgen')}>Lead Gen</button>}
         </nav>
         {!IS_STATIC && <ConnectionStatus />}
         {!IS_STATIC && (
@@ -196,6 +198,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
       {tab === 'ev' && <EvQuote settings={settings} incoming={incoming} />}
       {tab === 'ev-commercial' && <EvCommercialQuote settings={settings} incoming={incoming} />}
       {tab === 'saved' && <SavedQuotes onOpen={openSaved} isAdmin={isAdmin} me={user.name || user.email} />}
+      {tab === 'leadgen' && <LeadGen />}
       {tab === 'admin' && <AdminPage me={user} onDataChanged={() => { loadCatalog(true); fetchSettings().then(setSettings).catch(() => {}); }} />}
 
       {tab === 'developer' && (

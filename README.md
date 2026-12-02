@@ -115,3 +115,34 @@ quotes) and **staff** (quotes). On a fresh server the app shows a one-time setup
 - After the first sign-in, upload the Midsummer sheet, the prepared quotation template and any extra
   products on "Team & data".
 
+
+## Lead Gen tracker
+
+The **Lead Gen** tab tracks prospecting alongside the outreach app. Each signed-in person has their own
+plan and numbers, stored in `PRICE_DATA_DIR/leadgen/`.
+
+- **Today**: daily, weekly and monthly tasks to tick off, plus progress bars against targets. The tick
+  on the bar shows where you should be by now (pro rata through the week or month).
+- **Numbers**: week-by-week and month-by-month totals (green = target met, red = missed), the last 14
+  days, and typing in or correcting any day's numbers.
+- **Tasks**: recurring daily/weekly/monthly tasks (each shows its last 7 periods), and one-off tasks
+  with due dates.
+- **Places**: where leads come from (directories, groups, areas, partners, events), with status and a
+  count of leads from each.
+- **Ideas**: write ideas down, then move each through New → Testing → Working / Parked / Didn't work,
+  with progress notes.
+- **Targets & setup**: the numbers tracked and their daily/weekly/monthly targets, and the key the
+  outreach app uses.
+
+**Outreach app connection.** Make a key on *Targets & setup*, then have the outreach app (or a
+Zapier/Make step) send:
+
+```
+POST /api/leadgen/ingest
+Authorization: Bearer <key>
+{ "date": "2026-12-02", "metrics": { "emails_sent": 48, "replies": 3 } }
+```
+
+Each count replaces that day's outreach figure (send `"mode": "add"` to add instead), so running
+totals through the day are fine. Several days at once: `{ "days": [{ "date": …, "metrics": … }] }`.
+New metric ids appear automatically. Hand-typed numbers are kept separately and added on top.
