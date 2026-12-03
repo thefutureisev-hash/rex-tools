@@ -10,7 +10,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Catalog, ExtraInput, Product, Settings, HouseTypeInput, QuoteInput, QuoteResult } from '../shared/types';
 import { calculate, fetchCatalog, fetchSettings, IS_STATIC, uid, uploadPriceList, type User } from './api';
 import { HouseTypeCard } from './components/HouseTypeCard';
-import { developerPdfData } from '../shared/quoteDocs';
+import { developerPdfData, developerTextSummary } from '../shared/quoteDocs';
+import { TextSummaryButton } from './components/TextSummaryButton';
 import { AdminPage } from './components/AdminPage';
 import { ConfirmButton } from './components/ConfirmButton';
 import { EvQuote } from './components/EvQuote';
@@ -356,6 +357,12 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
                 setQuote(() => qq);
                 return makeQuotePdf(developerPdfData(qq, result, qq.priceLock?.settings ?? settings, qq.priceLock?.catalog ?? catalog, layout ? { bytes: layout.bytes, type: layout.type } : undefined));
               }}
+            />
+            <TextSummaryButton
+              disabled={!result || !catalog || !settings || result.totals.plots === 0}
+              make={() => (result && catalog && settings
+                ? developerTextSummary(quote, result, quote.priceLock?.settings ?? settings, quote.priceLock?.catalog ?? catalog)
+                : null)}
             />
             </>
           }

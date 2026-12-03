@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import catalogProducts from '../data/sample-catalog.json';
 import settingsJson from '../data/settings.json';
 import { priceQuote } from '../shared/pricing';
-import { developerPdfData, residentialPdfData } from '../shared/quoteDocs';
+import { developerPdfData, developerTextSummary, residentialPdfData } from '../shared/quoteDocs';
 import { buildQuotePdf, TEMPLATE, type PdfAssets } from '../shared/quotePdf';
 import { priceResidential, type ResidentialInput } from '../shared/residential';
 import type { Catalog, HouseTypeInput, Product, QuoteInput, Settings } from '../shared/types';
@@ -130,5 +130,21 @@ describe('quote PDF', () => {
     const q = { ...devQuote([house()]), paymentSchedule: [{ pct: 100, label: 'On completion' }] };
     const r = priceQuote(q, catalog, settings);
     expect(r.payments).toEqual([{ pct: 100, label: 'On completion', amount: r.totals.gross }]);
+  });
+});
+
+describe('developer text summary', () => {
+  it('lists what is included and the final price, without line or unit prices', () => {
+    const q = devQuote([house()]);
+    const r = priceQuote(q, catalog, settings);
+    const text = developerTextSummary(q, r, settings, catalog);
+    expect(text).toContain('Example Court');
+    expect(text).toContain('Type A × 8 units');
+    expect(text).toContain('MCS certification');
+    expect(text).toContain('Roof & mounting');
+    expect(text).toContain(`Total inc. VAT: £${r.totals.gross.toLocaleString('en-GB', { minimumFractionDigits: 2 })}`);
+    // No per-plot or line prices
+    expect(text).not.toContain('3,300');
+    expect(text.match(/£/g)!.length).toBe(3);
   });
 });

@@ -779,3 +779,60 @@ export function evCommercialPdfData(input: EvCommercialInput, result: EvCommerci
     ],
   };
 }
+
+const SCOPE_LABELS: Record<ScopeRow, string> = {
+  address: 'Project address', roof: 'Roof & mounting', modules: 'Solar modules', inverter: 'Inverter(s)',
+  battery: 'Battery storage', included: 'Included works', electrical: 'Electrical connection', access: 'Site access', approvals: 'Approvals',
+};
+
+/**
+ * Plain-text summary of a developer quote, to paste into an email or tender portal: what's included
+ * and the final price only (no line or unit prices).
+ */
+export function developerTextSummary(input: QuoteInput, result: QuoteResult, settings: Settings, catalog: Catalog, date = new Date()): string {
+  const d = developerPdfData(input, result, settings, catalog, undefined, date);
+  const s = d.sections[0];
+  const t = result.totals;
+  const gbp = (n: number) => `£${n.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const out: string[] = [];
+  out.push(`SOLAR PV PROPOSAL${d.projectName ? ` – ${d.projectName}` : ''}`);
+  const head = [
+    d.clientName && `Client: ${d.clientName}`,
+    d.contact && `Contact: ${d.contact}`,
+    d.address && `Site: ${d.address}`,
+    d.reference && `Reference: ${d.reference}`,
+    `Date: ${d.date}`,
+  ].filter(Boolean) as string[];
+  out.push(...head, '');
+
+  out.push(s.scope.heading, '');
+  out.push('SYSTEMS');
+  result.houseTypes.filter((h) => h.plots > 0).forEach((h, i) => {
+    const row = s.rows[i];
+    out.push(`- ${h.name || 'House type'} × ${h.plots} ${h.plots === 1 ? 'unit' : 'units'}: ${row?.detail ?? ''}`);
+  });
+  out.push(`Total: ${num(t.plots)} ${t.plots === 1 ? "unit" : "units"}, ${num(t.kWp, 2)} kWp`);
+  const project = result.projectLines.map((l) => l.description).filter(Boolean);
+  if (project.length) {
+    out.push('', 'ALSO INCLUDED');
+    for (const p of project) out.push(`- ${p}`);
+  }
+
+  out.push('', 'SCOPE OF WORKS');
+  for (const k of Object.keys(SCOPE_LABELS) as ScopeRow[]) {
+    if (k === 'address') continue;
+    const [a, b] = s.scope.rows[k];
+    out.push(`- ${SCOPE_LABELS[k]}: ${[a, b].filter(Boolean).join('; ')}`);
+  }
+  if (s.scope.notes) out.push(`- Notes: ${s.scope.notes}`);
+
+  out.push('', 'PRICE');
+  out.push(`Total ex VAT: ${gbp(t.subtotal - t.discount)}`);
+  out.push(`VAT (${input.vatRate}%): ${gbp(t.vat)}`);
+  out.push(`Total inc. VAT: ${gbp(t.gross)}`);
+  out.push('', 'PAYMENT');
+  for (const p of result.payments) out.push(`- ${num(p.pct)}%: ${p.label}`);
+  out.push('', `VAT: ${d.terms.vat}`);
+  out.push('', ...d.notes.map((n) => `Note: ${n}`));
+  return out.join('\n');
+}

@@ -286,3 +286,7 @@ select.add-material { width: auto; max-width: 100%; }
 .battery-options .add { justify-self: start; }
 .options-summary th { text-align: left; font-weight: 600; font-size: 12px; }
 @media (max-width: 640px) { .battery-options .bo-row { grid-template-columns: 1fr 1fr; } }
+.text-summary { display: grid; gap: 8px; margin-top: 8px; }
+.text-summary > button:first-child { justify-self: stretch; }
+.text-summary textarea { width: 100%; box-sizing: border-box; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
+.text-summary .row { display: flex; gap: 8px; }
