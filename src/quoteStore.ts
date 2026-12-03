@@ -198,3 +198,10 @@ export async function deleteQuote(id: string) {
   const r = await fetch(`/api/quotes/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'same-origin' });
   if (!r.ok && r.status !== 404) throw new Error((await r.json().catch(() => null))?.error ?? 'Could not delete the quote.');
 }
+
+// ---------- draft images ----------
+// The form itself is kept in localStorage as you type; images are too big for that,
+// so they live here, keyed by the quote type, and come back after a refresh.
+export const loadDraftImages = <T,>(kind: QuoteKind) => idbGet<T>('meta', `draft-images:${kind}`);
+export const saveDraftImages = (kind: QuoteKind, v: unknown) =>
+  v == null ? idbDel('meta', `draft-images:${kind}`) : idbSet('meta', `draft-images:${kind}`, v);

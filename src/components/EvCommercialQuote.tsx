@@ -1,4 +1,5 @@
 import { SearchSelect } from './SearchSelect';
+import { useDraftImages } from '../useDraftImages';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { chargerBand } from '../../shared/ev';
 import { groundworksCost, partsOf, priceEvCommercial, priceEvCommercialOptions, type EvChargerLine, type EvCommercialInput, type EvCommercialOption, type EvCommercialParts, type EvGroundworks, type EvLabourLine } from '../../shared/evCommercial';
@@ -47,7 +48,7 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
   const [internal, setInternal] = useState(true);
   const [active, setActive] = useState<string>('main');
   const saving = useQuoteSaving('ev-commercial');
-  const [image, setImage] = useState<{ bytes: Uint8Array; type: 'png' | 'jpg'; name?: string } | null>(null);
+  const [image, setImage] = useDraftImages<{ bytes: Uint8Array; type: 'png' | 'jpg'; name?: string } | null>('ev-commercial', null);
   // A saved quote is priced with the settings it was saved with
   const priced = q.priceLock?.settings ?? settings;
   const ev = priced?.ev;

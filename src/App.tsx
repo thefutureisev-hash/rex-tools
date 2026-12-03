@@ -1,4 +1,5 @@
 import { PriceOverrideField } from './components/PriceOverrideField';
+import { useDraftImages } from './useDraftImages';
 import { makePriceLock } from '../shared/types';
 import { PriceLockBanner } from './components/PriceLockBanner';
 import { customSku, isCustomSku } from '../shared/custom';
@@ -122,7 +123,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
   }, [quote, catalog]);
 
   // The layout image stays in memory only (not saved with the draft)
-  const [layout, setLayout] = useState<{ bytes: Uint8Array; type: 'png' | 'jpg'; name?: string } | null>(null);
+  const [layout, setLayout] = useDraftImages<{ bytes: Uint8Array; type: 'png' | 'jpg'; name?: string } | null>('developer', null);
   const devSaving = useQuoteSaving('developer');
   const [incoming, setIncoming] = useState<IncomingQuote | null>(null);
   const devNum = useQuoteNumber(quote, setQuote, (x) => x.project.reference, (x, reference) => ({ ...x, project: { ...x.project, reference } }));

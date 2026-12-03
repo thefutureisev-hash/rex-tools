@@ -1,4 +1,5 @@
 import { SearchSelect } from './SearchSelect';
+import { useDraftImages } from '../useDraftImages';
 import { PriceOverrideField } from './PriceOverrideField';
 import { makePriceLock } from '../../shared/types';
 import { PriceLockBanner } from './PriceLockBanner';
@@ -51,8 +52,8 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
   const [result, setResult] = useState<ResidentialResult | null>(null);
   const [error, setError] = useState('');
   const [internal, setInternal] = useState(true);
-  // The design image stays in memory only (not saved with the draft)
-  const [image, setImage] = useState<{ bytes: Uint8Array; type: 'png' | 'jpg'; name?: string } | null>(null);
+  // The design image is kept with the draft on this device, so it survives a refresh
+  const [image, setImage] = useDraftImages<{ bytes: Uint8Array; type: 'png' | 'jpg'; name?: string } | null>('residential', null);
   const saving = useQuoteSaving('residential');
   // A quote opened from the saved list
   useEffect(() => {

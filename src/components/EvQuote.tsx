@@ -1,4 +1,5 @@
 import { SearchSelect } from './SearchSelect';
+import { useDraftImages } from '../useDraftImages';
 import { PriceOverrideField } from './PriceOverrideField';
 import { makePriceLock } from '../../shared/types';
 import { PriceLockBanner } from './PriceLockBanner';
@@ -44,7 +45,7 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
   const [internal, setInternal] = useState(true);
   const saving = useQuoteSaving('ev');
   // The site plan stays in memory (and is saved with the quote), not in the draft
-  const [image, setImage] = useState<{ bytes: Uint8Array; type: 'png' | 'jpg'; name?: string } | null>(null);
+  const [image, setImage] = useDraftImages<{ bytes: Uint8Array; type: 'png' | 'jpg'; name?: string } | null>('ev', null);
   // A saved quote is priced with the settings it was saved with
   const ev = (q.priceLock?.settings ?? settings)?.ev;
 

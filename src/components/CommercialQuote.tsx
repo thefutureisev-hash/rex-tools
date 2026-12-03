@@ -1,4 +1,5 @@
 import { SearchSelect } from './SearchSelect';
+import { useDraftImages } from '../useDraftImages';
 import { PriceOverrideField } from './PriceOverrideField';
 import { makePriceLock } from '../../shared/types';
 import { PriceLockBanner } from './PriceLockBanner';
@@ -71,7 +72,7 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
   const [error, setError] = useState('');
   const [internal, setInternal] = useState(true);
   // Site plans stay in memory only (not saved with the draft)
-  const [images, setImages] = useState<Record<string, Img>>({});
+  const [images, setImages] = useDraftImages<Record<string, Img>>('commercial', {});
   const saving = useQuoteSaving('commercial');
   // A quote opened from the saved list
   useEffect(() => {
