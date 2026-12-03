@@ -50,9 +50,13 @@ describe('priceResidential', () => {
     expect(r.lines.find((l) => l.description.includes('battery'))?.amount).toBe(3000);
   });
 
-  it('deducts scaffolding when not needed', () => {
+  it('takes scaffolding off the solar price when not needed, without a line for the client', () => {
     const r = priceResidential(input({ scaffoldNeeded: false }), catalog, settings);
-    expect(r.lines.find((l) => l.description.includes('Scaffolding'))?.amount).toBe(-s.scaffoldDeduction);
+    const full = priceResidential(input(), catalog, settings);
+    expect(r.lines.some((l) => /scaffold/i.test(l.description))).toBe(false);
+    expect(r.lines).toHaveLength(full.lines.length);
+    expect(r.lines[0].amount).toBe(full.lines[0].amount - s.scaffoldDeduction);
+    expect(r.net).toBe(full.net - s.scaffoldDeduction);
   });
 
   it('adds extras at selling price, then discount and VAT', () => {

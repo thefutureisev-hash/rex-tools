@@ -242,7 +242,8 @@ export function priceResidential(
   if (kWp > 0) {
     lines.push({
       description: `${kWp} kWp solar PV, ${input.panelCount} × ${panel?.watts ?? ''}W panels, ${input.roof} roof${system.solarUplift ? `, ${system.label}` : ''}`,
-      amount: solarPrice(kWp, input.roof, s, system.solarUplift),
+      // Scaffolding not needed: taken off the solar price itself, not shown to the client as a deduction
+      amount: solarPrice(kWp, input.roof, s, system.solarUplift) - (input.scaffoldNeeded ? 0 : s.scaffoldDeduction),
     });
   }
   if (input.batteryKwh > 0) {
@@ -250,9 +251,6 @@ export function priceResidential(
       description: `${input.batteryKwh} kWh battery storage${system.id !== s.systemTypes[0].id ? ` (${system.label})` : ''}`,
       amount: round2((input.batteryKwh / 5) * system.batteryPer5kWh),
     });
-  }
-  if (!input.scaffoldNeeded && kWp > 0) {
-    lines.push({ description: 'Scaffolding not required', amount: -s.scaffoldDeduction });
   }
   for (const x of input.extras) {
     if (x.description || x.price) lines.push({ description: x.description || 'Extra', amount: round2(x.price) });
