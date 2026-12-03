@@ -163,3 +163,39 @@ describe('battery options', () => {
     expect(d.comparison!.columns).toEqual(['Option A', 'Option B']);
   });
 });
+
+describe('residential savings', () => {
+  it('works out savings and payback with the standard home figures', () => {
+    const r = priceResidential(input(), catalog, settings);
+    const sv = r.savings;
+    expect(sv.selfConsumptionPct).toBe(40);
+    expect(sv.usedKwh).toBe(Math.round(r.annualKwh * 0.4));
+    expect(sv.annualSaving).toBeCloseTo(sv.usedKwh * 0.27 + sv.exportedKwh * 0.15, 0);
+    expect(sv.paybackYears).toBeCloseTo(r.gross / sv.annualSaving, 1);
+  });
+
+  it('uses more at home with a bigger battery, up to the battery figure', () => {
+    const none = priceResidential(input(), catalog, settings);
+    const r = priceResidential(input({ batteryKwh: 5, batteryOptions: [{ id: 'b', batteryKwh: 20 }] }), catalog, settings);
+    expect(r.savings.selfConsumptionPct).toBeGreaterThan(40);
+    expect(r.savings.selfConsumptionPct).toBeLessThan(80);
+    expect(r.options[0].savings.selfConsumptionPct).toBe(80);
+    expect(r.options[0].savings.annualSaving).toBeGreaterThan(r.savings.annualSaving);
+    expect(r.savings.annualSaving).toBeGreaterThan(none.savings.annualSaving);
+  });
+
+  it('takes the client rates, and caps the solar used at home by their usage', () => {
+    const r = priceResidential(input({ importRate: 0.3, exportRate: 0.1, annualUsageKwh: 1200, selfConsumptionPct: 90 }), catalog, settings);
+    expect(r.savings.usedKwh).toBeLessThanOrEqual(1200);
+    expect(r.savings.bill!.before).toBe(360);
+  });
+
+  it('puts the savings on the generation page and in the options comparison', () => {
+    const q = input({ batteryKwh: 5, batteryOptions: [{ id: 'b', batteryKwh: 10 }] });
+    const d = residentialPdfData(q, priceResidential(q, catalog, settings), settings, catalog);
+    const p = d.sections[0].production!;
+    expect(p.stats!.map((x) => x.label)).toEqual(['Used at home', 'Exported', 'Estimated annual saving', 'Average monthly saving', 'Simple payback', 'Estimated 25-year saving']);
+    expect(p.monthlyLabels).toHaveLength(12);
+    expect(d.comparison!.rows.map((x) => x.label)).toContain('Simple payback');
+  });
+});

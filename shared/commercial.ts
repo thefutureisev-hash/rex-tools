@@ -1,3 +1,4 @@
+import { estimateSavings, type Savings } from './savings';
 import { type CustomProducts, customWarnings, productName, withCustom } from './custom';
 import { optionalExtra, priceEvAddOn, splitVat, type EvAddOn, type EvAddOnResult } from './ev';
 import { applyCostOverrides, arrayYield, effectivePanels, MIN_PANELS, priceHouseType, round2, scaleLinesTo, type DirectionSplit } from './pricing';
@@ -152,23 +153,7 @@ export interface CommercialOptionResult {
   profit: number;
   profitPct: number;
   topUp: number;
-  savings: {
-    annualKwh: number;
-    /** true when the figure came from the design software */
-    annualKwhEntered: boolean;
-    selfConsumptionPct: number;
-    usedKwh: number;
-    exportedKwh: number;
-    annualSaving: number;
-    paybackYears: number | null;
-    saving25: number;
-    /** Average saving per month */
-    monthlySaving: number;
-    /** Month by month, Jan–Dec */
-    monthly: { kwh: number; usedKwh: number; saving: number }[];
-    /** With the client's annual usage: their bill for the electricity before and after (energy only) */
-    bill: { usageKwh: number; before: number; after: number; reductionPct: number } | null;
-  };
+  savings: Savings;
   warnings: string[];
 }
 
@@ -377,30 +362,12 @@ export function priceCommercialOption(
   const annualKwh = Math.round(entered ? o.annualKwh! : kWp * yieldInfo.perKwp);
   if (!entered && yieldInfo.over) warnings.push('More panels are given directions than the option has; the split is used as a proportion.');
   const selfPct = o.selfConsumptionPct ?? (battery ? s.selfConsumptionPct.battery : s.selfConsumptionPct.solar);
-  // Month by month: generation follows the UK profile; with the client's usage, the solar
-  // used on site in a month can't be more than they use that month (spread evenly)
   const usage = input.annualUsageKwh && input.annualUsageKwh > 0 ? input.annualUsageKwh : null;
-  const shares = settings.monthlyShare;
-  const shareTotal = shares.reduce((a, b) => a + b, 0) || 1;
-  const months = shares.map((sh) => {
-    const kwh = (annualKwh * sh) / shareTotal;
-    const used = Math.min((kwh * selfPct) / 100, usage ? usage / 12 : Infinity);
-    return { kwh, used, saving: used * input.importRate + (kwh - used) * input.exportRate };
+  const savings = estimateSavings({
+    annualKwh, annualKwhEntered: entered, selfConsumptionPct: selfPct, importRate: input.importRate, exportRate: input.exportRate,
+    annualUsageKwh: usage, net, degradationPct: s.degradationPct, monthlyShare: settings.monthlyShare,
   });
-  const monthly = months.map((m) => ({ kwh: Math.round(m.kwh), usedKwh: Math.round(m.used), saving: round2(m.saving) }));
-  const usedKwh = Math.round(months.reduce((t, m) => t + m.used, 0));
-  const exportedKwh = annualKwh - usedKwh;
-  const annualSaving = round2(months.reduce((t, m) => t + m.saving, 0));
-  const bill = usage
-    ? (() => {
-        const before = round2(usage * input.importRate);
-        const after = round2(Math.max(0, usage - usedKwh) * input.importRate);
-        return { usageKwh: Math.round(usage), before, after, reductionPct: before > 0 ? Math.round(((before - after) / before) * 100) : 0 };
-      })()
-    : null;
   if (usage && annualKwh > usage * 1.5) warnings.push('The system generates much more than the client uses in a year; most of the extra is exported at the lower export rate.');
-  let saving25 = 0;
-  for (let y = 0; y < 25; y++) saving25 += annualSaving * (1 - s.degradationPct / 100) ** y;
   if (!entered && kWp > 0) warnings.push('Annual generation is estimated from the orientation; enter the figure from the design software (e.g. Pylon) for the quote.');
 
   return {
@@ -408,14 +375,7 @@ export function priceCommercialOption(
     batteryKwh: round2((battery?.capacityKwh ?? 0) * batteryQty), ratePerKwp,
     rows, subtotal, discount, net, vat, vatLines, gross, payments, ev, optional,
     costLines, cost, contingency, profit, profitPct: net > 0 ? round2((profit / net) * 100) : 0, topUp,
-    savings: {
-      annualKwh, annualKwhEntered: entered, selfConsumptionPct: selfPct, usedKwh, exportedKwh, annualSaving,
-      paybackYears: annualSaving > 0 ? round2(net / annualSaving) : null,
-      saving25: Math.round(saving25),
-      monthlySaving: round2(annualSaving / 12),
-      monthly,
-      bill,
-    },
+    savings,
     warnings,
   };
 }

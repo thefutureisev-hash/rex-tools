@@ -1,6 +1,7 @@
 import { type CustomProducts, customSku, customWarnings, productName, withCustom } from './custom';
 import { optionalExtra, priceEvAddOn, splitVat, type EvAddOn, type EvAddOnResult } from './ev';
 import { arrayYield, effectivePanels, inverterFits, MIN_PANELS, priceQuote, round2, scaleLinesTo, type DirectionSplit } from './pricing';
+import { estimateSavings, type Savings } from './savings';
 import type { Catalog, Orientation, PaymentStage, Product, Settings } from './types';
 
 /**
@@ -51,6 +52,30 @@ export interface ResidentialSettings {
     /** With a battery, the hybrid inverter needs at least this many kW per kWh of storage (default 0.5) */
     hybridKwPerBatteryKwh?: number;
   };
+  /** Savings assumptions for homes (defaults: RESIDENTIAL_SAVINGS) */
+  savings?: ResidentialSavingsSettings;
+}
+
+export interface ResidentialSavingsSettings {
+  /** Electricity unit rate, £/kWh */
+  importRate: number;
+  /** Smart Export Guarantee rate, £/kWh */
+  exportRate: number;
+  /** Share of generation used in the home: solar only, and with a battery big enough for an average day's generation */
+  selfConsumptionPct: { solar: number; battery: number };
+  degradationPct: number;
+}
+
+export const RESIDENTIAL_SAVINGS: ResidentialSavingsSettings = {
+  importRate: 0.27, exportRate: 0.15, selfConsumptionPct: { solar: 40, battery: 80 }, degradationPct: 0.5,
+};
+
+/** Share of generation used at home: rises from the solar-only figure to the battery figure as the battery
+ * approaches an average day's generation (annual ÷ 365). */
+export function homeSelfUsePct(annualKwh: number, batteryKwh: number, s: ResidentialSavingsSettings): number {
+  const { solar, battery } = s.selfConsumptionPct;
+  if (!(batteryKwh > 0) || !(annualKwh > 0)) return solar;
+  return Math.round(solar + (battery - solar) * Math.min(1, batteryKwh / (annualKwh / 365)));
 }
 
 export interface ResidentialInput {
@@ -94,6 +119,13 @@ export interface ResidentialInput {
   optionName?: string;
   /** The same panels with a different battery each: alternatives to the main option */
   batteryOptions?: BatteryOption[];
+  /** Savings: the client's electricity and export rates, £/kWh (default from settings) */
+  importRate?: number | null;
+  exportRate?: number | null;
+  /** The client's annual electricity use, kWh (optional): caps the solar used at home month by month */
+  annualUsageKwh?: number | null;
+  /** Share of generation used at home, % (default worked out from the battery size) */
+  selfConsumptionPct?: number | null;
 }
 
 export interface BatteryOption { id: string; name?: string; batteryKwh: number }
@@ -138,6 +170,7 @@ export interface ResidentialResult {
   inverterName: string | null;
   /** The hybrid inverter matched to the battery (from the price list), if any */
   inverter: Product | null;
+  savings: Savings;
   lines: ResidentialLine[];
   subtotal: number;
   discount: number;
@@ -312,12 +345,25 @@ export function priceResidential(
   const { battery: _b, ...customRest } = rawInput.custom ?? {};
   const options = (rawInput.batteryOptions ?? []).map((o, i) => {
     const { options: _o, ...r } = priceResidential({
-      ...rawInput, batteryKwh: Math.max(0, o.batteryKwh || 0), custom: customRest, priceOverride: null, batteryOptions: [],
+      ...rawInput, batteryKwh: Math.max(0, o.batteryKwh || 0), custom: customRest, priceOverride: null, batteryOptions: [], selfConsumptionPct: null,
     }, rawCatalog, settings);
     return { ...r, id: o.id, name: optionName(o, i + 1), batteryKwh: Math.max(0, o.batteryKwh || 0) };
   });
+  // Savings: payback on the price paid for the solar and battery (EV charging left out)
+  const sv = { ...RESIDENTIAL_SAVINGS, ...(s.savings ?? {}) };
+  const evNet = subtotal > 0 ? round2(evSubtotal - discount * (evSubtotal / subtotal)) : 0;
+  const solarPaid = round2((net - evNet) * (1 + input.vatRate / 100));
+  const savings = estimateSavings({
+    annualKwh,
+    selfConsumptionPct: input.selfConsumptionPct ?? homeSelfUsePct(annualKwh, input.batteryKwh, sv),
+    importRate: input.importRate ?? sv.importRate,
+    exportRate: input.exportRate ?? sv.exportRate,
+    annualUsageKwh: input.annualUsageKwh,
+    net: solarPaid, degradationPct: sv.degradationPct, monthlyShare: settings.monthlyShare,
+  });
+  if (input.annualUsageKwh && annualKwh > input.annualUsageKwh * 1.5) warnings.push('The system generates much more than the home uses in a year; most of the extra is exported at the lower export rate.');
   return {
-    options, inverter: hybrid,
+    options, inverter: hybrid, savings,
     kWp, annualKwh, inverterName, lines, subtotal, discount, net, vat, vatLines, gross, payments, ev, optional, cost, margin,
     marginPct: cost && net > 0 ? round2(((net - cost.total) / net) * 100) : null,
     warnings,

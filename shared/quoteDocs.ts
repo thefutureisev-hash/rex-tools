@@ -6,7 +6,7 @@ import { isThreePhase, priceEvOptions, type EvAddOnResult, type EvInput, type Ev
 import { SUMMARY_HEADINGS } from './evScope';
 import type { EvPdfData } from './evPdf';
 import { priceEvCommercialOptions, type EvCommercialInput, type EvCommercialParts, type EvCommercialResult } from './evCommercial';
-import { optionName, type ResidentialInput, type ResidentialResult } from './residential';
+import { optionName, RESIDENTIAL_SAVINGS, type ResidentialInput, type ResidentialResult } from './residential';
 import type { Catalog, Orientation, PaymentStage, Product, QuoteInput, QuoteResult, RoofType, Settings } from './types';
 
 /** Turns priced quotes into the content of the customer PDF. */
@@ -258,6 +258,7 @@ export function residentialPdfData(
   const yieldPerKwp = yieldInfo.perKwp;
   const facing = yieldInfo.split ? splitLabel(yieldInfo.parts) : `${ORIENTATION_LABELS[orientation].toLowerCase()} facing`;
   const extras = input.extras.filter((x) => x.description).map((x) => x.description);
+  const rsv = { ...RESIDENTIAL_SAVINGS, ...(settings.residential.savings ?? {}) };
 
   const section = (r: Omit<ResidentialResult, 'options'>, batteryKwh: number, title: string | undefined, first: boolean): QuoteSection => ({
     title,
@@ -289,16 +290,35 @@ export function residentialPdfData(
     layout: first && layoutImage
       ? { line1: input.client.address, line2: `${input.panelCount} × ${panel?.watts ?? ''} W panels | ${num(r.kWp, 2)} kWp`, image: layoutImage }
       : undefined,
-    production: !first ? undefined : {
-      heading: `${num(r.annualKwh)} kWh estimated annual generation`,
-      line: `${num(r.kWp, 2)} kWp DC array | ${num(yieldPerKwp)} kWh per kWp per year, ${facing}, before shading`,
-      monthlyKwh: settings.monthlyShare.map((s) => r.annualKwh * s),
-      notes: [
-        'Monthly figures follow a typical UK solar profile and are shown in kWh per month.',
-        'Estimates are subject to final system design, site conditions, shading, roof orientation and verified modelling assumptions.',
-      ],
-      basis: generationBasis(settings),
-    },
+    production: !first ? undefined : (() => {
+      const sv = r.savings;
+      const imp = input.importRate ?? rsv.importRate;
+      const exp = input.exportRate ?? rsv.exportRate;
+      return {
+        heading: `${num(r.annualKwh)} kWh estimated annual generation`,
+        line: `${num(r.kWp, 2)} kWp, ${facing} | ${num(sv.selfConsumptionPct)}% used at home | import £${+imp.toFixed(3)}, export £${+exp.toFixed(3)}/kWh`,
+        monthlyKwh: settings.monthlyShare.map((x) => r.annualKwh * x),
+        monthlyLabels: sv.monthly.map((m) => gbp0(m.saving)),
+        stats: [
+          { label: 'Used at home', value: `${num(sv.usedKwh)} kWh/yr` },
+          { label: 'Exported', value: `${num(sv.exportedKwh)} kWh/yr` },
+          { label: 'Estimated annual saving', value: gbp0(sv.annualSaving) },
+          { label: 'Average monthly saving', value: gbp0(sv.monthlySaving) },
+          { label: 'Simple payback', value: sv.paybackYears ? `${num(sv.paybackYears, 1)} years` : '—' },
+          sv.bill
+            ? { label: 'Electricity bill reduced by', value: `${sv.bill.reductionPct}%` }
+            : { label: 'Estimated 25-year saving', value: gbp0(sv.saving25) },
+        ],
+        notes: [
+          sv.bill
+            ? `Savings are worked out month by month from the home's annual use of ${num(sv.bill.usageKwh)} kWh: up to ${num(sv.selfConsumptionPct)}% of each month's generation is used at home, but never more than the home uses that month; the rest is exported. That takes about ${gbp0(sv.bill.before - sv.bill.after)} a year off an electricity cost of ${gbp0(sv.bill.before)} (energy only, excluding standing charges).`
+            : `Savings assume ${num(sv.selfConsumptionPct)}% of generation is used at home${batteryKwh ? ` (with the ${num(batteryKwh)} kWh battery)` : ''} at the electricity rate shown, and the rest is exported under the Smart Export Guarantee.`,
+          `Figures under each month are that month's estimated saving. Payback uses the price of the solar${batteryKwh ? ' and battery' : ''} including VAT; the 25-year figure allows ${rsv.degradationPct}% panel degradation a year at today's energy prices.`,
+          'Estimates depend on final design, site conditions, how the home uses electricity and future energy prices, and are not guaranteed.',
+        ],
+        basis: generationBasis(settings),
+      };
+    })(),
     rows: r.lines.map((l) => ({ description: l.description, detail: l.detail, qty: l.qty ?? 1, unit: l.unit ?? l.amount, amount: l.amount })),
     vatLines: r.vatLines.length > 1 ? r.vatLines : undefined,
     optional: r.optional,
@@ -323,8 +343,16 @@ export function residentialPdfData(
       { label: 'Inverter', values: all.map((o) => (o.inverter?.acKw ? `${num(o.inverter.acKw, 1)} kW hybrid` : 'Sized to the array')) },
       { label: 'Price ex VAT', values: all.map((o) => `£${num(Math.round(o.subtotal - o.discount))}`) },
       { label: 'Total inc. VAT', values: all.map((o) => `£${num(Math.round(o.gross))}`), strong: true },
+      { label: 'Used at home', values: all.map((o) => `${num(o.savings.selfConsumptionPct)}% · ${num(o.savings.usedKwh)} kWh/yr`) },
+      { label: 'Estimated annual saving', values: all.map((o) => gbp0(o.savings.annualSaving)) },
+      ...(all.some((o) => o.savings.bill) ? [{ label: 'Electricity bill reduced by', values: all.map((o) => (o.savings.bill ? `${o.savings.bill.reductionPct}%` : '—')) }] : []),
+      { label: 'Simple payback', values: all.map((o) => (o.savings.paybackYears ? `${num(o.savings.paybackYears, 1)} years` : '—')) },
+      { label: 'Estimated 25-year saving', values: all.map((o) => gbp0(o.savings.saving25)) },
     ],
-    notes: ['Each option uses the same panels and roof layout; only the battery and the inverter it needs change.'],
+    notes: [
+      'Each option uses the same panels and roof layout; only the battery and the inverter it needs change.',
+      'A bigger battery stores more of the daytime generation for the evening, so more is used at home and less exported. Savings and payback are estimates on the assumptions on the generation page.',
+    ],
   } : undefined;
 
   return finish({

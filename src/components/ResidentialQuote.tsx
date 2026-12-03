@@ -10,7 +10,7 @@ import { makeQuotePdf } from '../pdf';
 import { ScopeNotes } from './ScopeNotes';
 import { EvAddOnCard, evOverride } from './EvAddOnCard';
 import { useEffect, useRef, useState } from 'react';
-import { OPTION_LETTERS, optionName, solarPrice, type ResidentialInput, type ResidentialResult } from '../../shared/residential';
+import { OPTION_LETTERS, optionName, RESIDENTIAL_SAVINGS, solarPrice, type ResidentialInput, type ResidentialResult } from '../../shared/residential';
 import { ORIENTATION_LABELS } from '../../shared/pricing';
 import { residentialPdfData } from '../../shared/quoteDocs';
 import type { Catalog, Orientation, Settings } from '../../shared/types';
@@ -84,6 +84,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
     return () => clearTimeout(t);
   }, [q, catalog]);
 
+  const savingsDefaults = { ...RESIDENTIAL_SAVINGS, ...(settings?.residential.savings ?? {}) };
   const set = <K extends keyof ResidentialInput>(k: K, v: ResidentialInput[K]) => setQ((x) => ({ ...x, [k]: v }));
   const setClient = (k: keyof ResidentialInput['client'], v: string) => setQ((x) => ({ ...x, client: { ...x.client, [k]: v } }));
   const quoteNo = useQuoteNumber(q, setQ, (x) => x.reference, (x, reference) => ({ ...x, reference }));
@@ -214,6 +215,28 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
         </section>
 
         <section className="card">
+          <h2>Savings</h2>
+          <div className="grid">
+            <label>Electricity unit rate (£/kWh)
+              <input type="number" min={0} step="0.001" value={q.importRate ?? ''} placeholder={`${savingsDefaults.importRate}`} onChange={(e) => set('importRate', optRate(e.target.value))} />
+            </label>
+            <label>Export rate (£/kWh)
+              <input type="number" min={0} step="0.001" value={q.exportRate ?? ''} placeholder={`${savingsDefaults.exportRate}`} onChange={(e) => set('exportRate', optRate(e.target.value))} />
+            </label>
+            <label>Home's annual electricity use (kWh)
+              <input type="number" min={0} value={q.annualUsageKwh ?? ''} placeholder="From their bills (optional)" onChange={(e) => set('annualUsageKwh', optRate(e.target.value))} />
+            </label>
+            <label>Used at home (%)
+              <input type="number" min={0} max={100} value={q.selfConsumptionPct ?? ''} placeholder={result ? `Auto: ${num(result.savings.selfConsumptionPct)}%` : 'Auto'} onChange={(e) => set('selfConsumptionPct', optRate(e.target.value))} />
+            </label>
+          </div>
+          <p className="muted small">
+            Blank fields use the standard figures. Take the unit rate from the client's bill; the export rate is their SEG tariff.
+            "Used at home" is worked out from the battery: {savingsDefaults.selfConsumptionPct.solar}% with no battery, rising to {savingsDefaults.selfConsumptionPct.battery}% when the battery holds an average day's generation. A figure typed here applies to the main option only; battery options always use the worked-out figure.
+          </p>
+        </section>
+
+        <section className="card">
           <h2>Extras</h2>
           <p className="muted small">Enter the price to the customer. Use these for non-standard works.</p>
           {q.extras.map((x, i) => (
@@ -310,10 +333,14 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
               <div><b>{num(result.kWp, 2)} kWp</b><span>Solar · {num(result.annualKwh)} kWh/yr</span></div>
               <div><b>{q.batteryKwh ? `${q.batteryKwh} kWh` : 'None'}</b><span>Battery</span></div>
             </div>
+            <div className="kpis two">
+              <div><b>{money(result.savings.annualSaving)}</b><span>Estimated saving a year · {num(result.savings.selfConsumptionPct)}% used at home</span></div>
+              <div><b>{result.savings.paybackYears ? `${num(result.savings.paybackYears, 1)} years` : '—'}</b><span>Simple payback</span></div>
+            </div>
             {result.inverter && <p className="small muted">Inverter: {result.inverter.brand} {result.inverter.acKw} kW hybrid, matched to the battery</p>}
             {result.options.length > 0 && (
               <table className="lines options-summary">
-                <thead><tr><th>Option</th><th>Battery</th><th>Inverter</th><th className="n">Total</th>{internal && <th className="n">Margin</th>}</tr></thead>
+                <thead><tr><th>Option</th><th>Battery</th><th>Inverter</th><th className="n">Total</th><th className="n">Saving/yr</th><th className="n">Payback</th>{internal && <th className="n">Margin</th>}</tr></thead>
                 <tbody>
                   {[{ ...result, name: optionName({ name: q.optionName }, 0), batteryKwh: q.batteryKwh }, ...result.options].map((o) => (
                     <tr key={o.name}>
@@ -321,6 +348,8 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
                       <td>{o.batteryKwh ? `${o.batteryKwh} kWh` : 'None'}</td>
                       <td>{o.inverter?.acKw ? `${o.inverter.acKw} kW hybrid` : 'Standard'}</td>
                       <td className="n">{money(o.gross)}</td>
+                      <td className="n">{money(o.savings.annualSaving)}</td>
+                      <td className="n">{o.savings.paybackYears ? `${num(o.savings.paybackYears, 1)} yrs` : '—'}</td>
                       {internal && <td className="n">{o.marginPct != null ? `${num(o.marginPct, 1)}%` : '—'}</td>}
                     </tr>
                   ))}
@@ -444,3 +473,6 @@ function BatteryOptions({ q, setQ, result }: {
     </div>
   );
 }
+
+/** Blank → null (use the standard figure) */
+const optRate = (v: string) => (v === '' ? null : +v);
