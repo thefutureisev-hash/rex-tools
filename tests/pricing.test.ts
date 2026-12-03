@@ -443,13 +443,13 @@ describe('panels split by direction', () => {
   });
   it('weights the yield by panels in each direction', () => {
     const y = arrayYield('S', 16, [{ orientation: 'S', panels: 8 }, { orientation: 'N', panels: 8 }], settings);
-    expect(y.perKwp).toBe(Math.round((980 + 555) / 2));
+    expect(y.perKwp).toBe(Math.round((980 + 600) / 2));
     expect(splitLabel(y.parts)).toBe('8 south, 8 north facing');
   });
   it('puts panels with no direction on the main orientation, and flags too many', () => {
     const y = arrayYield('S', 12, [{ orientation: 'N', panels: 4 }], settings);
     expect(y.parts).toEqual([{ orientation: 'N', panels: 4 }, { orientation: 'S', panels: 8 }]);
-    expect(y.perKwp).toBe(Math.round((4 * 555 + 8 * 980) / 12));
+    expect(y.perKwp).toBe(Math.round((4 * 600 + 8 * 980) / 12));
     expect(arrayYield('S', 4, [{ orientation: 'N', panels: 6 }], settings).over).toBe(true);
   });
   it('feeds the developer generation figure', () => {
