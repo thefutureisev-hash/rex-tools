@@ -1,7 +1,7 @@
 import fontkit from '@pdf-lib/fontkit';
 import { PDFDocument, type PDFPage, rgb } from 'pdf-lib';
 import {
-  C, drawNotesBlock, type Fonts, hex, hline, money, pageTop, type PdfAssets, roundRect, text, wrap,
+  accentBar, C, drawCosting as drawSolarCosting, drawNotesBlock, type Fonts, hex, hline, money, pageTop, type PdfAssets, roundRect, text, wrap,
 } from './quotePdf';
 
 /**
@@ -14,10 +14,23 @@ import {
 
 type Box = [number, number, number, number];
 
+/**
+ * The current EV template (v3): built from the solar proposal's pages by
+ * scripts/make_ev_template.py, so EV quotes share the solar look. The app draws the
+ * scope, site plan, costing and comparison pages, and all page numbers from page 4.
+ */
 export const EV_TEMPLATE = {
+  id: 'rex-template:ev-master:v3',
+  /** Earlier EV templates still work, in their own layout */
+  olderIds: ['rex-template:ev-master:v2', 'rex-template:ev-master:v1'],
+  file: 'templates/ev-quote-template.pdf',
+  pageCount: 10,
+  pages: { cover: 0, about: 1, services: 2, scope: 3, blank: 4, costing: 5, nextSteps: 6, work: [7, 8, 9] },
+};
+
+/** The earlier EV template, from REX's Canva "EV Quotation Template" (prepared by scripts/prepare-template.mts) */
+export const EV_TEMPLATE_V2 = {
   id: 'rex-template:ev-master:v2',
-  /** Earlier preparations still work, without the options summary page */
-  olderIds: ['rex-template:ev-master:v1'],
   file: 'templates/ev-quote-template.pdf',
   pageCount: 11,
   pages: { cover: 0, about: 1, services: 2, scaled: 3, scope: 4, sitePlan: 5, costing: 6, nextSteps: 7, work1: 8, work2: 9, work3: 10 },
@@ -79,8 +92,10 @@ const pageGreen = rgb(27 / 255, 123 / 255, 52 / 255);
 export async function checkEvTemplate(bytes: Uint8Array): Promise<string | null> {
   try {
     const doc = await PDFDocument.load(bytes, { updateMetadata: false });
-    if (doc.getSubject() !== EV_TEMPLATE.id && !EV_TEMPLATE.olderIds.includes(doc.getSubject() ?? '')) return 'This is not the prepared EV quotation template. Upload "REX EV template (prepared).pdf".';
-    if (doc.getPageCount() !== EV_TEMPLATE.pageCount) return `The EV template should have ${EV_TEMPLATE.pageCount} pages but has ${doc.getPageCount()}.`;
+    const subject = doc.getSubject() ?? '';
+    if (subject !== EV_TEMPLATE.id && !EV_TEMPLATE.olderIds.includes(subject)) return 'This is not the prepared EV quotation template. Upload "REX EV template (prepared).pdf".';
+    const pages = subject === EV_TEMPLATE.id ? EV_TEMPLATE.pageCount : EV_TEMPLATE_V2.pageCount;
+    if (doc.getPageCount() !== pages) return `The EV template should have ${pages} pages but has ${doc.getPageCount()}.`;
     return null;
   } catch {
     return 'That file could not be read as a PDF.';
@@ -102,7 +117,6 @@ export async function buildEvPdf(d: EvPdfData, assets: PdfAssets): Promise<Uint8
   doc.setAuthor('REX Renewable Energy Experts');
   doc.setCreationDate(new Date());
 
-  const P = EV_TEMPLATE.pages;
   const copy = async (i: number) => {
     const [p] = await doc.copyPages(tpl, [i]);
     return doc.addPage(p);
@@ -111,11 +125,17 @@ export async function buildEvPdf(d: EvPdfData, assets: PdfAssets): Promise<Uint8
     text(page, String(doc.getPageCount() - 1), 553.3, top, 9.5, f.medium, pageGreen, { align: 'right' });
   };
 
+  if (tpl.getSubject() === EV_TEMPLATE.id) {
+    await buildV3(d, f, doc, copy);
+    return doc.save();
+  }
+
+  const P = EV_TEMPLATE_V2.pages;
   drawCover(await copy(P.cover), d, f);
   for (const i of [P.about, P.services, P.scaled]) await copy(i);
   drawScope(await copy(P.scope), d, f);
   // The current template has the site plan page's title removed, so it can also hold the options summary
-  const current = tpl.getSubject() === EV_TEMPLATE.id;
+  const current = tpl.getSubject() === EV_TEMPLATE_V2.id;
   if (d.sitePlan) {
     const page = await copy(P.sitePlan);
     if (current) text(page, 'Site plan', 52.2, 101.5, 17, f.bold, C.ink);
@@ -252,10 +272,11 @@ function drawCosting(page: PDFPage, d: EvPdfData, f: Fonts) {
 }
 
 /** "Options at a glance": every option side by side (up to four per page), on the site plan page's blank panel */
-function drawEvComparison(page: PDFPage, d: EvPdfData, c: NonNullable<EvPdfData['comparison']>, start: number, f: Fonts) {
-  text(page, 'Options at a glance', 52.2, 101.5, 17, f.bold, C.ink);
-  const [X0, X1] = [70, 538];
-  let y = 165;
+function drawEvComparison(page: PDFPage, d: EvPdfData, c: NonNullable<EvPdfData['comparison']>, start: number, f: Fonts, v3 = false) {
+  if (v3) pageTitle(page, 'Options at a glance', f);
+  else text(page, 'Options at a glance', 52.2, 101.5, 17, f.bold, C.ink);
+  const [X0, X1] = v3 ? [42, 553] : [70, 538];
+  let y = v3 ? 186 : 165;
   text(page, [d.address || d.clientName, d.reference].filter(Boolean).join(' · '), X0, y, 9, f.regular, C.muted, { max: X1 - X0 });
   y += 22;
   const cols = c.columns.slice(start, start + 4);
@@ -288,4 +309,104 @@ function drawEvComparison(page: PDFPage, d: EvPdfData, c: NonNullable<EvPdfData[
     }
     y += 3;
   }
+}
+
+// ---------- v3: the solar proposal's layout ----------
+
+const TITLE = hex('#153a2d');
+/** A page title as on the solar template's pages (28.5 pt, same baseline) */
+function pageTitle(page: PDFPage, title: string, f: Fonts) {
+  text(page, title, 42, 108.6, 28.5, f.bold, TITLE, { max: 510 });
+  accentBar(page, 42, 164);
+}
+
+async function buildV3(d: EvPdfData, f: Fonts, doc: PDFDocument, copy: (i: number) => Promise<PDFPage>) {
+  const P = EV_TEMPLATE.pages;
+  drawCoverV3(await copy(P.cover), d, f);
+  for (const i of [P.about, P.services]) await copy(i);
+  drawScopeV3(await copy(P.scope), d, f);
+  if (d.sitePlan) {
+    const page = await copy(P.blank);
+    pageTitle(page, 'Site plan', f);
+    await drawImageIn(page, d.sitePlan, doc, [42, 186, 553, 790]);
+  }
+  const project = {
+    projectName: d.address || d.clientName || 'EV charging',
+    contact: '',
+    clientName: d.address ? d.clientName : '',
+    address: '',
+    reference: d.reference,
+    date: d.date,
+    notes: d.pricingNotes,
+  };
+  for (const c of [d, ...(d.moreCostings ?? [])]) {
+    await drawSolarCosting(project, {
+      rows: c.rows.map((r) => ({ ...r, unit: typeof r.qty === 'number' && r.qty > 0 ? r.amount / r.qty : r.amount })),
+      subtotal: c.subtotal, discount: c.discount, vatRate: c.vatRate, vat: c.vat, total: c.total, payments: c.payments,
+      option: c.costingTitle ? { title: c.costingTitle, subtitle: c.costingSubtitle } : undefined,
+      listOnly: d.listOnly,
+    }, f, () => copy(P.costing));
+  }
+  if (d.comparison?.columns.length) {
+    for (let start = 0; start < d.comparison.columns.length; start += 4) drawEvComparison(await copy(P.blank), d, d.comparison, start, f, true);
+  }
+  await copy(P.nextSteps);
+  const higher = new Set<PDFPage>();
+  for (const i of P.work) {
+    const page = await copy(i);
+    if (i === P.work[P.work.length - 1]) higher.add(page); // the solar photo page's footer sits higher
+  }
+  // Page numbers from the scope page on, where the solar footer has them
+  doc.getPages().forEach((page, i) => {
+    if (i >= P.scope) text(page, String(i + 1), 553, higher.has(page) ? 781.5 : 806.6, 7.8, f.medium, hex('#0b8a45'), { align: 'right' });
+  });
+}
+
+function drawCoverV3(page: PDFPage, d: EvPdfData, f: Fonts) {
+  text(page, d.address || d.clientName || 'EV charging proposal', 63, 233.5, 8.5, f.medium, C.white, { max: 215 });
+  if (d.clientName) text(page, d.clientName, 58, 720, 10.5, f.regular, C.white, { max: 300 });
+  if (d.date) {
+    text(page, 'Date of issue', 535, 700, 10.5, f.regular, C.limeText, { align: 'right' });
+    text(page, d.date, 535, 720, 10.5, f.medium, C.white, { align: 'right' });
+  }
+}
+
+/**
+ * Same text sizes and widths as the earlier template, so the limits in shared/evScope.ts
+ * (which stop typing once a box is full) still hold.
+ */
+function drawScopeV3(page: PDFPage, d: EvPdfData, f: Fonts) {
+  const s = d.scope;
+  const X = 58;
+  // Introduction, in a tinted box
+  roundRect(page, 42, 182, 553, 312, { fill: C.tint, border: C.border, r: 10 });
+  paragraphs(page, s.intro.map((t) => ({ text: t, font: f.medium, size: 8, color: hex('#3f4f47'), gap: 6 })), X, 192, 458, 310);
+  // Project summary, electrical works and warranty; typed notes join them if they fit
+  const top = 330;
+  const bottom = top + 138;
+  const note = s.notes?.trim();
+  const height = (items: { text: string }[]) => items.reduce((n, x) => n + 10.6 + wrap(x.text, f.regular, 7.8, 460).length * 10.3 + 8, 0);
+  const inMiddle = !!note && top + height([...s.summary, { text: note }]) <= bottom;
+  paragraphs(page, [...s.summary, ...(inMiddle ? [{ heading: 'Additional notes', text: note! }] : [])].flatMap((x) => [
+    { text: x.heading, font: f.medium, size: 8, color: C.ink, gap: 2 },
+    { text: x.text, font: f.regular, size: 7.8, color: grey, gap: 8 },
+  ]), X, top, 460, bottom);
+  // Works included, then assumptions
+  roundRect(page, 42, 478, 553, 694, { fill: C.white, border: C.border, r: 10 });
+  text(page, 'Works included', X, 490, 11, f.bold, C.ink);
+  accentBar(page, X, 507);
+  let y = paragraphs(page, s.works.map((t) => ({ text: t, font: f.regular, size: 8, color: grey, gap: 6 })), X, 518, 470, 624);
+  y += 2;
+  text(page, 'Assumptions / Exclusions', X, y, 8, f.medium, C.ink);
+  hline(page, X, X + f.medium.widthOfTextAtSize('Assumptions / Exclusions', 8), y + 9.5, C.ink, 0.5);
+  paragraphs(page, [{ text: s.assumptions, font: f.regular, size: 7.6, color: grey }], X, y + 15, 470, 688);
+  if (note && !inMiddle) drawNotesBlock(page, note, f, 42, 708, 511, 792);
+}
+
+async function drawImageIn(page: PDFPage, image: { bytes: Uint8Array; type: 'png' | 'jpg' }, doc: PDFDocument, [x0, y0, x1, y1]: Box) {
+  const img = image.type === 'png' ? await doc.embedPng(image.bytes) : await doc.embedJpg(image.bytes);
+  const scale = Math.min((x1 - x0) / img.width, (y1 - y0) / img.height);
+  const w = img.width * scale;
+  const h = img.height * scale;
+  page.drawImage(img, { x: x0 + (x1 - x0 - w) / 2, y: pageTop(page) - y0 - h, width: w, height: h });
 }

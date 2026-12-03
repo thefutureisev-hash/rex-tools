@@ -371,7 +371,16 @@ function drawNotes(page: PDFPage, d: QuotePdfData, f: Fonts) {
   text(page, line2, 42, 677, 8.5, f.regular, C.navy, { max: 510 });
 }
 
-async function drawCosting(d: QuotePdfData, s: QuoteSection, f: Fonts, newPage: () => Promise<PDFPage>) {
+/** What the cost summary pages need from a section (EV quotes use them too) */
+export type CostingSection = Pick<QuoteSection, 'title' | 'subtotal' | 'discount' | 'vatRate' | 'vat' | 'vatLines' | 'total' | 'payments' | 'optional'> & {
+  rows: { description: string; detail?: string; qty: number | string; unit: number; amount: number }[];
+  /** A large option name beside the heading, e.g. "Option B", with a line under it */
+  option?: { title: string; subtitle?: string };
+  /** List the items without prices; only the totals are priced */
+  listOnly?: boolean;
+};
+
+export async function drawCosting(d: Pick<QuotePdfData, 'projectName' | 'contact' | 'clientName' | 'address' | 'reference' | 'date' | 'notes'>, s: CostingSection, f: Fonts, newPage: () => Promise<PDFPage>) {
   const X0 = 42;
   const X1 = 553;
   const BOTTOM = 725;
@@ -391,7 +400,11 @@ async function drawCosting(d: QuotePdfData, s: QuoteSection, f: Fonts, newPage: 
   text(page, d.date, 465, y + 25, 9.5, f.medium, C.ink, { max: 85 });
   y += 78;
 
-  text(page, s.title ? `Cost summary – ${s.title}` : 'Cost summary', X0, y, 20, f.regular, C.ink, { max: X1 - X0 });
+  text(page, s.title ? `Cost summary – ${s.title}` : 'Cost summary', X0, y, 20, f.regular, C.ink, { max: s.option ? 250 : X1 - X0 });
+  if (s.option) {
+    text(page, s.option.title, X1, y - 4, 24, f.bold, C.green, { align: 'right', max: 250 });
+    if (s.option.subtitle) text(page, s.option.subtitle, X1, y + 22, 9, f.medium, C.muted, { align: 'right', max: 250 });
+  }
   accentBar(page, X0, y + 30);
   y += 44;
 
@@ -400,8 +413,8 @@ async function drawCosting(d: QuotePdfData, s: QuoteSection, f: Fonts, newPage: 
     text(page, 'ITEM', col.item, y + 7.5, 7, f.bold, C.white);
     text(page, 'DESCRIPTION', col.desc, y + 7.5, 7, f.bold, C.white);
     text(page, 'QTY', col.qty, y + 7.5, 7, f.bold, C.white, { align: 'right' });
-    text(page, 'UNIT PRICE', col.unit, y + 7.5, 7, f.bold, C.white, { align: 'right' });
-    text(page, 'AMOUNT EX VAT', col.amount, y + 7.5, 7, f.bold, C.white, { align: 'right' });
+    if (!s.listOnly) text(page, 'UNIT PRICE', col.unit, y + 7.5, 7, f.bold, C.white, { align: 'right' });
+    text(page, s.listOnly ? 'PRICE' : 'AMOUNT EX VAT', col.amount, y + 7.5, 7, f.bold, C.white, { align: 'right' });
     y += 22;
   };
   header();
@@ -420,8 +433,11 @@ async function drawCosting(d: QuotePdfData, s: QuoteSection, f: Fonts, newPage: 
     text(page, r.description, col.desc, y + 7, 9, f.medium, C.ink, { max: 270 });
     detail.forEach((l, j) => text(page, l, col.desc, y + 19 + j * 10, 8, f.regular, C.muted));
     text(page, String(r.qty), col.qty, y + 7, 9, f.regular, C.ink, { align: 'right' });
-    text(page, money(r.unit), col.unit, y + 7, 9, f.regular, C.ink, { align: 'right' });
-    text(page, money(r.amount), col.amount, y + 7, 9, f.medium, C.ink, { align: 'right' });
+    if (s.listOnly) text(page, 'Included', col.amount, y + 7, 9, f.regular, C.muted, { align: 'right' });
+    else {
+      text(page, money(r.unit), col.unit, y + 7, 9, f.regular, C.ink, { align: 'right' });
+      text(page, money(r.amount), col.amount, y + 7, 9, f.medium, C.ink, { align: 'right' });
+    }
     y += h;
     hline(page, X0, X1, y, C.rowLine);
   }

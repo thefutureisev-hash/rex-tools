@@ -41,12 +41,12 @@ describe('EV quote PDF', () => {
   const build = async (o: Partial<EvInput>, sitePlan?: { bytes: Uint8Array; type: 'png' }) => {
     const { readFile } = await import('node:fs/promises');
     const { PDFDocument } = await import('pdf-lib');
-    const { buildEvPdf, EV_TEMPLATE } = await import('../shared/evPdf');
+    const { buildEvPdf } = await import('../shared/evPdf');
     const { evPdfData } = await import('../shared/quoteDocs');
     const settings = settingsJson as unknown as Settings;
     const tpl = await PDFDocument.create();
     for (let i = 0; i < 11; i++) tpl.addPage([595.28, 841.89]);
-    tpl.setSubject(EV_TEMPLATE.id);
+    tpl.setSubject('rex-template:ev-master:v2'); // the earlier layout
     const font = (w: string) => readFile(`node_modules/roboto-fontface/fonts/roboto/Roboto-${w}.woff`);
     const inp = input(o);
     const data = evPdfData(inp, priceEv(inp, ev), settings, sitePlan);
@@ -92,11 +92,11 @@ describe('EV quote options', () => {
   it('adds a cost page per option to the PDF', async () => {
     const { readFile } = await import('node:fs/promises');
     const { PDFDocument } = await import('pdf-lib');
-    const { buildEvPdf, EV_TEMPLATE } = await import('../shared/evPdf');
+    const { buildEvPdf } = await import('../shared/evPdf');
     const { evPdfData } = await import('../shared/quoteDocs');
     const tpl = await PDFDocument.create();
     for (let i = 0; i < 11; i++) tpl.addPage([595.28, 841.89]);
-    tpl.setSubject(EV_TEMPLATE.id);
+    tpl.setSubject('rex-template:ev-master:v2'); // the earlier layout
     const font = (w: string) => readFile(`node_modules/roboto-fontface/fonts/roboto/Roboto-${w}.woff`);
     const q = input({ options: [{ id: 'b', name: 'Option B', chargerId: 'easee-22', qty: 2, relation: 'alternative' }] });
     const data = evPdfData(q, priceEv(q, ev), settingsJson as unknown as Settings);
@@ -111,6 +111,31 @@ describe('EV quote options', () => {
     // An older template still works, without the summary page
     tpl.setSubject('rex-template:ev-master:v1');
     expect((await PDFDocument.load(await buildEvPdf(data, { template: await tpl.save(), ...fonts }))).getPageCount()).toBe(11);
+  });
+});
+
+describe('EV quote PDF on the solar layout (template v3)', () => {
+  it('fills the solar-style pages and numbers them', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const { PDFDocument } = await import('pdf-lib');
+    const { buildEvPdf, checkEvTemplate, EV_TEMPLATE } = await import('../shared/evPdf');
+    const { evPdfData } = await import('../shared/quoteDocs');
+    const tpl = await PDFDocument.create();
+    for (let i = 0; i < 10; i++) tpl.addPage([595.5, 842.25]);
+    tpl.setSubject(EV_TEMPLATE.id);
+    const template = await tpl.save();
+    expect(await checkEvTemplate(template)).toBeNull();
+    const font = (w: string) => readFile(`node_modules/roboto-fontface/fonts/roboto/Roboto-${w}.woff`);
+    const fonts = { regular: await font('Regular'), medium: await font('Medium'), bold: await font('Bold') };
+    const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
+    const q = input({ options: [{ id: 'b', name: 'Option B', chargerId: 'easee-22', qty: 2, relation: 'alternative' }] });
+    const data = evPdfData(q, priceEv(q, ev), settingsJson as unknown as Settings, { bytes: png, type: 'png' });
+    const pdf = await PDFDocument.load(await buildEvPdf(data, { template, ...fonts }));
+    // cover, about, services, scope, site plan, 2 × costing, options at a glance, next steps, 3 × work
+    expect(pdf.getPageCount()).toBe(12);
+    // A v3 file with the wrong number of pages is refused
+    tpl.removePage(9);
+    expect(await checkEvTemplate(await tpl.save())).toMatch(/10 pages/);
   });
 });
 

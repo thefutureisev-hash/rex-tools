@@ -17,14 +17,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PDFDocument } from 'pdf-lib';
 import { PRIVATE_DIR, writePrivateFile } from '../server/storage';
-import { EV_TEMPLATE } from '../shared/evPdf';
+import { EV_TEMPLATE_V2 } from '../shared/evPdf';
 import { pageTop, TEMPLATE } from '../shared/quotePdf';
 
 const src = process.argv[2];
 if (!src) throw new Error('Usage: prepare-template.mts <template.pdf> [solar|ev]');
 const kind = process.argv[3] ?? 'solar';
 const T = kind === 'ev'
-  ? { id: EV_TEMPLATE.id, pageCount: EV_TEMPLATE.pageCount, patches: EV_TEMPLATE.patches, removeText: EV_TEMPLATE.removeText, file: EV_TEMPLATE.file }
+  ? { id: EV_TEMPLATE_V2.id, pageCount: EV_TEMPLATE_V2.pageCount, patches: EV_TEMPLATE_V2.patches, removeText: EV_TEMPLATE_V2.removeText, file: EV_TEMPLATE_V2.file }
   : { id: TEMPLATE.id, pageCount: 11, patches: TEMPLATE.patches, removeText: {} as Record<number, number[][]>, file: 'templates/solar-quote-template.pdf' };
 const work = await mkdtemp(path.join(tmpdir(), 'rex-template-'));
 const here = path.dirname(fileURLToPath(import.meta.url));

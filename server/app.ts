@@ -128,7 +128,7 @@ async function evTemplateProblem() {
   if (problem) return problem;
   const { PDFDocument } = await import('pdf-lib');
   const subject = (await PDFDocument.load(bytes, { updateMetadata: false })).getSubject();
-  return subject === EV_TEMPLATE.id ? null : 'This is an older EV template: it works, but upload the latest "REX EV template (prepared).pdf" to get the options summary page.';
+  return subject === EV_TEMPLATE.id ? null : 'This is an older EV template: it works, but upload the latest "REX EV template (prepared).pdf" for the new layout, which matches the solar proposal.';
 }
 
 // What data is currently loaded on the server
