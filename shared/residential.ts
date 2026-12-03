@@ -1,7 +1,7 @@
 import { type CustomProducts, customSku, customWarnings, productName, withCustom } from './custom';
 import { optionalExtra, priceEvAddOn, splitVat, type EvAddOn, type EvAddOnResult } from './ev';
-import { arrayYield, effectivePanels, MIN_PANELS, priceQuote, round2, scaleLinesTo, type DirectionSplit } from './pricing';
-import type { Catalog, Orientation, PaymentStage, Settings } from './types';
+import { arrayYield, effectivePanels, inverterFits, MIN_PANELS, priceQuote, round2, scaleLinesTo, type DirectionSplit } from './pricing';
+import type { Catalog, Orientation, PaymentStage, Product, Settings } from './types';
 
 /**
  * Residential solar uses REX's fixed selling-price model (from the
@@ -48,6 +48,8 @@ export interface ResidentialSettings {
     hybridInverterExtra: Record<string, number>;
     /** Extra cost of the system type's inverter etc. over standard, per system */
     systemExtra: Record<string, number>;
+    /** With a battery, the hybrid inverter needs at least this many kW per kWh of storage (default 0.5) */
+    hybridKwPerBatteryKwh?: number;
   };
 }
 
@@ -88,6 +90,29 @@ export interface ResidentialInput {
   custom?: CustomProducts;
   /** Payment stages for this quote; null = the default residential schedule */
   paymentSchedule?: PaymentStage[] | null;
+  /** Name of the main option when there are battery options (default "Option A") */
+  optionName?: string;
+  /** The same panels with a different battery each: alternatives to the main option */
+  batteryOptions?: BatteryOption[];
+}
+
+export interface BatteryOption { id: string; name?: string; batteryKwh: number }
+
+export const OPTION_LETTERS = 'ABCDEFGH';
+export const optionName = (o: { name?: string } | undefined, i: number) => o?.name?.trim() || `Option ${OPTION_LETTERS[i] ?? i + 1}`;
+
+/**
+ * The hybrid inverter for a battery: single phase, big enough for the array, and at
+ * least hybridKwPerBatteryKwh kW per kWh of storage; the cheapest that qualifies
+ * (or the largest that takes the array, if none is big enough).
+ */
+export function matchHybrid(products: Product[], kWp: number, batteryKwh: number, orientation: Orientation, settings: Settings): Product | null {
+  const hybrids = products.filter((p) => p.category === 'inverter' && p.phase === 1 && p.hybrid && inverterFits(p, kWp, orientation, settings));
+  if (!hybrids.length) return null;
+  const need = batteryKwh * (settings.residential.cost.hybridKwPerBatteryKwh ?? 0.5);
+  const big = hybrids.filter((p) => (p.acKw ?? 0) >= need);
+  if (!big.length) return [...hybrids].sort((a, b) => (b.acKw ?? 0) - (a.acKw ?? 0) || a.costPrice - b.costPrice)[0];
+  return [...big].sort((a, b) => a.costPrice - b.costPrice || (a.acKw ?? 0) - (b.acKw ?? 0))[0];
 }
 
 export interface ResidentialLine {
@@ -111,6 +136,8 @@ export interface ResidentialResult {
   annualKwh: number;
   /** Inverter used in the cost estimate */
   inverterName: string | null;
+  /** The hybrid inverter matched to the battery (from the price list), if any */
+  inverter: Product | null;
   lines: ResidentialLine[];
   subtotal: number;
   discount: number;
@@ -128,7 +155,11 @@ export interface ResidentialResult {
   margin: number | null;
   marginPct: number | null;
   warnings: string[];
+  /** Each battery option, priced with the same panels */
+  options: ResidentialOptionResult[];
 }
+
+export type ResidentialOptionResult = Omit<ResidentialResult, 'options'> & { id: string; name: string; batteryKwh: number };
 
 export const roundPrice = (n: number, offset: number) => Math.round(n / 100) * 100 - offset;
 
@@ -226,6 +257,9 @@ export function priceResidential(
   const annualKwh = Math.round(kWp * yieldInfo.perKwp);
   if (yieldInfo.over) warnings.push('More panels are given directions than the quote has; the split is used as a proportion.');
   let inverterName: string | null = null;
+  // With a battery, the standard system uses a hybrid inverter matched to the battery size
+  const hybrid = input.batteryKwh > 0 && system.id === s.systemTypes[0].id && !input.custom?.inverter && panel
+    ? matchHybrid(catalog.products, kWp, input.batteryKwh, orientation, settings) : null;
 
   // Internal cost estimate, using the developer engine for one plot
   let cost: ResidentialResult['cost'] = null;
@@ -236,7 +270,7 @@ export function priceResidential(
       houseTypes: [{
         id: 'r', name: '', plots: 1, panelSku: input.panelSku, panelCount: input.panelCount,
         roofType: input.roof === 'flat' ? 'flat' : 'pitched_tile', orientation, arrays: orientation === 'E_W' && input.roof !== 'flat' ? 2 : 1, phase: 1,
-        batterySku: null, inverterSku: input.custom?.inverter ? customSku('r', 'inverter') : null, dcCableMetres: s.cost.dcCableMetres,
+        batterySku: null, inverterSku: input.custom?.inverter ? customSku('r', 'inverter') : hybrid?.sku ?? null, dcCableMetres: s.cost.dcCableMetres,
         scaffoldPerPlot: input.scaffoldNeeded ? s.cost.scaffold : 0, custom: input.custom,
       }],
       extras: [], discount: { type: 'percent', value: 0 }, vatRate: 0, labourDiscountPct: 0,
@@ -250,10 +284,11 @@ export function priceResidential(
     if (input.batteryKwh > 0) {
       breakdown.push({
         key: 'battery-package',
-        description: `Battery ${input.batteryKwh} kWh, hybrid inverter extra, battery installation`,
+        description: `Battery ${input.batteryKwh} kWh${hybrid ? '' : ', hybrid inverter extra'}, battery installation`,
         // A battery typed in by hand uses its own cost
         amount: round2((input.custom?.battery ? input.custom.battery.cost || 0 : (input.batteryKwh / 5) * (s.cost.batteryPer5kWh[system.id] ?? 0))
-          + (s.cost.hybridInverterExtra[system.id] ?? 0) + settings.labour.batteryInstall),
+          // The matched hybrid is already in the inverter line; otherwise allow for the upgrade
+          + (hybrid ? 0 : s.cost.hybridInverterExtra[system.id] ?? 0) + settings.labour.batteryInstall),
       });
     }
     if (s.cost.systemExtra[system.id]) breakdown.push({ description: `${system.label} equipment extra`, amount: s.cost.systemExtra[system.id], key: 'system-extra' });
@@ -273,7 +308,16 @@ export function priceResidential(
   }
 
   const margin = cost ? round2(net - cost.total) : null;
+  // Battery options: the same quote with another battery (a typed-in battery and final price are the main option's only)
+  const { battery: _b, ...customRest } = rawInput.custom ?? {};
+  const options = (rawInput.batteryOptions ?? []).map((o, i) => {
+    const { options: _o, ...r } = priceResidential({
+      ...rawInput, batteryKwh: Math.max(0, o.batteryKwh || 0), custom: customRest, priceOverride: null, batteryOptions: [],
+    }, rawCatalog, settings);
+    return { ...r, id: o.id, name: optionName(o, i + 1), batteryKwh: Math.max(0, o.batteryKwh || 0) };
+  });
   return {
+    options, inverter: hybrid,
     kWp, annualKwh, inverterName, lines, subtotal, discount, net, vat, vatLines, gross, payments, ev, optional, cost, margin,
     marginPct: cost && net > 0 ? round2(((net - cost.total) / net) * 100) : null,
     warnings,

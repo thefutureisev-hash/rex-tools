@@ -10,7 +10,7 @@ import { makeQuotePdf } from '../pdf';
 import { ScopeNotes } from './ScopeNotes';
 import { EvAddOnCard, evOverride } from './EvAddOnCard';
 import { useEffect, useRef, useState } from 'react';
-import { solarPrice, type ResidentialInput, type ResidentialResult } from '../../shared/residential';
+import { OPTION_LETTERS, optionName, solarPrice, type ResidentialInput, type ResidentialResult } from '../../shared/residential';
 import { ORIENTATION_LABELS } from '../../shared/pricing';
 import { residentialPdfData } from '../../shared/quoteDocs';
 import type { Catalog, Orientation, Settings } from '../../shared/types';
@@ -195,6 +195,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
             </label>
             {q.custom?.battery && <ManualFields kind="battery" custom={q.custom} onChange={(c) => setQ((x) => ({ ...x, custom: c, batteryKwh: c.battery?.kWh ?? x.batteryKwh }))} />}
             {q.custom?.inverter && <ManualFields kind="inverter" custom={q.custom} onChange={(c) => set('custom', c)} />}
+            <BatteryOptions q={q} setQ={setQ} result={result} />
             <label>Orientation
               <select value={q.orientation ?? 'S'} onChange={(e) => set('orientation', e.target.value as Orientation)}>
                 {Object.entries(ORIENTATION_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -309,6 +310,24 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
               <div><b>{num(result.kWp, 2)} kWp</b><span>Solar · {num(result.annualKwh)} kWh/yr</span></div>
               <div><b>{q.batteryKwh ? `${q.batteryKwh} kWh` : 'None'}</b><span>Battery</span></div>
             </div>
+            {result.inverter && <p className="small muted">Inverter: {result.inverter.brand} {result.inverter.acKw} kW hybrid, matched to the battery</p>}
+            {result.options.length > 0 && (
+              <table className="lines options-summary">
+                <thead><tr><th>Option</th><th>Battery</th><th>Inverter</th><th className="n">Total</th>{internal && <th className="n">Margin</th>}</tr></thead>
+                <tbody>
+                  {[{ ...result, name: optionName({ name: q.optionName }, 0), batteryKwh: q.batteryKwh }, ...result.options].map((o) => (
+                    <tr key={o.name}>
+                      <td>{o.name}</td>
+                      <td>{o.batteryKwh ? `${o.batteryKwh} kWh` : 'None'}</td>
+                      <td>{o.inverter?.acKw ? `${o.inverter.acKw} kW hybrid` : 'Standard'}</td>
+                      <td className="n">{money(o.gross)}</td>
+                      {internal && <td className="n">{o.marginPct != null ? `${num(o.marginPct, 1)}%` : '—'}</td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {result.options.length > 0 && <h3>{optionName({ name: q.optionName }, 0)}</h3>}
             <table className="lines">
               <tbody>
                 {result.lines.map((l, i) => (
@@ -373,5 +392,55 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
         )}
       </aside>
     </main>
+  );
+}
+
+const BATTERY_SIZES = [0, 5, 10, 15, 20, 25, 30];
+
+/** Further battery options on the same panels: each is priced (and its inverter matched) separately */
+function BatteryOptions({ q, setQ, result }: {
+  q: ResidentialInput;
+  setQ: (f: (x: ResidentialInput) => ResidentialInput) => void;
+  result: ResidentialResult | null;
+}) {
+  const opts = q.batteryOptions ?? [];
+  const setOpts = (f: (o: NonNullable<ResidentialInput['batteryOptions']>) => NonNullable<ResidentialInput['batteryOptions']>) =>
+    setQ((x) => ({ ...x, batteryOptions: f(x.batteryOptions ?? []) }));
+  const add = () => setOpts((o) => {
+    const biggest = Math.max(q.batteryKwh, ...o.map((x) => x.batteryKwh));
+    return [...o, { id: uid(), batteryKwh: Math.min(30, biggest + 5) }];
+  });
+  return (
+    <div className="battery-options">
+      <div className="bo-head">
+        <b>Battery options</b>
+        <span className="muted small">Same panels and roof layout; each option is priced separately, with the inverter upgraded to suit its battery.</span>
+      </div>
+      {opts.length > 0 && (
+        <div className="bo-row">
+          <input value={q.optionName ?? ''} placeholder="Option A" onChange={(e) => setQ((x) => ({ ...x, optionName: e.target.value }))} />
+          <span className="small">{q.batteryKwh ? `${q.batteryKwh} kWh (the battery chosen above)` : 'No battery (as chosen above)'}</span>
+          <span className="small muted">{result?.inverter?.acKw ? `${result.inverter.acKw} kW hybrid` : ''}</span>
+          <span className="n small">{result ? money(result.gross) : ''}</span>
+          <span />
+        </div>
+      )}
+      {opts.map((o, i) => {
+        const r = result?.options.find((x) => x.id === o.id);
+        return (
+          <div className="bo-row" key={o.id}>
+            <input value={o.name ?? ''} placeholder={`Option ${OPTION_LETTERS[i + 1] ?? i + 2}`}
+              onChange={(e) => setOpts((all) => all.map((x) => (x.id === o.id ? { ...x, name: e.target.value } : x)))} />
+            <select value={o.batteryKwh} onChange={(e) => setOpts((all) => all.map((x) => (x.id === o.id ? { ...x, batteryKwh: +e.target.value } : x)))}>
+              {BATTERY_SIZES.map((k) => <option key={k} value={k}>{k ? `${k} kWh battery` : 'No battery'}</option>)}
+            </select>
+            <span className="small muted">{r?.inverter?.acKw ? `${r.inverter.acKw} kW hybrid` : r ? 'Standard inverter' : ''}</span>
+            <span className="n small">{r ? money(r.gross) : ''}</span>
+            <button type="button" className="link danger" title="Remove this option" onClick={() => setOpts((all) => all.filter((x) => x.id !== o.id))}>✕</button>
+          </div>
+        );
+      })}
+      <button type="button" className="add" onClick={add}>+ Add battery option</button>
+    </div>
   );
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import catalogProducts from '../data/sample-catalog.json';
 import settingsJson from '../data/settings.json';
 import { priceResidential, solarPrice, type ResidentialInput } from '../shared/residential';
+import { residentialPdfData } from '../shared/quoteDocs';
 import type { Catalog, Product, Settings } from '../shared/types';
 
 const settings = settingsJson as unknown as Settings;
@@ -128,5 +129,37 @@ describe('residential final price', () => {
     expect(r.lines.reduce((t, l) => t + l.amount, 0)).toBeCloseTo(9000, 2);
     const evLine = r.lines.find((l) => l.ev)!;
     expect(r.vat).toBeCloseTo(evLine.amount * 0.2, 2);
+  });
+});
+
+describe('battery options', () => {
+  it('matches a hybrid inverter to each battery, sized to the storage', () => {
+    const r = priceResidential(input({ batteryKwh: 5, batteryOptions: [{ id: 'b', batteryKwh: 10 }, { id: 'c', batteryKwh: 20 }] }), catalog, settings);
+    expect(r.inverter?.hybrid).toBe(true);
+    expect(r.inverter?.acKw).toBe(3.6);
+    expect(r.options.map((o) => o.inverter?.acKw)).toEqual([5, 5]); // 20 kWh wants 10 kW: the largest that fits is used
+    expect(r.options.map((o) => o.name)).toEqual(['Option B', 'Option C']);
+    // The hybrid is costed in the inverter line, so the flat hybrid allowance isn't added as well
+    expect(r.cost!.breakdown.find((l) => l.key === 'battery-package')!.description).not.toMatch(/hybrid/);
+  });
+
+  it('prices each option on the same panels, with only the battery changing', () => {
+    const r = priceResidential(input({ batteryOptions: [{ id: 'b', name: 'Big battery', batteryKwh: 10 }] }), catalog, settings);
+    const o = r.options[0];
+    expect(o.name).toBe('Big battery');
+    expect(o.lines[0]).toEqual(r.lines[0]);
+    expect(o.net - r.net).toBe(3000);
+    expect(r.inverter).toBeNull();
+    expect(o.inverter?.acKw).toBe(5);
+  });
+
+  it('gives each option its own scope and costing in the PDF, with one layout and generation page', () => {
+    const q = input({ client: { name: 'A', address: '1 Road', phone: '', email: '' }, batteryKwh: 5, batteryOptions: [{ id: 'b', batteryKwh: 10 }] });
+    const d = residentialPdfData(q, priceResidential(q, catalog, settings), settings, catalog);
+    expect(d.sections.map((x) => x.title)).toEqual(['Option A', 'Option B']);
+    expect(d.sections[1].production).toBeUndefined();
+    expect(d.sections[1].scope.rows.battery[1]).toBe('10.0 kWh capacity');
+    expect(d.sections[1].scope.rows.inverter[1]).toMatch(/5.0 kW hybrid/);
+    expect(d.comparison!.columns).toEqual(['Option A', 'Option B']);
   });
 });

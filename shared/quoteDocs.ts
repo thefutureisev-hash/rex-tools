@@ -6,7 +6,7 @@ import { isThreePhase, priceEvOptions, type EvAddOnResult, type EvInput, type Ev
 import { SUMMARY_HEADINGS } from './evScope';
 import type { EvPdfData } from './evPdf';
 import { priceEvCommercialOptions, type EvCommercialInput, type EvCommercialParts, type EvCommercialResult } from './evCommercial';
-import type { ResidentialInput, ResidentialResult } from './residential';
+import { optionName, type ResidentialInput, type ResidentialResult } from './residential';
 import type { Catalog, Orientation, PaymentStage, Product, QuoteInput, QuoteResult, RoofType, Settings } from './types';
 
 /** Turns priced quotes into the content of the customer PDF. */
@@ -259,6 +259,74 @@ export function residentialPdfData(
   const facing = yieldInfo.split ? splitLabel(yieldInfo.parts) : `${ORIENTATION_LABELS[orientation].toLowerCase()} facing`;
   const extras = input.extras.filter((x) => x.description).map((x) => x.description);
 
+  const section = (r: Omit<ResidentialResult, 'options'>, batteryKwh: number, title: string | undefined, first: boolean): QuoteSection => ({
+    title,
+    scope: {
+      heading: `${title ? `${title}: ` : ''}${num(r.kWp, 2)} kWp Solar PV${batteryKwh ? ` + ${num(batteryKwh)} kWh battery` : ' system'}${r.ev?.mode === 'included' ? ' with EV charging' : ''}`,
+      rows: {
+        address: [input.client.address || '—', ''],
+        roof: [`${input.roof === 'flat' ? 'Flat' : 'Pitched'} roof, ${facing}`, mountingSystem(roof, orientation)],
+        modules: [`${input.panelCount} × ${panelLabel(panel)} or equivalent`, `${num(r.kWp, 2)} kWp DC`],
+        inverter: inv
+          ? [`${inv.name || 'Inverter'} or equivalent`, `${num(inv.acKw, 1)} kW${inv.hybrid ? ' hybrid' : ''}, single phase`]
+          : r.inverter
+            ? [`${productName(r.inverter)} or equivalent`, `${num(r.inverter.acKw ?? 0, 1)} kW hybrid, single phase, matched to the battery`]
+            : [`${system?.label ?? ''} inverter or equivalent`, 'Single phase, sized to the array'],
+        battery: batteryKwh
+          ? [`${(first && bat?.name) || `${system?.label ?? 'Battery'} storage`} or equivalent`, `${num(batteryKwh, 1)} kWh capacity`]
+          : ['Not included', 'Can be added later'],
+        included: [
+          'PV equipment, mounting, DC and AC cabling, isolators and generation meter',
+          'Installation, testing, commissioning, monitoring app and handover',
+          ...evScopeLine(r.ev),
+        ] as [string, string],
+        electrical: ['Connection to the existing consumer unit', extras.length ? `Also: ${extras.join(', ')}` : 'Consumer unit upgrades excluded unless itemised'],
+        access: input.scaffoldNeeded ? ['Scaffolding included', 'Roof access by REX'] : ['Scaffolding not required', ''],
+        approvals: ['G98 notification to the DNO and MCS certification by REX', 'Planning permission is not normally needed for home solar'],
+      },
+      footnote: 'subject to site survey, roof condition, final layout and DNO acceptance.',
+    },
+    layout: first && layoutImage
+      ? { line1: input.client.address, line2: `${input.panelCount} × ${panel?.watts ?? ''} W panels | ${num(r.kWp, 2)} kWp`, image: layoutImage }
+      : undefined,
+    production: !first ? undefined : {
+      heading: `${num(r.annualKwh)} kWh estimated annual generation`,
+      line: `${num(r.kWp, 2)} kWp DC array | ${num(yieldPerKwp)} kWh per kWp per year, ${facing}, before shading`,
+      monthlyKwh: settings.monthlyShare.map((s) => r.annualKwh * s),
+      notes: [
+        'Monthly figures follow a typical UK solar profile and are shown in kWh per month.',
+        'Estimates are subject to final system design, site conditions, shading, roof orientation and verified modelling assumptions.',
+      ],
+      basis: generationBasis(settings),
+    },
+    rows: r.lines.map((l) => ({ description: l.description, detail: l.detail, qty: l.qty ?? 1, unit: l.unit ?? l.amount, amount: l.amount })),
+    vatLines: r.vatLines.length > 1 ? r.vatLines : undefined,
+    optional: r.optional,
+    subtotal: r.subtotal,
+    discount: r.discount,
+    vatRate: input.vatRate,
+    vat: r.vat,
+    total: r.gross,
+    payments: r.payments,
+  });
+  const many = result.options.length > 0;
+  const sections = [
+    section(result, input.batteryKwh, many ? optionName({ name: input.optionName }, 0) : undefined, true),
+    ...result.options.map((o) => section(o, o.batteryKwh, o.name, false)),
+  ];
+  const all = [{ ...result, name: sections[0].title ?? '', batteryKwh: input.batteryKwh }, ...result.options];
+  const comparison = many ? {
+    columns: all.map((o) => o.name),
+    rows: [
+      { label: 'Solar PV', values: all.map((o) => `${num(o.kWp, 2)} kWp`) },
+      { label: 'Battery', values: all.map((o) => (o.batteryKwh ? `${num(o.batteryKwh)} kWh` : 'None')) },
+      { label: 'Inverter', values: all.map((o) => (o.inverter?.acKw ? `${num(o.inverter.acKw, 1)} kW hybrid` : 'Sized to the array')) },
+      { label: 'Price ex VAT', values: all.map((o) => `£${num(Math.round(o.subtotal - o.discount))}`) },
+      { label: 'Total inc. VAT', values: all.map((o) => `£${num(Math.round(o.gross))}`), strong: true },
+    ],
+    notes: ['Each option uses the same panels and roof layout; only the battery and the inverter it needs change.'],
+  } : undefined;
+
   return finish({
     kind: 'residential',
     projectName: input.client.address || input.client.name,
@@ -267,53 +335,8 @@ export function residentialPdfData(
     address: input.client.address,
     date: longDate(date),
     reference: input.reference,
-    sections: [{
-    scope: {
-      heading: `${num(result.kWp, 2)} kWp Solar PV system${result.ev?.mode === 'included' ? ' with EV charging' : ''}`,
-      rows: {
-        address: [input.client.address || '—', ''],
-        roof: [`${input.roof === 'flat' ? 'Flat' : 'Pitched'} roof, ${facing}`, mountingSystem(roof, orientation)],
-        modules: [`${input.panelCount} × ${panelLabel(panel)} or equivalent`, `${num(result.kWp, 2)} kWp DC`],
-        inverter: inv
-          ? [`${inv.name || 'Inverter'} or equivalent`, `${num(inv.acKw, 1)} kW${inv.hybrid ? ' hybrid' : ''}, single phase`]
-          : [`${system?.label ?? ''} inverter or equivalent`, 'Single phase, sized to the array'],
-        battery: input.batteryKwh
-          ? [`${bat?.name || `${system?.label ?? 'Battery'} storage`} or equivalent`, `${num(input.batteryKwh, 1)} kWh capacity`]
-          : ['Not included', 'Can be added later'],
-        included: [
-          'PV equipment, mounting, DC and AC cabling, isolators and generation meter',
-          'Installation, testing, commissioning, monitoring app and handover',
-          ...evScopeLine(result.ev),
-        ] as [string, string],
-        electrical: ['Connection to the existing consumer unit', extras.length ? `Also: ${extras.join(', ')}` : 'Consumer unit upgrades excluded unless itemised'],
-        access: input.scaffoldNeeded ? ['Scaffolding included', 'Roof access by REX'] : ['Scaffolding not required', ''],
-        approvals: ['G98 notification to the DNO and MCS certification by REX', 'Planning permission is not normally needed for home solar'],
-      },
-      footnote: 'subject to site survey, roof condition, final layout and DNO acceptance.',
-    },
-    layout: layoutImage
-      ? { line1: input.client.address, line2: `${input.panelCount} × ${panel?.watts ?? ''} W panels | ${num(result.kWp, 2)} kWp`, image: layoutImage }
-      : undefined,
-    production: {
-      heading: `${num(result.annualKwh)} kWh estimated annual generation`,
-      line: `${num(result.kWp, 2)} kWp DC array | ${num(yieldPerKwp)} kWh per kWp per year, ${facing}, before shading`,
-      monthlyKwh: settings.monthlyShare.map((s) => result.annualKwh * s),
-      notes: [
-        'Monthly figures follow a typical UK solar profile and are shown in kWh per month.',
-        'Estimates are subject to final system design, site conditions, shading, roof orientation and verified modelling assumptions.',
-      ],
-      basis: generationBasis(settings),
-    },
-    rows: result.lines.map((l) => ({ description: l.description, detail: l.detail, qty: l.qty ?? 1, unit: l.unit ?? l.amount, amount: l.amount })),
-    vatLines: result.vatLines.length > 1 ? result.vatLines : undefined,
-    optional: result.optional,
-    subtotal: result.subtotal,
-    discount: result.discount,
-    vatRate: input.vatRate,
-    vat: result.vat,
-    total: result.gross,
-    payments: result.payments,
-    }],
+    sections,
+    comparison,
     notes: commonNotes(input.vatRate, settings, date, settings.pdf.residential.notes),
     terms: {
       exclusions: extras.length ? `Additional works included: ${extras.join(', ')}.` : 'None beyond the standard exclusions above.',

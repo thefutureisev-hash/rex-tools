@@ -277,3 +277,12 @@ select.add-material { width: auto; max-width: 100%; }
 .dir-row { display: grid; grid-template-columns: 1fr 80px auto 24px; gap: 8px; align-items: center; margin-top: 6px; }
 .dir-foot { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 6px; }
 .dir-foot .bad { color: var(--bad); }
+
+/* Residential battery options */
+.battery-options { grid-column: 1 / -1; min-width: 0; border: 1px solid var(--border, #d6e8da); border-radius: 8px; padding: 10px 12px; display: grid; gap: 8px; }
+.battery-options .bo-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.battery-options .bo-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 0.8fr) minmax(80px, auto) 24px; gap: 8px; align-items: center; }
+.battery-options .bo-row .n { text-align: right; }
+.battery-options .add { justify-self: start; }
+.options-summary th { text-align: left; font-weight: 600; font-size: 12px; }
+@media (max-width: 640px) { .battery-options .bo-row { grid-template-columns: 1fr 1fr; } }
