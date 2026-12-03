@@ -67,6 +67,20 @@ const approvals = (g99: boolean): [string, string] => [
 ];
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+/** Technical reference for the generation figure, printed under the production chart */
+export function generationBasis(settings: Pick<Settings, 'specificYield'>, fromDesign = false, applied?: string): string {
+  if (fromDesign) {
+    return 'Annual generation is taken from the system design software model for this roof (panel layout, pitch, orientation and the shading recorded at design). ' +
+      'A full MCS performance estimate is issued with the final design.';
+  }
+  const y = settings.specificYield;
+  return 'MCS method (MCS installation standard MIS 3002): annual kWh = array size (kWp) × specific yield (kWh/kWp) × shade factor. ' +
+    `Yields typical of London and the south-east at a 30–40° pitch: south ${num(y.S)}, south-east/south-west ${num(y.SE_SW)}, east/west split ${num(y.E_W)}, east or west ${num(y.E)}, north ${num(y.N)} kWh/kWp; ` +
+    'panels facing different ways are worked out per direction and added together. ' +
+    (applied ? `This system: ${applied}. ` : '') +
+    'Shade factor 1 (no shading) until surveyed; monthly split follows a typical UK solar profile. A full MCS performance estimate is issued with the final design.';
+}
+
 /** "south facing", or "8 south, 8 north facing" when the panels are split */
 const optFacing = (o: { orientation: Orientation; panelCount: number; split?: DirectionSplit[] | null }) => {
   const y = arrayYield(o.orientation, o.panelCount, o.split, { specificYield: { S: 0, SE_SW: 0, E_W: 0, E: 0, W: 0, N: 0 } });
@@ -288,6 +302,7 @@ export function residentialPdfData(
         'Monthly figures follow a typical UK solar profile and are shown in kWh per month.',
         'Estimates are subject to final system design, site conditions, shading, roof orientation and verified modelling assumptions.',
       ],
+      basis: generationBasis(settings),
     },
     rows: result.lines.map((l) => ({ description: l.description, detail: l.detail, qty: l.qty ?? 1, unit: l.unit ?? l.amount, amount: l.amount })),
     vatLines: result.vatLines.length > 1 ? result.vatLines : undefined,
@@ -379,9 +394,6 @@ export function commercialPdfData(
                 : { label: 'Estimated 25-year saving', value: gbp0(sv.saving25) },
             ],
             notes: [
-              sv.annualKwhEntered
-                ? 'Annual generation is taken from the system design model for this roof, including the shading recorded at the time of design.'
-                : `Annual generation is estimated at ${num(arrayYield(o.orientation, o.panelCount, o.split, settings).perKwp)} kWh per kWp for ${optFacing(o)} panels, before shading.`,
               sv.bill
                 ? `Savings are worked out month by month from the client's annual use of ${num(sv.bill.usageKwh)} kWh: up to ${num(sv.selfConsumptionPct)}% of each month's generation is used on site, but never more than the building uses that month; the rest is exported. That takes about ${gbp0(sv.bill.before - sv.bill.after)} a year off an electricity cost of ${gbp0(sv.bill.before)} (energy only, excluding standing charges). Figures under each month are that month's estimated saving.`
                 : `Savings assume ${num(sv.selfConsumptionPct)}% of generation is used on site at the electricity rate shown, the rest exported; figures under each month are that month's estimated saving.`,
@@ -390,6 +402,7 @@ export function commercialPdfData(
                 : `Payback uses the price ex VAT; the 25-year figure allows ${settings.commercial.degradationPct}% panel degradation a year at today's prices.`,
               'Estimates depend on final design, site conditions and future energy prices, and are not guaranteed.',
             ],
+            basis: generationBasis(settings, sv.annualKwhEntered, `${num(arrayYield(o.orientation, o.panelCount, o.split, settings).perKwp)} kWh/kWp for ${optFacing(o)} panels`),
           }
         : undefined,
       rows: r.rows.map((x) => ({ description: x.description, detail: x.detail, qty: x.qty ?? 1, unit: x.unit ?? x.amount, amount: x.amount })),

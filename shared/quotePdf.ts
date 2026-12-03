@@ -78,6 +78,8 @@ export interface QuoteSection {
     /** Key figures shown as tiles under the chart */
     stats?: { label: string; value: string }[];
     notes: string[];
+    /** Technical reference for how the generation was worked out, in small print */
+    basis?: string;
   };
   rows: { description: string; detail?: string; qty: number; unit: number; amount: number }[];
   subtotal: number;
@@ -298,7 +300,8 @@ function drawProduction(page: PDFPage, p: NonNullable<QuoteSection['production']
   const x0 = 50;
   const x1 = 545;
   const top = 300;
-  const base = 500;
+  // A shorter chart when the page also carries the figure tiles and the calculation basis
+  const base = p.stats?.length && p.basis ? 465 : 500;
   const max = Math.max(...p.monthlyKwh, 1);
   const step = (x1 - x0) / 12;
   const bw = step * 0.62;
@@ -313,7 +316,7 @@ function drawProduction(page: PDFPage, p: NonNullable<QuoteSection['production']
     if (p.monthlyLabels?.[i]) text(page, p.monthlyLabels[i], bx + bw / 2, base + 16, 7, f.medium, C.green, { align: 'center' });
   });
 
-  let y = 532;
+  let y = base + 32;
   if (p.stats?.length) {
     // Key figures as tiles, up to three per row
     const per = Math.min(3, p.stats.length);
@@ -330,14 +333,31 @@ function drawProduction(page: PDFPage, p: NonNullable<QuoteSection['production']
     });
     y += Math.ceil(p.stats.length / per) * 58 + 8;
   }
-  for (const n of p.notes) {
-    for (const l of wrap(n, f.regular, 9.5, 505)) {
-      text(page, l, 36.3, y, 9.5, f.regular, C.body);
-      y += 14;
+  // Small-print technical reference in a tinted box, kept above the page footer
+  const basis = p.basis ? wrap(p.basis, f.regular, 7.5, 489) : [];
+  const h = basis.length ? 22 + basis.length * 10 : 0;
+  const room = (basis.length ? BASIS_BOTTOM - h - 8 : BASIS_BOTTOM) - y;
+  // Notes at the usual size, smaller when they would run into the box
+  const sized = [9.5, 8.5, 7.5].map((size) => ({ size, lead: size * 1.45, lines: p.notes.map((n) => wrap(n, f.regular, size, 505)) }));
+  const height = (x: (typeof sized)[number]) => x.lines.reduce((t, ls) => t + ls.length * x.lead + 6, 0);
+  const notes = sized.find((x) => height(x) <= room) ?? sized[sized.length - 1];
+  for (const ls of notes.lines) {
+    for (const l of ls) {
+      text(page, l, 36.3, y, notes.size, f.regular, C.body);
+      y += notes.lead;
     }
     y += 6;
   }
+  if (basis.length) {
+    const lines = basis;
+    const top = Math.min(y + 2, BASIS_BOTTOM - h);
+    roundRect(page, 36.3, top, 545.3, top + h, { fill: C.tint, border: C.border, r: 6 });
+    text(page, 'CALCULATION BASIS', 44.3, top + 7, 6.5, f.medium, C.muted);
+    lines.forEach((l, i) => text(page, l, 44.3, top + 18 + i * 10, 7.5, f.regular, C.body));
+  }
 }
+/** Lowest point for the calculation-basis box on the production page */
+const BASIS_BOTTOM = 782;
 
 function drawNotes(page: PDFPage, d: QuotePdfData, f: Fonts) {
   const line1 = `PROJECT-SPECIFIC EXCLUSIONS / DEPARTURES: ${d.terms.exclusions}`;

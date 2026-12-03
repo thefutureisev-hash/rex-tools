@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import catalogProducts from '../data/sample-catalog.json';
 import settingsJson from '../data/settings.json';
 import { arrayYield, labourFor, multiPlotDiscount, priceQuote, selectInverter, splitLabel } from '../shared/pricing';
+import { generationBasis } from '../shared/quoteDocs';
 import type { Catalog, HouseTypeInput, Product, QuoteInput, Settings } from '../shared/types';
 
 const settings = settingsJson as unknown as Settings;
@@ -456,5 +457,15 @@ describe('panels split by direction', () => {
     const whole = priceQuote(quote([house()]), catalog, settings);
     expect(split.houseTypes[0].annualKwhPerPlot).toBeLessThan(whole.houseTypes[0].annualKwhPerPlot);
     expect(split.houseTypes[0].kWp).toBe(whole.houseTypes[0].kWp);
+  });
+});
+
+describe('generation calculation basis', () => {
+  it('cites the MCS method and the yields in use', () => {
+    const b = generationBasis(settings, false, '768 kWh/kWp for 4 south, 4 north facing panels');
+    expect(b).toContain('MIS 3002');
+    expect(b).toContain('south 980');
+    expect(b).toContain('This system: 768 kWh/kWp');
+    expect(generationBasis(settings, true)).toContain('design software');
   });
 });
