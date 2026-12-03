@@ -305,7 +305,7 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
                 </div>
               </>
             )}
-            <SaveBar saving={saving} disabled={!result} content={async () => {
+            <SaveBar saving={saving} watch={q} disabled={!result} content={async () => {
               const qq = lockPrices(await quoteNo.take());
               setQ(() => qq);
               return content(qq);

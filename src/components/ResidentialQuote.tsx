@@ -351,7 +351,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
                 ))}
               </tbody>
             </table>
-            <SaveBar saving={saving} disabled={!result} content={async () => {
+            <SaveBar saving={saving} watch={q} disabled={!result} content={async () => {
               const qq = lockPrices(await quoteNo.take());
               setQ(() => qq);
               return content(qq);

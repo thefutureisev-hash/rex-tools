@@ -455,7 +455,7 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
                 {view.payments.map((p) => <tr key={p.label}><td>{p.pct}% · {p.label}</td><td className="n">{money(p.amount)}</td></tr>)}
               </tbody>
             </table>
-            <SaveBar saving={saving} content={async () => {
+            <SaveBar saving={saving} watch={q} content={async () => {
               const qq = lockPrices(await quoteNo.take());
               setQ(() => qq);
               return content(qq);

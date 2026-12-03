@@ -341,7 +341,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
         <Results
           pdfButton={
             <>
-            <SaveBar saving={devSaving} disabled={!result} content={async () => {
+            <SaveBar saving={devSaving} watch={quote} disabled={!result} content={async () => {
               const qq = lockPrices(await devNum.take());
               setQuote(() => qq);
               return devContent(qq);
