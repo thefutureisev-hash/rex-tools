@@ -18,6 +18,7 @@ import { commercialPdfData } from '../../shared/quoteDocs';
 import type { Catalog, Orientation, Product, RoofType, Settings } from '../../shared/types';
 import { calculateCommercial, money, num, supplierLabel, uid } from '../api';
 import { ConfirmButton } from './ConfirmButton';
+import { DirectionSplitEditor } from './DirectionSplit';
 import { CostInput, withOverride } from './CostInput';
 import { GeneratePdfButton } from './GeneratePdfButton';
 import { PaymentScheduleEditor } from './PaymentScheduleEditor';
@@ -166,6 +167,7 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
             key={o.id}
             value={o}
             used={used}
+            settings={settings}
             first={i === 0}
             products={products}
             result={result?.options.find((r) => r.id === o.id)}
@@ -373,7 +375,8 @@ function OptionResult({ r, internal, onOverride }: { r: CommercialOptionResult; 
   );
 }
 
-function OptionCard({ value, first, products, used, result, image, onImage, onChange, onRemove, onDuplicate }: {
+function OptionCard({ value, first, products, used, result, image, onImage, onChange, onRemove, onDuplicate, settings }: {
+  settings: Settings | null;
   /** Products picked in this quote's options, listed first */
   used: { panel: Set<string>; inverter: Set<string>; battery: Set<string> };
   value: CommercialOptionInput;
@@ -443,6 +446,7 @@ function OptionCard({ value, first, products, used, result, image, onImage, onCh
             {Object.entries(ORIENTATION_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
         </label>
+        <DirectionSplitEditor className="span2" orientation={value.orientation} panels={value.panelCount} value={value.split} onChange={(v) => set('split', v)} settings={settings} />
         <label>Arrays (roof areas)
           <input type="number" min={1} value={value.arrays} onChange={(e) => set('arrays', Math.max(1, +e.target.value))} />
         </label>

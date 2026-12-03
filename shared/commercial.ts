@@ -1,6 +1,6 @@
 import { type CustomProducts, customWarnings, productName, withCustom } from './custom';
 import { optionalExtra, priceEvAddOn, splitVat, type EvAddOn, type EvAddOnResult } from './ev';
-import { applyCostOverrides, effectivePanels, MIN_PANELS, priceHouseType, round2, scaleLinesTo } from './pricing';
+import { applyCostOverrides, arrayYield, effectivePanels, MIN_PANELS, priceHouseType, round2, scaleLinesTo, type DirectionSplit } from './pricing';
 import type { Catalog, HouseTypeInput, Line, Orientation, PaymentStage, Product, RoofType, Settings } from './types';
 
 /**
@@ -63,6 +63,8 @@ export interface CommercialOptionInput {
   panelCount: number;
   roofType: RoofType;
   orientation: Orientation;
+  /** Panels facing other directions, for the generation estimate */
+  split?: DirectionSplit[] | null;
   arrays: number;
   batterySku: string | null;
   /** Number of battery modules (standalone batteries only) */
@@ -371,7 +373,9 @@ export function priceCommercialOption(
 
   // ----- generation and savings -----
   const entered = (o.annualKwh ?? 0) > 0;
-  const annualKwh = Math.round(entered ? o.annualKwh! : kWp * settings.specificYield[o.orientation]);
+  const yieldInfo = arrayYield(o.orientation, o.panelCount, o.split, settings);
+  const annualKwh = Math.round(entered ? o.annualKwh! : kWp * yieldInfo.perKwp);
+  if (!entered && yieldInfo.over) warnings.push('More panels are given directions than the option has; the split is used as a proportion.');
   const selfPct = o.selfConsumptionPct ?? (battery ? s.selfConsumptionPct.battery : s.selfConsumptionPct.solar);
   // Month by month: generation follows the UK profile; with the client's usage, the solar
   // used on site in a month can't be more than they use that month (spread evenly)

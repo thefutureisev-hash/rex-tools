@@ -50,6 +50,32 @@ export const ORIENTATION_LABELS: Record<Orientation, string> = {
   N: 'North',
 };
 
+/** Panels facing one direction, when an array is split across several */
+export interface DirectionSplit { orientation: Orientation; panels: number }
+
+/**
+ * Yield (kWh per kWp per year) for an array: its orientation, or the panel-weighted mix
+ * when the panels are split across directions. Panels not given a direction face the
+ * main orientation.
+ */
+export function arrayYield(orientation: Orientation, totalPanels: number, split: DirectionSplit[] | null | undefined, settings: Pick<Settings, 'specificYield'>) {
+  const rows = (split ?? []).filter((x) => x.panels > 0);
+  if (!rows.length) return { perKwp: settings.specificYield[orientation], parts: [{ orientation, panels: totalPanels }], split: false, over: false };
+  const given = rows.reduce((t, x) => t + x.panels, 0);
+  const rest = Math.max(0, totalPanels - given);
+  const merged = new Map<Orientation, number>();
+  for (const x of [...rows, ...(rest ? [{ orientation, panels: rest }] : [])]) merged.set(x.orientation, (merged.get(x.orientation) ?? 0) + x.panels);
+  const parts = [...merged.entries()].map(([o, panels]) => ({ orientation: o, panels }));
+  const n = parts.reduce((t, x) => t + x.panels, 0) || 1;
+  const perKwp = Math.round(parts.reduce((t, x) => t + x.panels * settings.specificYield[x.orientation], 0) / n);
+  return { perKwp, parts, split: true, over: given > totalPanels };
+}
+
+/** e.g. "8 south, 8 north facing" */
+export const splitLabel = (parts: { orientation: Orientation; panels: number }[]) =>
+  `${parts.map((x) => `${x.panels} ${ORIENTATION_LABELS[x.orientation].toLowerCase()}`).join(', ')} facing`;
+
+
 function line(
   settings: Settings,
   category: LineCategory,
@@ -338,7 +364,7 @@ export function priceHouseType(
       name: ht.name,
       plots,
       kWp,
-      annualKwhPerPlot: Math.round(kWp * settings.specificYield[ht.orientation]),
+      annualKwhPerPlot: Math.round(kWp * arrayYield(ht.orientation, ht.panelCount, ht.split, settings).perKwp),
       inverter,
       inverterReason,
       lines,

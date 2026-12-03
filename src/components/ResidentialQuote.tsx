@@ -16,6 +16,7 @@ import type { Catalog, Orientation, Settings } from '../../shared/types';
 import { calculateResidential, money, num, supplierLabel, uid } from '../api';
 import { defaultPanel } from '../App';
 import { ConfirmButton } from './ConfirmButton';
+import { DirectionSplitEditor } from './DirectionSplit';
 import { CostInput, withOverride } from './CostInput';
 import { GeneratePdfButton } from './GeneratePdfButton';
 import { PaymentScheduleEditor } from './PaymentScheduleEditor';
@@ -198,6 +199,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
                 {Object.entries(ORIENTATION_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </select>
             </label>
+            <DirectionSplitEditor className="span2" orientation={q.orientation ?? 'S'} panels={q.panelCount} value={q.split} onChange={(v) => set('split', v)} settings={settings} />
             <label className="span2">Satellite panel layout for the quote (optional image)
               <input type="file" accept="image/png,image/jpeg" onChange={async (e) => {
                 const file = e.target.files?.[0];

@@ -1,8 +1,9 @@
 import { SearchSelect } from './SearchSelect';
+import { DirectionSplitEditor } from './DirectionSplit';
 import { isCustomSku } from '../../shared/custom';
 import { choose, MANUAL, ManualFields, ProductOptions, selectValue } from './ManualProduct';
 import { ORIENTATION_LABELS, ROOF_LABELS } from '../../shared/pricing';
-import type { AcConnection, HouseTypeInput, HouseTypeResult, Orientation, Product, RoofType } from '../../shared/types';
+import type { AcConnection, HouseTypeInput, HouseTypeResult, Orientation, Product, RoofType, Settings } from '../../shared/types';
 import { num, supplierLabel } from '../api';
 
 interface Props {
@@ -14,6 +15,7 @@ interface Props {
   onDuplicate: () => void;
   /** Products picked in this quote's house types, listed first */
   used: { panel: Set<string>; inverter: Set<string>; battery: Set<string> };
+  settings?: Pick<Settings, 'specificYield'> | null;
 }
 
 const gbp = (n: number) => `£${n.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -21,7 +23,7 @@ const stockLabel = (p: Product) =>
   p.stock === null ? '' : p.stock > 0 ? `, ${p.stock} in stock` : `, out of stock ${p.leadTimeDays}d`;
 const by = <T,>(f: (x: T) => number) => (a: T, b: T) => f(a) - f(b);
 
-export function HouseTypeCard({ value, products, result, onChange, onRemove, onDuplicate, used }: Props) {
+export function HouseTypeCard({ value, products, result, onChange, onRemove, onDuplicate, used, settings }: Props) {
   const set = <K extends keyof HouseTypeInput>(k: K, v: HouseTypeInput[K]) => onChange({ ...value, [k]: v });
   const panels = products.filter((p) => p.category === 'panel').sort(by((p) => (p.watts ?? 0) * 1e4 + p.costPrice));
   const sup = supplierLabel(products);
@@ -85,6 +87,7 @@ export function HouseTypeCard({ value, products, result, onChange, onRemove, onD
             {Object.entries(ORIENTATION_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
         </label>
+        <DirectionSplitEditor className="span2" orientation={value.orientation} panels={value.panelCount} value={value.split} onChange={(v) => set('split', v)} settings={settings ?? null} />
 
         <label>DC cable per plot (m, min 100)
           <input type="number" min={100} value={value.dcCableMetres || ''} placeholder="100 (minimum)" onChange={(e) => set('dcCableMetres', +e.target.value)}

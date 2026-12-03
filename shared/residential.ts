@@ -1,6 +1,6 @@
 import { type CustomProducts, customSku, customWarnings, productName, withCustom } from './custom';
 import { optionalExtra, priceEvAddOn, splitVat, type EvAddOn, type EvAddOnResult } from './ev';
-import { effectivePanels, MIN_PANELS, priceQuote, round2, scaleLinesTo } from './pricing';
+import { arrayYield, effectivePanels, MIN_PANELS, priceQuote, round2, scaleLinesTo, type DirectionSplit } from './pricing';
 import type { Catalog, Orientation, PaymentStage, Settings } from './types';
 
 /**
@@ -58,6 +58,8 @@ export interface ResidentialInput {
   panelCount: number;
   roof: ResidentialRoof;
   orientation?: Orientation;
+  /** Panels facing other directions, for the generation estimate */
+  split?: DirectionSplit[] | null;
   systemTypeId: string;
   batteryKwh: number;
   /** false = scaffolding not needed / provided by the builder */
@@ -220,7 +222,9 @@ export function priceResidential(
   const payments = schedule.map((p) => ({ ...p, amount: round2((gross * p.pct) / 100) }));
   if (Math.abs(schedule.reduce((t, p) => t + p.pct, 0) - 100) > 0.01) warnings.push('Payment stages do not add up to 100%.');
   const orientation = input.orientation ?? 'S';
-  const annualKwh = Math.round(kWp * settings.specificYield[orientation]);
+  const yieldInfo = arrayYield(orientation, input.panelCount, input.split, settings);
+  const annualKwh = Math.round(kWp * yieldInfo.perKwp);
+  if (yieldInfo.over) warnings.push('More panels are given directions than the quote has; the split is used as a proportion.');
   let inverterName: string | null = null;
 
   // Internal cost estimate, using the developer engine for one plot

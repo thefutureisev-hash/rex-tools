@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import catalogProducts from '../data/sample-catalog.json';
 import settingsJson from '../data/settings.json';
-import { labourFor, multiPlotDiscount, priceQuote, selectInverter } from '../shared/pricing';
+import { arrayYield, labourFor, multiPlotDiscount, priceQuote, selectInverter, splitLabel } from '../shared/pricing';
 import type { Catalog, HouseTypeInput, Product, QuoteInput, Settings } from '../shared/types';
 
 const settings = settingsJson as unknown as Settings;
@@ -432,5 +432,29 @@ describe('final price typed in', () => {
     expect(r.totals.net).toBeCloseTo(15000, 0);
     expect(r.houseTypes.reduce((t, h) => t + h.sellTotal, 0) + r.projectLines.reduce((t, l) => t + l.sell, 0)).toBeCloseTo(r.totals.net, 2);
     expect(r.totals.topUp).toBe(0);
+  });
+});
+
+describe('panels split by direction', () => {
+  it('uses the MCS-level south yield', () => {
+    expect(settings.specificYield.S).toBe(980);
+    expect(arrayYield('S', 16, null, settings)).toMatchObject({ perKwp: 980, split: false });
+  });
+  it('weights the yield by panels in each direction', () => {
+    const y = arrayYield('S', 16, [{ orientation: 'S', panels: 8 }, { orientation: 'N', panels: 8 }], settings);
+    expect(y.perKwp).toBe(Math.round((980 + 555) / 2));
+    expect(splitLabel(y.parts)).toBe('8 south, 8 north facing');
+  });
+  it('puts panels with no direction on the main orientation, and flags too many', () => {
+    const y = arrayYield('S', 12, [{ orientation: 'N', panels: 4 }], settings);
+    expect(y.parts).toEqual([{ orientation: 'N', panels: 4 }, { orientation: 'S', panels: 8 }]);
+    expect(y.perKwp).toBe(Math.round((4 * 555 + 8 * 980) / 12));
+    expect(arrayYield('S', 4, [{ orientation: 'N', panels: 6 }], settings).over).toBe(true);
+  });
+  it('feeds the developer generation figure', () => {
+    const split = priceQuote(quote([house({ split: [{ orientation: 'S', panels: 4 }, { orientation: 'N', panels: 4 }] })]), catalog, settings);
+    const whole = priceQuote(quote([house()]), catalog, settings);
+    expect(split.houseTypes[0].annualKwhPerPlot).toBeLessThan(whole.houseTypes[0].annualKwhPerPlot);
+    expect(split.houseTypes[0].kWp).toBe(whole.houseTypes[0].kWp);
   });
 });

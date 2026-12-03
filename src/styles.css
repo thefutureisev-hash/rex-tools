@@ -272,3 +272,8 @@ select.add-material { width: auto; max-width: 100%; }
 .fit-meter .bar span { display: block; height: 100%; background: var(--accent); }
 .fit-meter .bar span.near { background: #f59e0b; }
 .fit-meter .bar span.full { background: var(--bad); }
+.direction-split { grid-column: 1 / -1; }
+.direction-split.on { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--bg); }
+.dir-row { display: grid; grid-template-columns: 1fr 80px auto 24px; gap: 8px; align-items: center; margin-top: 6px; }
+.dir-foot { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 6px; }
+.dir-foot .bad { color: var(--bad); }

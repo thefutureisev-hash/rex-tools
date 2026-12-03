@@ -238,6 +238,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
               key={h.id}
               value={h}
               used={usedProducts}
+              settings={settings}
               products={products}
               result={result?.houseTypes.find((r) => r.id === h.id)}
               onChange={(v) => setHouse(i, v)}

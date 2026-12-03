@@ -56,6 +56,8 @@ export interface HouseTypeInput {
   panelCount: number;
   roofType: RoofType;
   orientation: Orientation;
+  /** Panels facing other directions, for the generation estimate */
+  split?: import('./pricing').DirectionSplit[] | null;
   /** Number of separate arrays (roof faces) the panels are split over */
   arrays: number;
   phase: 1 | 3;

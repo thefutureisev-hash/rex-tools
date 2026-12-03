@@ -1,5 +1,5 @@
 import { productName, withCustom } from './custom';
-import { effectivePanels, ORIENTATION_LABELS, ROOF_LABELS } from './pricing';
+import { arrayYield, effectivePanels, ORIENTATION_LABELS, ROOF_LABELS, splitLabel, type DirectionSplit } from './pricing';
 import type { QuotePdfData, QuoteSection, ScopeRow } from './quotePdf';
 import type { CommercialInput, CommercialResult } from './commercial';
 import { isThreePhase, priceEvOptions, type EvAddOnResult, type EvInput, type EvResult } from './ev';
@@ -67,6 +67,11 @@ const approvals = (g99: boolean): [string, string] => [
 ];
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+/** "south facing", or "8 south, 8 north facing" when the panels are split */
+const optFacing = (o: { orientation: Orientation; panelCount: number; split?: DirectionSplit[] | null }) => {
+  const y = arrayYield(o.orientation, o.panelCount, o.split, { specificYield: { S: 0, SE_SW: 0, E_W: 0, E: 0, W: 0, N: 0 } });
+  return y.split ? splitLabel(y.parts) : `${ORIENTATION_LABELS[o.orientation].toLowerCase()} facing`;
+};
 
 /**
  * "Hide discount": the discount is built into each line's price instead of being shown
@@ -235,7 +240,9 @@ export function residentialPdfData(
   const bat = input.custom?.battery;
   const orientation = input.orientation ?? 'S';
   const roof: RoofType = input.roof === 'flat' ? 'flat' : 'pitched_tile';
-  const yieldPerKwp = settings.specificYield[orientation];
+  const yieldInfo = arrayYield(orientation, input.panelCount, input.split, settings);
+  const yieldPerKwp = yieldInfo.perKwp;
+  const facing = yieldInfo.split ? splitLabel(yieldInfo.parts) : `${ORIENTATION_LABELS[orientation].toLowerCase()} facing`;
   const extras = input.extras.filter((x) => x.description).map((x) => x.description);
 
   return finish({
@@ -251,7 +258,7 @@ export function residentialPdfData(
       heading: `${num(result.kWp, 2)} kWp Solar PV system${result.ev?.mode === 'included' ? ' with EV charging' : ''}`,
       rows: {
         address: [input.client.address || '—', ''],
-        roof: [`${input.roof === 'flat' ? 'Flat' : 'Pitched'} roof, ${ORIENTATION_LABELS[orientation].toLowerCase()} facing`, mountingSystem(roof, orientation)],
+        roof: [`${input.roof === 'flat' ? 'Flat' : 'Pitched'} roof, ${facing}`, mountingSystem(roof, orientation)],
         modules: [`${input.panelCount} × ${panelLabel(panel)} or equivalent`, `${num(result.kWp, 2)} kWp DC`],
         inverter: inv
           ? [`${inv.name || 'Inverter'} or equivalent`, `${num(inv.acKw, 1)} kW${inv.hybrid ? ' hybrid' : ''}, single phase`]
@@ -275,7 +282,7 @@ export function residentialPdfData(
       : undefined,
     production: {
       heading: `${num(result.annualKwh)} kWh estimated annual generation`,
-      line: `${num(result.kWp, 2)} kWp DC array | ${num(yieldPerKwp)} kWh per kWp per year, ${ORIENTATION_LABELS[orientation].toLowerCase()} facing, before shading`,
+      line: `${num(result.kWp, 2)} kWp DC array | ${num(yieldPerKwp)} kWh per kWp per year, ${facing}, before shading`,
       monthlyKwh: settings.monthlyShare.map((s) => result.annualKwh * s),
       notes: [
         'Monthly figures follow a typical UK solar profile and are shown in kWh per month.',
@@ -328,7 +335,7 @@ export function commercialPdfData(
         heading: `${many ? `${r.name}${r.relation === 'addition' ? ' (in addition)' : ''}: ` : ''}${num(r.kWp, 2)} kWp Solar PV${r.battery ? ` with ${num(r.batteryKwh, 2)} kWh battery` : ''}${r.ev?.mode === 'included' ? ' and EV charging' : ''}`,
         rows: {
           address: [address || input.project.siteName || '—', input.project.siteName && address ? input.project.siteName : ''],
-          roof: [`${ROOF_LABELS[o.roofType]}, ${ORIENTATION_LABELS[o.orientation].toLowerCase()} facing`, mountingSystem(o.roofType, o.orientation)],
+          roof: [`${ROOF_LABELS[o.roofType]}, ${optFacing(o)}`, mountingSystem(o.roofType, o.orientation)],
           modules: [`${r.panelCount} × ${panelLabel(r.panel)} or equivalent`, `${num(r.kWp, 2)} kWp DC`],
           inverter: [`${name(r.inverter) || 'Inverter sized to the array'} or equivalent`, `${r.inverter?.acKw ? `${num(r.inverter.acKw, 1)} kW AC, ` : ''}${phase}`],
           battery: r.battery
@@ -374,7 +381,7 @@ export function commercialPdfData(
             notes: [
               sv.annualKwhEntered
                 ? 'Annual generation is taken from the system design model for this roof, including the shading recorded at the time of design.'
-                : `Annual generation is estimated at ${num(settings.specificYield[o.orientation])} kWh per kWp for a ${ORIENTATION_LABELS[o.orientation].toLowerCase()} facing array, before shading.`,
+                : `Annual generation is estimated at ${num(arrayYield(o.orientation, o.panelCount, o.split, settings).perKwp)} kWh per kWp for ${optFacing(o)} panels, before shading.`,
               sv.bill
                 ? `Savings are worked out month by month from the client's annual use of ${num(sv.bill.usageKwh)} kWh: up to ${num(sv.selfConsumptionPct)}% of each month's generation is used on site, but never more than the building uses that month; the rest is exported. That takes about ${gbp0(sv.bill.before - sv.bill.after)} a year off an electricity cost of ${gbp0(sv.bill.before)} (energy only, excluding standing charges). Figures under each month are that month's estimated saving.`
                 : `Savings assume ${num(sv.selfConsumptionPct)}% of generation is used on site at the electricity rate shown, the rest exported; figures under each month are that month's estimated saving.`,
