@@ -137,7 +137,12 @@ export async function buildEvPdf(d: EvPdfData, assets: PdfAssets): Promise<Uint8
 function drawCover(page: PDFPage, d: EvPdfData, f: Fonts) {
   const lines = wrap(d.address || d.clientName || 'EV charging proposal', f.medium, 7.5, 222).slice(0, 2);
   lines.forEach((l, i) => text(page, l, 59.5, (lines.length > 1 ? 229 : 234) + i * 10, 7.5, f.medium, C.white));
-  text(page, [d.clientName, d.date].filter(Boolean).join('  |  '), 62.1, 713, 10.5, f.regular, C.white, { max: 470 });
+  if (d.clientName) text(page, d.clientName, 62.1, 713, 10.5, f.regular, C.white, { max: 300 });
+  // The document date, labelled on the right of the "Prepared for" box
+  if (d.date) {
+    text(page, 'Date of issue', 535, 693, 10.5, f.regular, C.limeText, { align: 'right' });
+    text(page, d.date, 535, 713, 10.5, f.medium, C.white, { align: 'right' });
+  }
 }
 
 function paragraphs(page: PDFPage, items: { text: string; font: Fonts[keyof Fonts]; size: number; color: typeof C.ink; gap?: number }[], x: number, top: number, width: number, bottom: number) {

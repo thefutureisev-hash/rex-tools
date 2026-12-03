@@ -244,8 +244,13 @@ export function accentBar(page: PDFPage, x: number, top: number) {
 
 function drawCover(page: PDFPage, d: QuotePdfData, f: Fonts) {
   text(page, d.address || d.projectName || 'Solar PV proposal', 63, 233.5, 8.5, f.medium, C.white, { max: 215 });
-  const who = [d.contact, d.clientName, d.date].filter(Boolean).join('   |   ');
-  text(page, who, 95.9, 720, 10.5, f.regular, C.white, { max: 450 });
+  const who = [d.contact, d.clientName].filter(Boolean).join('   |   ');
+  text(page, who, 95.9, 720, 10.5, f.regular, C.white, { max: 300 });
+  // The document date, labelled on the right of the "Prepared for" box
+  if (d.date) {
+    text(page, 'Date of issue', 535, 700, 10.5, f.regular, C.limeText, { align: 'right' });
+    text(page, d.date, 535, 720, 10.5, f.medium, C.white, { align: 'right' });
+  }
 }
 
 function drawScope(page: PDFPage, d: QuoteSection, f: Fonts) {
