@@ -1,4 +1,4 @@
-import { estimateSavings, type Savings } from './savings';
+import { DAYTIME_USE_DEFAULT, estimateSavings, type Savings } from './savings';
 import { type CustomProducts, customWarnings, productName, withCustom } from './custom';
 import { optionalExtra, priceEvAddOn, splitVat, type EvAddOn, type EvAddOnResult } from './ev';
 import { applyCostOverrides, arrayYield, effectivePanels, MIN_PANELS, priceHouseType, round2, scaleLinesTo, type DirectionSplit } from './pricing';
@@ -127,6 +127,8 @@ export interface CommercialInput {
   importRate: number;
   /** The client's annual electricity use, kWh (optional): savings are capped by it month by month */
   annualUsageKwh?: number | null;
+  /** With the usage: share of it in the daytime, percent (default DAYTIME_USE_DEFAULT.commercial) */
+  daytimeUsePct?: number | null;
   exportRate: number;
   discount: { type: 'percent' | 'amount'; value: number };
   /** Build the discount into the line prices on the PDF instead of showing it */
@@ -391,9 +393,12 @@ export function priceCommercialOption(
   if (!entered && yieldInfo.over) warnings.push('More panels are given directions than the option has; the split is used as a proportion.');
   const selfPct = o.selfConsumptionPct ?? (battery ? s.selfConsumptionPct.battery : s.selfConsumptionPct.solar);
   const usage = input.annualUsageKwh && input.annualUsageKwh > 0 ? input.annualUsageKwh : null;
+  const daytimePct = input.daytimeUsePct ?? DAYTIME_USE_DEFAULT.commercial;
   const savings = estimateSavings({
     annualKwh, annualKwhEntered: entered, selfConsumptionPct: selfPct, importRate: input.importRate, exportRate: input.exportRate,
     annualUsageKwh: usage, net, degradationPct: s.degradationPct, monthlyShare: settings.monthlyShare,
+    // With the client's usage (and no share typed in), worked out day by day, battery included
+    daily: o.selfConsumptionPct == null ? { daytimePct: daytimePct, batteryKwh: round2((battery?.capacityKwh ?? 0) * batteryQty) } : null,
   });
   if (usage && annualKwh > usage * 1.5) warnings.push('The system generates much more than the client uses in a year; most of the extra is exported at the lower export rate.');
   if (!entered && kWp > 0) warnings.push('Annual generation is estimated from the orientation; enter the figure from the design software (e.g. Pylon) for the quote.');
@@ -433,6 +438,7 @@ export function priceCommercialOption(
         annualKwh, annualKwhEntered: entered, selfConsumptionPct: s.selfConsumptionPct.battery,
         importRate: input.importRate, exportRate: input.exportRate, annualUsageKwh: usage,
         net: round2(net + upPrice), degradationPct: s.degradationPct, monthlyShare: settings.monthlyShare,
+        daily: { daytimePct, batteryKwh: upKwh },
       }),
       warnings: upWarnings,
     };

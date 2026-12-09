@@ -1,3 +1,5 @@
+import { SavingsDialog } from './SavingsDialog';
+import { DAYTIME_USE_DEFAULT } from '../../shared/savings';
 import { SearchSelect } from './SearchSelect';
 import { useDraftImages } from '../useDraftImages';
 import { PriceOverrideField } from './PriceOverrideField';
@@ -211,17 +213,39 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
                 <input type="number" min={0} value={q.access.price ?? ''} placeholder={`Auto: cost + ${cs?.accessMarkupPct ?? 15}%`} onChange={(e) => set('access', { ...q.access, price: optNum(e.target.value) })} />
               </label>
             )}
-            <label>Electricity unit rate (£/kWh)
-              <input type="number" min={0} step="0.001" value={q.importRate} onChange={(e) => set('importRate', +e.target.value)} />
-            </label>
-            <label>Client's annual electricity use (kWh)
-              <input type="number" min={0} value={q.annualUsageKwh ?? ''} placeholder="From their bills (optional)" onChange={(e) => set('annualUsageKwh', e.target.value === '' ? null : +e.target.value)} />
-            </label>
-            <label>Export rate (£/kWh)
-              <input type="number" min={0} step="0.001" value={q.exportRate} onChange={(e) => set('exportRate', +e.target.value)} />
-            </label>
+            <SavingsDialog summary={<>
+              Electricity £{q.importRate}/kWh · export £{q.exportRate}/kWh · {q.annualUsageKwh
+                ? `client uses ${num(q.annualUsageKwh)} kWh a year, ${q.daytimeUsePct ?? DAYTIME_USE_DEFAULT.commercial}% in the daytime`
+                : 'client\'s usage not entered (standard share used on site)'}
+            </>}>
+              <div className="grid">
+                <label>Electricity unit rate (£/kWh)
+                  <input type="number" min={0} step="0.001" value={q.importRate} onChange={(e) => set('importRate', +e.target.value)} />
+                </label>
+                <label>Export rate (£/kWh)
+                  <input type="number" min={0} step="0.001" value={q.exportRate} onChange={(e) => set('exportRate', +e.target.value)} />
+                </label>
+                <label>Client's annual electricity use (kWh)
+                  <input type="number" min={0} value={q.annualUsageKwh ?? ''} placeholder="From their bills (optional)" onChange={(e) => set('annualUsageKwh', e.target.value === '' ? null : +e.target.value)} />
+                </label>
+                <label>Used in the daytime (%)
+                  <input type="number" min={0} max={100} value={q.daytimeUsePct ?? ''} placeholder={`${DAYTIME_USE_DEFAULT.commercial} (typical business)`} disabled={!q.annualUsageKwh} onChange={(e) => set('daytimeUsePct', e.target.value === '' ? null : +e.target.value)} />
+                </label>
+              </div>
+              <p className="muted small">
+                Take the unit rate from the client's bill (including CCL); the export rate is their SEG or export tariff.
+              </p>
+              <p className="muted small">
+                With the annual use entered, savings are worked out on an average day each month: solar covers the daytime use first,
+                any surplus charges the battery for the evening, and the rest is exported. So a battery only shows a gain where there is
+                surplus to store and evening use to supply. Use about 70% daytime for a business open in office hours, more for one closed
+                in the evening, less for one open late or round the clock. Without the annual use, a standard share used on site is assumed
+                ({settings?.commercial.selfConsumptionPct.solar ?? 80}% without a battery, {settings?.commercial.selfConsumptionPct.battery ?? 90}% with one).
+                A share typed into an option's "Used on site" box overrides this for that option.
+              </p>
+            </SavingsDialog>
           </div>
-          <p className="muted small">Access applies to every main option and always counts in our costs. Take the unit rate from the client's bill (including CCL); the export rate is their SEG or export tariff.</p>
+          <p className="muted small">Access applies to every main option and always counts in our costs.</p>
         </section>
 
         <EvAddOnCard value={q.ev} onChange={(v) => set('ev', v)} ev={settings?.ev} allowCommercial />

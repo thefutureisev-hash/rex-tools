@@ -1,7 +1,7 @@
 import { type CustomProducts, customSku, customWarnings, productName, withCustom } from './custom';
 import { optionalExtra, priceEvAddOn, splitVat, type EvAddOn, type EvAddOnResult } from './ev';
 import { arrayYield, effectivePanels, inverterFits, MIN_PANELS, priceQuote, round2, scaleLinesTo, type DirectionSplit } from './pricing';
-import { estimateSavings, type Savings } from './savings';
+import { DAYTIME_USE_DEFAULT, estimateSavings, type Savings } from './savings';
 import type { Catalog, Orientation, PaymentStage, Product, Settings } from './types';
 
 /**
@@ -124,6 +124,8 @@ export interface ResidentialInput {
   exportRate?: number | null;
   /** The client's annual electricity use, kWh (optional): caps the solar used at home month by month */
   annualUsageKwh?: number | null;
+  /** With the usage: share of it in the daytime, percent (default DAYTIME_USE_DEFAULT.residential) */
+  daytimeUsePct?: number | null;
   /** Share of generation used at home, % (default worked out from the battery size) */
   selfConsumptionPct?: number | null;
 }
@@ -358,6 +360,9 @@ export function priceResidential(
     exportRate: input.exportRate ?? sv.exportRate,
     annualUsageKwh: input.annualUsageKwh,
     net: solarPaid, degradationPct: sv.degradationPct, monthlyShare: settings.monthlyShare,
+    daily: input.selfConsumptionPct == null
+      ? { daytimePct: input.daytimeUsePct ?? DAYTIME_USE_DEFAULT.residential, batteryKwh: input.batteryKwh }
+      : null,
   });
   if (input.annualUsageKwh && annualKwh > input.annualUsageKwh * 1.5) warnings.push('The system generates much more than the home uses in a year; most of the extra is exported at the lower export rate.');
   return {

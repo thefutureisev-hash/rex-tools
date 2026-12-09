@@ -290,3 +290,12 @@ select.add-material { width: auto; max-width: 100%; }
 .text-summary > button:first-child { justify-self: stretch; }
 .text-summary textarea { width: 100%; box-sizing: border-box; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
 .text-summary .row { display: flex; gap: 8px; }
+.savings-dialog { grid-column: 1 / -1; }
+.savings-dialog .sd-summary { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 8px 12px; border: 1px solid var(--border, #d6e8da); border-radius: 8px; background: var(--tint, #f1f8f2); }
+.savings-dialog dialog { border: none; border-radius: 12px; padding: 0; width: min(560px, calc(100vw - 32px)); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25); background: var(--card, #fff); color: inherit; }
+.savings-dialog dialog::backdrop { background: rgba(10, 30, 20, 0.45); }
+.savings-dialog .sd-body { padding: 18px 20px; display: grid; gap: 12px; }
+.savings-dialog .sd-body .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+.savings-dialog .sd-actions { display: flex; justify-content: flex-end; }
+@media (max-width: 500px) { .savings-dialog .sd-body .grid { grid-template-columns: 1fr; } }
+.savings-dialog .sd-actions .primary { width: auto; min-width: 120px; }

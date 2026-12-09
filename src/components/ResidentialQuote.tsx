@@ -1,3 +1,5 @@
+import { SavingsDialog } from './SavingsDialog';
+import { DAYTIME_USE_DEFAULT } from '../../shared/savings';
 import { SearchSelect } from './SearchSelect';
 import { useDraftImages } from '../useDraftImages';
 import { PriceOverrideField } from './PriceOverrideField';
@@ -203,6 +205,38 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
               </select>
             </label>
             <DirectionSplitEditor className="span2" orientation={q.orientation ?? 'S'} panels={q.panelCount} value={q.split} onChange={(v) => set('split', v)} settings={settings} />
+            <SavingsDialog summary={<>
+              Electricity £{q.importRate ?? savingsDefaults.importRate}/kWh · export £{q.exportRate ?? savingsDefaults.exportRate}/kWh · {q.annualUsageKwh
+                ? `home uses ${num(q.annualUsageKwh)} kWh a year, ${q.daytimeUsePct ?? DAYTIME_USE_DEFAULT.residential}% in the daytime`
+                : 'usage not entered'}
+              {result ? ` · ${num(result.savings.selfConsumptionPct)}% of generation used at home` : ''}
+            </>}>
+              <div className="grid">
+                <label>Electricity unit rate (£/kWh)
+                  <input type="number" min={0} step="0.001" value={q.importRate ?? ''} placeholder={`${savingsDefaults.importRate}`} onChange={(e) => set('importRate', optRate(e.target.value))} />
+                </label>
+                <label>Export rate (£/kWh)
+                  <input type="number" min={0} step="0.001" value={q.exportRate ?? ''} placeholder={`${savingsDefaults.exportRate}`} onChange={(e) => set('exportRate', optRate(e.target.value))} />
+                </label>
+                <label>Home's annual electricity use (kWh)
+                  <input type="number" min={0} value={q.annualUsageKwh ?? ''} placeholder="From their bills (optional)" onChange={(e) => set('annualUsageKwh', optRate(e.target.value))} />
+                </label>
+                <label>Used in the daytime (%)
+                  <input type="number" min={0} max={100} value={q.daytimeUsePct ?? ''} placeholder={`${DAYTIME_USE_DEFAULT.residential} (typical home)`} disabled={!q.annualUsageKwh} onChange={(e) => set('daytimeUsePct', optRate(e.target.value))} />
+                </label>
+                <label>Used at home (%), to override
+                  <input type="number" min={0} max={100} value={q.selfConsumptionPct ?? ''} placeholder={result ? `Auto: ${num(result.savings.selfConsumptionPct)}%` : 'Auto'} onChange={(e) => set('selfConsumptionPct', optRate(e.target.value))} />
+                </label>
+              </div>
+              <p className="muted small">Blank fields use the standard figures. Take the unit rate from the client's bill; the export rate is their SEG tariff.</p>
+              <p className="muted small">
+                With the annual use entered, savings are worked out on an average day each month: solar covers the daytime use first,
+                any surplus charges the battery for the evening, and the rest is exported. Use about 40% daytime for a household out at
+                work, more if someone is home all day. Without it, {savingsDefaults.selfConsumptionPct.solar}% is assumed with no battery,
+                rising to {savingsDefaults.selfConsumptionPct.battery}% when the battery holds an average day's generation.
+                A share typed in "Used at home" overrides both, for the main option only.
+              </p>
+            </SavingsDialog>
             <label className="span2">Satellite panel layout for the quote (optional image)
               <input type="file" accept="image/png,image/jpeg" onChange={async (e) => {
                 const file = e.target.files?.[0];
@@ -212,28 +246,6 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
               {image && <span className="small muted">{image.name} · <button type="button" className="link" onClick={() => setImage(null)}>Remove</button></span>}
             </label>
           </div>
-        </section>
-
-        <section className="card">
-          <h2>Savings</h2>
-          <div className="grid">
-            <label>Electricity unit rate (£/kWh)
-              <input type="number" min={0} step="0.001" value={q.importRate ?? ''} placeholder={`${savingsDefaults.importRate}`} onChange={(e) => set('importRate', optRate(e.target.value))} />
-            </label>
-            <label>Export rate (£/kWh)
-              <input type="number" min={0} step="0.001" value={q.exportRate ?? ''} placeholder={`${savingsDefaults.exportRate}`} onChange={(e) => set('exportRate', optRate(e.target.value))} />
-            </label>
-            <label>Home's annual electricity use (kWh)
-              <input type="number" min={0} value={q.annualUsageKwh ?? ''} placeholder="From their bills (optional)" onChange={(e) => set('annualUsageKwh', optRate(e.target.value))} />
-            </label>
-            <label>Used at home (%)
-              <input type="number" min={0} max={100} value={q.selfConsumptionPct ?? ''} placeholder={result ? `Auto: ${num(result.savings.selfConsumptionPct)}%` : 'Auto'} onChange={(e) => set('selfConsumptionPct', optRate(e.target.value))} />
-            </label>
-          </div>
-          <p className="muted small">
-            Blank fields use the standard figures. Take the unit rate from the client's bill; the export rate is their SEG tariff.
-            "Used at home" is worked out from the battery: {savingsDefaults.selfConsumptionPct.solar}% with no battery, rising to {savingsDefaults.selfConsumptionPct.battery}% when the battery holds an average day's generation. A figure typed here applies to the main option only; battery options always use the worked-out figure.
-          </p>
         </section>
 
         <section className="card">

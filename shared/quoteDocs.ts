@@ -311,7 +311,7 @@ export function residentialPdfData(
         ],
         notes: [
           sv.bill
-            ? `Savings are worked out month by month from the home's annual use of ${num(sv.bill.usageKwh)} kWh: up to ${num(sv.selfConsumptionPct)}% of each month's generation is used at home, but never more than the home uses that month; the rest is exported. That takes about ${gbp0(sv.bill.before - sv.bill.after)} a year off an electricity cost of ${gbp0(sv.bill.before)} (energy only, excluding standing charges).`
+            ? sv.method === 'daily' ? dailyNote(sv, 'the home', batteryKwh) : `Savings are worked out month by month from the home's annual use of ${num(sv.bill.usageKwh)} kWh: up to ${num(sv.selfConsumptionPct)}% of each month's generation is used at home, but never more than the home uses that month; the rest is exported. That takes about ${gbp0(sv.bill.before - sv.bill.after)} a year off an electricity cost of ${gbp0(sv.bill.before)} (energy only, excluding standing charges).`
             : `Savings assume ${num(sv.selfConsumptionPct)}% of generation is used at home${batteryKwh ? ` (with the ${num(batteryKwh)} kWh battery)` : ''} at the electricity rate shown, and the rest is exported under the Smart Export Guarantee.`,
           `Figures under each month are that month's estimated saving. Payback uses the price of the solar${batteryKwh ? ' and battery' : ''} including VAT; the 25-year figure allows ${rsv.degradationPct}% panel degradation a year at today's energy prices.`,
           'Estimates depend on final design, site conditions, how the home uses electricity and future energy prices, and are not guaranteed.',
@@ -375,6 +375,14 @@ export function residentialPdfData(
 }
 
 const gbp0 = (n: number) => `£${num(Math.round(n))}`;
+
+/** How savings were worked out from the client's usage, day by day, for the generation page */
+function dailyNote(sv: import('./savings').Savings, place: string, batteryKwh: number): string {
+  const b = sv.bill!;
+  return `Savings are estimated from an annual use of ${num(b.usageKwh)} kWh, about ${num(sv.daytimePct ?? 0)}% of it in the daytime. On an average day each month, solar supplies ${place}'s daytime use first`
+    + (batteryKwh > 0 ? `; the surplus charges the ${num(batteryKwh, 2)} kWh battery (about ${num(sv.usableBatteryKwh ?? 0, 1)} kWh usable), which supplies evening and night use` : '')
+    + `; the rest is exported. In all, about ${num(sv.selfConsumptionPct)}% of the generation is used on site, taking about ${gbp0(b.before - b.after)} a year off an electricity cost of ${gbp0(b.before)} (energy only, excluding standing charges). Real use varies from day to day, so this is a guide rather than a guarantee.`;
+}
 
 export function commercialPdfData(
   input: CommercialInput, result: CommercialResult, settings: Settings,
@@ -449,7 +457,7 @@ export function commercialPdfData(
             ],
             notes: [
               sv.bill
-                ? `Savings are worked out month by month from the client's annual use of ${num(sv.bill.usageKwh)} kWh: up to ${num(sv.selfConsumptionPct)}% of each month's generation is used on site, but never more than the building uses that month; the rest is exported. That takes about ${gbp0(sv.bill.before - sv.bill.after)} a year off an electricity cost of ${gbp0(sv.bill.before)} (energy only, excluding standing charges). Figures under each month are that month's estimated saving.`
+                ? sv.method === 'daily' ? `${dailyNote(sv, 'the building', r.batteryKwh)} Figures under each month are that month's estimated saving.` : `Savings are worked out month by month from the client's annual use of ${num(sv.bill.usageKwh)} kWh: up to ${num(sv.selfConsumptionPct)}% of each month's generation is used on site, but never more than the building uses that month; the rest is exported. That takes about ${gbp0(sv.bill.before - sv.bill.after)} a year off an electricity cost of ${gbp0(sv.bill.before)} (energy only, excluding standing charges). Figures under each month are that month's estimated saving.`
                 : `Savings assume ${num(sv.selfConsumptionPct)}% of generation is used on site at the electricity rate shown, the rest exported; figures under each month are that month's estimated saving.`,
               sv.bill
                 ? 'Payback uses the price ex VAT.'
