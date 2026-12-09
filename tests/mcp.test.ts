@@ -73,3 +73,56 @@ describe('AI connector drafts', () => {
     expect(() => buildInput({ kind: 'commercial' }, catalog, settings)).toThrow(/fill in the "commercial" object/);
   });
 });
+
+describe('AI connector: EV charging', () => {
+  const charger22 = settings.ev.chargers.find((c) => c.power > 7.4)!;
+  it('builds a residential EV quote with an alternative charger', () => {
+    const { kind, input } = buildInput({
+      kind: 'ev',
+      ev: { client: { name: 'A Client', address: '2 Example Road', phone: '', email: '' }, qty: 1, alternatives: [{ chargerId: charger22.id }] },
+    }, catalog, settings);
+    expect(kind).toBe('ev');
+    const e = input as import('../shared/ev').EvInput;
+    expect(e.chargerId).toBe(settings.ev.chargers[0].id);
+    expect(e.referenceAuto).toBe(true);
+    const s = summarise(kind, input, catalog, settings);
+    expect(s.total).toBeGreaterThan(0);
+    const sum = s.summary as { options: { name: string }[] };
+    expect(sum.options).toHaveLength(1);
+    expect(sum.options[0].name).toBe('Option B');
+    noInternals(s);
+  });
+
+  it('builds a commercial EV quote from quantities, with costs only from the price list', () => {
+    const { kind, input } = buildInput({
+      kind: 'ev-commercial',
+      evCommercial: {
+        client: { company: 'Example Ltd', contact: '', address: '', phone: '', email: '' }, phase: 3, mounting: 'post', newBoard: true,
+        chargers: [{ chargerId: charger22.id, qty: 4 }],
+        labour: [{ description: 'Electrician', unit: 'day', qty: 3 }],
+        groundworks: [{ surface: 'tarmac', metres: 20 }],
+        otherWorks: [{ description: 'DNO application' }],
+      },
+    }, catalog, settings);
+    const e = input as import('../shared/evCommercial').EvCommercialInput;
+    expect(e.chargers[0].qty).toBe(4);
+    expect(e.groundworks![0].surface).toBe('tarmac');
+    expect(e.profit.value).toBe(settings.evCommercial.profitPerCharger);
+    const s = summarise(kind, input, catalog, settings);
+    expect(s.title).toBe('Example Ltd');
+    expect(s.total).toBeGreaterThan(0);
+    noInternals(s);
+    expect(() => buildInput({ kind: 'ev-commercial', evCommercial: { client: e.client, phase: 3, mounting: 'wall', newBoard: false, chargers: [{ chargerId: 'nope', qty: 1 }] } }, catalog, settings)).toThrow(/ev_charger/);
+  });
+
+  it('adds EV charging to a solar quote', () => {
+    const { kind, input } = buildInput({
+      kind: 'residential',
+      residential: { client: { name: '', address: '', phone: '', email: '' }, panelCount: 10, roof: 'pitched', batteryKwh: 0, scaffoldNeeded: true, ev: { qty: 1, mode: 'optional' } },
+    }, catalog, settings);
+    expect((input as import('../shared/residential').ResidentialInput).ev?.mode).toBe('optional');
+    const s = summarise(kind, input, catalog, settings);
+    expect((s.summary as { optionalExtras: unknown[] }).optionalExtras.length).toBeGreaterThan(0);
+    noInternals(s);
+  });
+});

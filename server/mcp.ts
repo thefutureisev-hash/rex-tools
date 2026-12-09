@@ -8,6 +8,8 @@ import * as z from 'zod';
 import { priceCommercial, type CommercialInput, type CommercialOptionInput } from '../shared/commercial';
 import { priceQuote } from '../shared/pricing';
 import { priceResidential, type ResidentialInput } from '../shared/residential';
+import { priceEv, priceEvOptions, type EvAddOn, type EvInput } from '../shared/ev';
+import { priceEvCommercial, priceEvCommercialOptions, type EvCommercialInput, type EvCommercialOption } from '../shared/evCommercial';
 import type { Catalog, HouseTypeInput, Product, QuoteInput, Settings } from '../shared/types';
 import type { PublicUser } from './auth';
 import { baseUrl, bearerUser, resourceMetadataUrl, type Grant } from './oauth';
@@ -25,13 +27,18 @@ import { getCatalog } from './suppliers';
  * and can only change its own drafts until a person opens and saves them.
  */
 
-type Kind = 'residential' | 'commercial' | 'developer';
+type Kind = 'residential' | 'commercial' | 'developer' | 'ev' | 'ev-commercial';
 export interface AiDraftMark { by: string; for: string; at: string; notes: string; grantId: string }
 
 const INSTRUCTIONS = `Rexperts (REX) installs solar PV, batteries and EV chargers in London. This connects to REX's quote builder.
 Use it to turn project information (drawings, roof plans, design reports such as Pylon/OpenSolar, emails) into a DRAFT quote for a REX team member to review.
-- Quote types: "residential" (a home owner), "commercial" (a business site, up to several options A/B/C), "developer" (new-build plots for a housebuilder, by house type).
-- Use search_products to find panel, inverter and battery SKUs. Leave a SKU out to let the quote builder choose (it picks a sensible panel and inverter).
+- Quote types:
+  - "residential": solar (and battery) for a home owner; can include an EV charger ("ev" field)
+  - "commercial": solar for a business site, up to several options A/B/C; can include EV chargers
+  - "developer": solar for new-build plots for a housebuilder, by house type
+  - "ev": EV charger(s) only, for a home owner (standard installation pricing)
+  - "ev-commercial": EV chargers only, for a business site. Give the chargers and the quantities of materials, labour days and groundworks; REX's reviewer sets any costs not in the price list, so the price is provisional.
+- Use search_products to find SKUs: panels, inverters, batteries, bundles, EV chargers (category "ev_charger") and EV installation materials (category "ev_material"). Leave a SKU out to let the quote builder choose (it picks a sensible panel and inverter).
 - Use price_draft to check the result before saving, then create_draft_quote. Only fill in what the project information supports; put assumptions and anything uncertain in notesForReviewer.
 - Never invent client contact details. Prices are set by REX's pricing rules: you cannot set prices or discounts.
 - Drafts are not sent to anyone. A person reviews, edits and issues the quote.`;
@@ -42,6 +49,13 @@ const orientation = z.enum(['S', 'SE_SW', 'E_W', 'E', 'W', 'N']).describe('S sou
 const notes = z.string().max(4000).optional().describe('For the REX reviewer: sources used, assumptions, anything to check. Not shown to the client.');
 const scopeNotes = z.string().max(2000).optional().describe('Extra scope of works text printed on the quote (client-facing). Leave out unless the project clearly needs it.');
 const estimate = z.boolean().optional().describe('true (default) when there has been no site visit yet, so the quote says assumptions were made');
+
+const evChargerId = z.string().max(120).describe('EV charger id from search_products (category ev_charger)');
+const evAddOn = z.object({
+  chargerId: evChargerId.optional().describe('Leave out for the default 7 kW charger'),
+  qty: z.number().int().min(1).max(20).default(1),
+  mode: z.enum(['included', 'optional']).default('included').describe('included in the total, or offered as an optional extra'),
+}).optional().describe('EV charging on this solar quote');
 
 const residential = z.object({
   client: z.object({
@@ -62,6 +76,7 @@ const residential = z.object({
   annualUsageKwh: z.number().min(0).max(100000).optional().describe("The household's annual electricity use, if known"),
   importRate: z.number().min(0).max(2).optional().describe('Their electricity price, £/kWh, if known'),
   exportRate: z.number().min(0).max(2).optional().describe('Their export rate, £/kWh, if known'),
+  ev: evAddOn,
   estimate, scopeNotes,
 });
 
@@ -93,6 +108,7 @@ const commercial = z.object({
   annualUsageKwh: z.number().min(0).max(100_000_000).optional(),
   importRate: z.number().min(0).max(2).optional(),
   exportRate: z.number().min(0).max(2).optional(),
+  ev: evAddOn,
   estimate, scopeNotes,
 });
 
@@ -120,11 +136,63 @@ const developer = z.object({
   estimate, scopeNotes,
 });
 
+const ev = z.object({
+  client: z.object({
+    name: z.string().max(120).default(''),
+    address: z.string().max(300).default(''),
+    phone: z.string().max(40).default(''),
+    email: z.string().max(120).default(''),
+  }),
+  chargerId: evChargerId.optional().describe('Leave out for the default charger'),
+  qty: z.number().int().min(1).max(20).default(1),
+  extras: z.array(z.object({ description: z.string().max(200) })).max(10).optional().describe('Extra works (e.g. longer cable run, groundworks); standard REX extras are priced, others are left for the reviewer'),
+  alternatives: z.array(z.object({ chargerId: evChargerId, qty: z.number().int().min(1).max(20).optional(), name: z.string().max(80).optional() })).max(4).optional()
+    .describe('Other chargers to offer instead of the main one, as Option B, C…'),
+  estimate, scopeNotes,
+});
+
+const evCommercialJob = {
+  chargers: z.array(z.object({ chargerId: evChargerId, qty: z.number().int().min(1).max(200) })).min(1).max(10),
+  materials: z.array(z.object({ materialId: z.string().max(120).describe('From search_products (category ev_material)'), qty: z.number().min(0).max(100000) })).max(60).optional(),
+  labour: z.array(z.object({
+    description: z.string().max(120).describe('e.g. "Electrician" or "Electrician\'s mate"'),
+    unit: z.string().max(20).default('day'),
+    qty: z.number().min(0).max(1000),
+  })).max(10).optional(),
+  groundworks: z.array(z.object({
+    surface: z.string().max(40).describe('grass, tarmac, concrete, block paving…'),
+    metres: z.number().min(0).max(10000),
+    description: z.string().max(200).optional(),
+  })).max(10).optional(),
+  otherWorks: z.array(z.object({ description: z.string().max(200) })).max(10).optional().describe('Other works the reviewer will price (e.g. new supply, DNO application)'),
+};
+const evCommercial = z.object({
+  client: z.object({
+    company: z.string().max(120).default(''),
+    contact: z.string().max(120).default(''),
+    address: z.string().max(300).default(''),
+    phone: z.string().max(40).default(''),
+    email: z.string().max(120).default(''),
+  }),
+  phase: z.union([z.literal(1), z.literal(3)]).default(3),
+  mounting: z.enum(['wall', 'post', 'mixed']).default('wall'),
+  newBoard: z.boolean().default(false).describe('A new distribution board is needed'),
+  ...evCommercialJob,
+  options: z.array(z.object({
+    name: z.string().max(80).optional(),
+    relation: z.enum(['alternative', 'addition']).default('alternative'),
+    ...evCommercialJob,
+  })).max(4).optional().describe('Further options: instead of the main job (alternative) or on top of it (addition)'),
+  estimate, scopeNotes,
+});
+
 const quoteShape = {
-  kind: z.enum(['residential', 'commercial', 'developer']),
+  kind: z.enum(['residential', 'commercial', 'developer', 'ev', 'ev-commercial']),
   residential: residential.optional().describe('Fill when kind is residential'),
   commercial: commercial.optional().describe('Fill when kind is commercial'),
   developer: developer.optional().describe('Fill when kind is developer'),
+  ev: ev.optional().describe('Fill when kind is ev (residential EV charger quote)'),
+  evCommercial: evCommercial.optional().describe('Fill when kind is ev-commercial'),
 };
 const quoteSchema = z.object(quoteShape);
 type QuoteArgs = z.infer<typeof quoteSchema>;
@@ -150,13 +218,56 @@ function checkSku(products: Product[], sku: string | undefined, cats: Product['c
   return sku;
 }
 
-const pick = <K extends Kind>(a: QuoteArgs, k: K): NonNullable<QuoteArgs[K]> => {
+type Field = 'residential' | 'commercial' | 'developer' | 'ev' | 'evCommercial';
+const pick = <K extends Field>(a: QuoteArgs, k: K): NonNullable<QuoteArgs[K]> => {
   const v = a[k];
-  if (!v) throw new InputError(`kind is "${k}", so fill in the "${k}" object.`);
+  if (!v) throw new InputError(`kind is "${a.kind}", so fill in the "${k}" object.`);
   return v as NonNullable<QuoteArgs[K]>;
 };
 
-export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): { kind: Kind; input: ResidentialInput | CommercialInput | QuoteInput } {
+function checkCharger(settings: Settings, id: string | undefined): string | null {
+  if (!id) return null;
+  if (!settings.ev.chargers.some((c) => c.id === id)) {
+    throw new InputError(`EV charger "${id}" is not in the price list. Use search_products with category ev_charger.`);
+  }
+  return id;
+}
+
+function buildEvAddOn(settings: Settings, e: { chargerId?: string; qty: number; mode: 'included' | 'optional' } | undefined): EvAddOn | null {
+  if (!e) return null;
+  return { pricing: 'standard', mode: e.mode, chargerId: checkCharger(settings, e.chargerId) ?? settings.ev.chargers[0]?.id ?? '', qty: e.qty, lines: [] };
+}
+
+type EvJob = { chargers: { chargerId: string; qty: number }[]; materials?: { materialId: string; qty: number }[];
+  labour?: { description: string; unit: string; qty: number }[]; groundworks?: { surface: string; metres: number; description?: string }[];
+  otherWorks?: { description: string }[] };
+
+/** A commercial EV job from quantities: costs come from the price list and settings, anything else is left at 0 for the reviewer */
+function buildEvJob(settings: Settings, j: EvJob) {
+  const mats = settings.ev.materials ?? [];
+  const s = settings.evCommercial;
+  return {
+    chargers: j.chargers.map((c) => ({ id: uid(), chargerId: checkCharger(settings, c.chargerId)!, qty: c.qty })),
+    materials: (j.materials ?? []).map((m) => {
+      const x = mats.find((y) => y.id === m.materialId);
+      if (!x) throw new InputError(`EV material "${m.materialId}" is not in the materials list. Use search_products with category ev_material.`);
+      return { id: uid(), materialId: x.id, name: x.name, unit: x.unit, cost: x.cost, qty: m.qty };
+    }),
+    labour: (j.labour ?? []).map((l) => {
+      const preset = s.labourPresets.find((p) => p.description.toLowerCase() === l.description.trim().toLowerCase());
+      return { id: uid(), description: l.description, unit: l.unit, qty: l.qty, rate: preset?.rate ?? 0 };
+    }),
+    groundworks: (j.groundworks ?? []).map((g) => {
+      const surf = s.surfaces.find((x) => x.id === g.surface.toLowerCase() || x.label.toLowerCase().includes(g.surface.toLowerCase()));
+      return { id: uid(), surface: surf?.id ?? g.surface, description: g.description, method: 'perMetre' as const, metres: g.metres, rate: surf?.ratePerMetre ?? 0, cost: 0 };
+    }),
+    other: (j.otherWorks ?? []).map((o) => ({ id: uid(), description: o.description, cost: 0 })),
+    profit: { mode: 'perCharger' as const, value: s.profitPerCharger },
+    priceOverride: null,
+  };
+}
+
+export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): { kind: Kind; input: ResidentialInput | CommercialInput | QuoteInput | EvInput | EvCommercialInput } {
   const products = catalog.products;
   const est = (e: boolean | undefined) => e ?? true;
   if (a.kind === 'residential') {
@@ -174,6 +285,7 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
       discount: { type: 'percent', value: 0 }, vatRate: 0, estimate: est(r.estimate), scopeNotes: r.scopeNotes ?? '',
       batteryOptions: (r.batteryOptions ?? []).filter((k) => k !== r.batteryKwh).map((k) => ({ id: uid(), batteryKwh: k })),
       annualUsageKwh: r.annualUsageKwh ?? null, importRate: r.importRate ?? null, exportRate: r.exportRate ?? null,
+      ev: buildEvAddOn(settings, r.ev),
     };
     return { kind: 'residential', input };
   }
@@ -196,10 +308,40 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
       project: { ...c.project, reference: '' }, referenceAuto: true, phase: c.phase, options,
       access: { description: 'Scaffolding / access', cost: 0, price: null, separate: false },
       importRate: c.importRate ?? settings.commercial.importRate, exportRate: c.exportRate ?? settings.commercial.exportRate,
-      annualUsageKwh: c.annualUsageKwh ?? null,
+      annualUsageKwh: c.annualUsageKwh ?? null, ev: buildEvAddOn(settings, c.ev),
       discount: { type: 'percent', value: 0 }, vatRate: 20, estimate: est(c.estimate), scopeNotes: c.scopeNotes ?? '',
     };
     return { kind: 'commercial', input };
+  }
+  if (a.kind === 'ev') {
+    const e = pick(a, 'ev');
+    const presets = settings.ev.extrasPresets;
+    const input: EvInput = {
+      client: e.client, reference: '', referenceAuto: true,
+      chargerId: checkCharger(settings, e.chargerId) ?? settings.ev.chargers[0]?.id ?? '', qty: e.qty,
+      extras: (e.extras ?? []).map((x) => {
+        const p = presets.find((y) => y.description.toLowerCase() === x.description.trim().toLowerCase());
+        return { id: uid(), description: x.description, cost: p?.cost ?? 0, price: p?.price ?? 0 };
+      }),
+      discount: { type: 'percent', value: 0 }, vatRate: settings.ev.vatRate, estimate: est(e.estimate), scopeNotes: e.scopeNotes ?? '',
+      options: (e.alternatives ?? []).map((o, i) => ({
+        id: uid(), name: o.name?.trim() || `Option ${LETTERS[i + 1] ?? i + 2}`, chargerId: checkCharger(settings, o.chargerId)!, qty: o.qty ?? e.qty, relation: 'alternative' as const,
+      })),
+    };
+    return { kind: 'ev', input };
+  }
+  if (a.kind === 'ev-commercial') {
+    const e = pick(a, 'evCommercial');
+    const main = buildEvJob(settings, e);
+    const input: EvCommercialInput = {
+      client: e.client, reference: '', referenceAuto: true, phase: e.phase, mounting: e.mounting, newBoard: e.newBoard,
+      ...main,
+      discount: { type: 'percent', value: 0 }, vatRate: settings.evCommercial.vatRate, estimate: est(e.estimate), scopeNotes: e.scopeNotes ?? '',
+      options: (e.options ?? []).map((o, i): EvCommercialOption => ({
+        id: uid(), name: o.name?.trim() || `Option ${LETTERS[i + 1] ?? i + 2}`, relation: o.relation, ...buildEvJob(settings, o),
+      })),
+    };
+    return { kind: 'ev-commercial', input };
   }
   const d = pick(a, 'developer');
   const firstPanel = defaultPanel(products);
@@ -254,9 +396,40 @@ export function summarise(kind: Kind, input: unknown, catalog: Catalog, settings
           inverter: o.inverter?.name ?? null, battery: o.battery ? `${o.batteryQty} × ${o.battery.name}` : null,
           annualKwh: r0(o.savings.annualKwh), annualSaving: r0(o.savings.annualSaving), paybackYears: o.savings.paybackYears,
           rows: o.rows.map((x) => ({ description: x.description, amount: x.amount })),
-          net: o.net, vat: o.vat, total: o.gross, warnings: clean(o.warnings),
+          net: o.net, vat: o.vat, total: o.gross,
+          optionalExtras: o.optional.map((x) => ({ description: x.description, total: x.total })), warnings: clean(o.warnings),
         })),
         warnings: clean(r.warnings),
+      },
+    };
+  }
+  if (kind === 'ev') {
+    const i = input as EvInput;
+    const one = (r: ReturnType<typeof priceEv>) => ({
+      charger: r.charger ? `${r.charger.brand} ${r.charger.name}` : null, qty: r.qty,
+      lines: r.lines.map((l) => ({ description: l.description, qty: l.qty, amount: l.amount })),
+      net: r.net, vat: r.vat, total: r.gross, warnings: clean(r.warnings),
+    });
+    const r = priceEv(i, settings.ev);
+    return {
+      title: i.client.address || i.client.name || 'EV charger quote', client: i.client.name, total: r.gross,
+      summary: { ...one(r), options: priceEvOptions(i, settings.ev).map((o) => ({ name: o.name, ...one(o) })) },
+    };
+  }
+  if (kind === 'ev-commercial') {
+    const i = input as EvCommercialInput;
+    const one = (r: ReturnType<typeof priceEvCommercial>) => ({
+      chargers: r.chargers,
+      lines: r.lines.map((l) => ({ description: l.description, detail: l.detail, amount: l.amount })),
+      net: r.net, vat: r.vat, total: r.gross, warnings: clean(r.warnings),
+    });
+    const r = priceEvCommercial(i, settings.ev, settings.evCommercial);
+    return {
+      title: i.client.company || i.client.address || i.client.contact || 'Commercial EV quote', client: i.client.company || i.client.contact, total: r.gross,
+      summary: {
+        ...one(r),
+        options: priceEvCommercialOptions(i, settings.ev, settings.evCommercial).map((o) => ({ name: o.name, relation: o.relation, ...one(o) })),
+        note: 'Provisional: REX adds labour rates, groundworks rates and prices for other works on review.',
       },
     };
   }
@@ -316,26 +489,33 @@ function buildServer(req: Request, user: PublicUser, grant: Grant) {
 
   server.registerTool('search_products', {
     title: 'Search products',
-    description: 'Search the price list for panels, inverters, batteries and inverter+battery bundles. Returns SKUs and specifications (no prices).',
+    description: 'Search the price lists: panels, inverters, batteries, inverter+battery bundles, EV chargers (ev_charger) and EV installation materials (ev_material). Returns SKUs / ids and specifications (no prices).',
     inputSchema: {
-      category: z.enum(['panel', 'inverter', 'battery', 'bundle']).optional(),
+      category: z.enum(['panel', 'inverter', 'battery', 'bundle', 'ev_charger', 'ev_material']).optional().describe('Leave out to search solar products and EV chargers'),
       query: z.string().max(100).optional().describe('Words to match in the brand, name or SKU, e.g. "Aiko 450" or "Fox 10kW"'),
       limit: z.number().int().min(1).max(50).default(25),
     },
     annotations: { readOnlyHint: true },
   }, ({ category, query, limit }) => run(async () => {
     const words = (query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
-    const list = (await getCatalog()).products
+    const match = (t: string) => words.every((w) => t.toLowerCase().includes(w));
+    const [catalog, settings] = await Promise.all([getCatalog(), getSettings()]);
+    const solar = category === 'ev_charger' || category === 'ev_material' ? [] : catalog.products
       .filter((p) => !category || p.category === category)
-      .filter((p) => words.every((w) => `${p.brand} ${p.name} ${p.sku}`.toLowerCase().includes(w)));
-    return {
-      found: list.length,
-      products: list.slice(0, limit).map((p) => ({
+      .filter((p) => match(`${p.brand} ${p.name} ${p.sku}`))
+      .map((p) => ({
         sku: p.sku, category: p.category, brand: p.brand, name: p.name,
         watts: p.watts, acKw: p.acKw, maxDcKw: p.maxDcKw, phase: p.phase, hybrid: p.hybrid, capacityKwh: p.capacityKwh,
         inStock: p.stock == null ? null : p.stock > 0, notes: p.notes,
-      })),
-    };
+      }));
+    const chargers = category && category !== 'ev_charger' ? [] : settings.ev.chargers
+      .filter((c) => match(`${c.brand} ${c.name} ${c.id} ${c.power}kW`))
+      .map((c) => ({ id: c.id, category: 'ev_charger', brand: c.brand, name: c.name, kW: c.power, phase: c.power > 7.4 ? 3 : 1 }));
+    const materials = category !== 'ev_material' ? [] : (settings.ev.materials ?? [])
+      .filter((m) => match(`${m.name} ${m.category ?? ''} ${m.id}`))
+      .map((m) => ({ id: m.id, category: 'ev_material', name: m.name, unit: m.unit, group: m.category }));
+    const list = [...solar, ...chargers, ...materials];
+    return { found: list.length, products: list.slice(0, limit) };
   }));
 
   server.registerTool('price_draft', {
@@ -368,7 +548,7 @@ function buildServer(req: Request, user: PublicUser, grant: Grant) {
     const q: SavedQuote = {
       id, kind, title: s.title.slice(0, 200), client: s.client.slice(0, 200), reference: '', total: s.total, status: 'draft',
       createdAt: now, createdBy: `${grant.clientName} for ${who(user)}`.slice(0, 200), updatedAt: now, updatedBy: grant.clientName,
-      hasImages: false, ev: false, input,
+      hasImages: false, ev: !!(input as { ev?: unknown }).ev && (kind === 'residential' || kind === 'commercial'), input,
       aiDraft: { by: grant.clientName, for: user.id, at: now, notes: args.notesForReviewer ?? '', grantId: grant.id },
     };
     await writePrivateJson(`quotes/${id}.json`, q);
@@ -391,6 +571,7 @@ function buildServer(req: Request, user: PublicUser, grant: Grant) {
     const now = new Date().toISOString();
     await writePrivateJson(`quotes/${id}.json`, {
       ...q, title: s.title.slice(0, 200), client: s.client.slice(0, 200), total: s.total, updatedAt: now, updatedBy: grant.clientName, input,
+      ev: !!(input as { ev?: unknown }).ev && (kind === 'residential' || kind === 'commercial'),
       aiDraft: { ...q.aiDraft, at: now, notes: args.notesForReviewer ?? q.aiDraft.notes },
     } satisfies SavedQuote);
     return { saved: true, id, reviewLink: reviewUrl(req, id), ...s.summary };
