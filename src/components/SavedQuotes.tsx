@@ -6,12 +6,13 @@ import { ConfirmButton } from './ConfirmButton';
 const KIND_LABEL: Record<QuoteKind, string> = { developer: 'Developer', residential: 'Residential', commercial: 'Commercial', ev: 'EV – Residential', 'ev-commercial': 'EV – Commercial' };
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-export function SavedQuotes({ onOpen, isAdmin, me }: { onOpen: (q: SavedQuoteSummary) => void; isAdmin: boolean; me: string }) {
+export function SavedQuotes({ onOpen, isAdmin, me, meId }: { onOpen: (q: SavedQuoteSummary) => void; isAdmin: boolean; me: string; meId: string }) {
   const [quotes, setQuotes] = useState<SavedQuoteSummary[] | null>(null);
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('');
   const [kind, setKind] = useState<QuoteKind | ''>('');
+  const [aiOnly, setAiOnly] = useState(false);
 
   const load = async () => {
     try {
@@ -27,7 +28,8 @@ export function SavedQuotes({ onOpen, isAdmin, me }: { onOpen: (q: SavedQuoteSum
   useEffect(() => { load(); }, []);
 
   const f = filter.trim().toLowerCase();
-  const shown = (quotes ?? []).filter((q) => (!kind || q.kind === kind)
+  const toReview = (quotes ?? []).filter((q) => q.aiDraft && !q.aiDraft.reviewedAt).length;
+  const shown = (quotes ?? []).filter((q) => (!kind || q.kind === kind) && (!aiOnly || (q.aiDraft && !q.aiDraft.reviewedAt))
     && (!f || [q.title, q.client, q.reference, q.createdBy, q.updatedBy].some((s) => s?.toLowerCase().includes(f))));
 
   return (
@@ -50,6 +52,12 @@ export function SavedQuotes({ onOpen, isAdmin, me }: { onOpen: (q: SavedQuoteSum
             </select>
           </label>
         </div>
+        {toReview > 0 && (
+          <label className="toggle ai-filter">
+            <input type="checkbox" checked={aiOnly} onChange={(e) => setAiOnly(e.target.checked)} />
+            Only AI drafts waiting for review ({toReview})
+          </label>
+        )}
         {error && <p className="error">{error}</p>}
         {!quotes ? <p className="muted">Loading…</p> : shown.length === 0 ? <p className="muted">No saved quotes{f || kind ? ' match' : ' yet'}.</p> : (
           <div className="scroll-x">
@@ -63,16 +71,20 @@ export function SavedQuotes({ onOpen, isAdmin, me }: { onOpen: (q: SavedQuoteSum
                     <td>
                       <button type="button" className="link strong" onClick={() => onOpen(q)}>{q.title}</button>
                       <div className="small muted">{[q.client, q.reference].filter(Boolean).join(' · ')}</div>
+                      {q.aiDraft?.notes && !q.aiDraft.reviewedAt && <div className="small ai-notes"><b>Notes from {q.aiDraft.by}:</b> {q.aiDraft.notes}</div>}
                     </td>
                     <td>{KIND_LABEL[q.kind]}{q.ev ? ' + EV' : ''}</td>
                     <td className="n">{money(q.total)}</td>
                     <td>
                       {q.pending ? <span className="tag pending">On this device</span>
-                        : q.status === 'issued' ? <span className="tag issued">PDF created</span> : <span className="tag">Draft</span>}
+                        : q.status === 'issued' ? <span className="tag issued">PDF created</span>
+                        : q.aiDraft && !q.aiDraft.reviewedAt ? <span className="tag ai" title={`Saved by ${q.aiDraft.by}`}>AI draft – needs review</span>
+                        : <span className="tag">Draft</span>}
+                      {q.aiDraft?.reviewedAt && <div className="small muted">From {q.aiDraft.by}</div>}
                     </td>
                     <td className="small">{when(q.updatedAt)}<div className="muted">{q.updatedBy}</div></td>
                     <td className="n">
-                      {(isAdmin || q.createdBy === me || q.pending) && (
+                      {(isAdmin || q.createdBy === me || q.aiDraft?.for === meId || q.pending) && (
                         <ConfirmButton label="Delete" confirmLabel="Delete?" onConfirm={async () => {
                           try { await deleteQuote(q.id); await load(); } catch (e) { setError((e as Error).message); }
                         }} />

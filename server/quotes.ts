@@ -30,6 +30,8 @@ export interface SavedQuoteSummary {
   hasImages?: boolean;
   /** A solar quote that also includes EV charging */
   ev?: boolean;
+  /** Saved by an AI assistant through the connector and not yet reviewed (cleared when a person saves it) */
+  aiDraft?: { by: string; for: string; at: string; notes: string; grantId: string; reviewedAt?: string; reviewedBy?: string };
 }
 
 export interface SavedQuote extends SavedQuoteSummary {
@@ -102,6 +104,8 @@ export async function saveQuote(req: Request, res: Response) {
     // Images are only replaced when sent; null leaves the saved ones
     hasImages: images ? Object.keys(images).length > 0 : existing?.hasImages ?? false,
     ev: !!b.ev,
+    // An AI draft counts as reviewed once a person saves it; it can then no longer be changed by the assistant
+    ...(existing?.aiDraft ? { aiDraft: { ...existing.aiDraft, reviewedAt: existing.aiDraft.reviewedAt ?? now, reviewedBy: existing.aiDraft.reviewedBy ?? who } } : {}),
     input: b.input,
   };
   if (images) await writePrivateJson(imageFile(id), images);
@@ -122,7 +126,7 @@ export async function deleteQuote(req: Request, res: Response) {
     return;
   }
   const who = req.user!.name || req.user!.email;
-  if (req.user!.role !== 'admin' && q.createdBy !== who) {
+  if (req.user!.role !== 'admin' && q.createdBy !== who && q.aiDraft?.for !== req.user!.id) {
     res.status(403).json({ error: 'Only an admin or the person who created it can delete this quote.' });
     return;
   }

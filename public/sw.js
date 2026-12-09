@@ -43,6 +43,8 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+  // The AI connector's sign-in pages and endpoints are never cached or served from the app shell
+  if (url.pathname.startsWith('/oauth/') || url.pathname.startsWith('/.well-known/') || url.pathname === '/mcp') return;
 
   if (req.mode === 'navigate') {
     e.respondWith(networkFirst(req, SHELL, '/'));

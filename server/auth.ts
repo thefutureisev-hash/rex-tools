@@ -287,3 +287,34 @@ export async function setPassword(req: Request, res: Response) {
   await saveUsers(users);
   res.json({ ok: true });
 }
+
+// ---------- used by the AI connector sign-in (server/oauth.ts) ----------
+
+/** Checks an email and password with the same throttling as the sign-in screen; returns the user or an error */
+export async function checkLogin(req: Request, emailRaw: unknown, passwordRaw: unknown): Promise<PublicUser | string> {
+  const email = normEmail(String(emailRaw ?? ''));
+  const password = String(passwordRaw ?? '');
+  const key = `${req.ip}|${email}`;
+  if (throttled(key)) return 'Too many attempts. Try again in 15 minutes.';
+  const user = (await loadUsers()).find((u) => u.email === email);
+  if (!user || !(await verify(user, password))) {
+    failed(key);
+    return 'Email or password is incorrect.';
+  }
+  attempts.delete(key);
+  return toPublic(user);
+}
+
+/** Starts a normal app session for a user (after checkLogin) */
+export async function startSession(req: Request, res: Response, userId: string) {
+  const user = (await loadUsers()).find((u) => u.id === userId);
+  if (user) issue(req, res, user);
+}
+
+export async function findUser(id: string): Promise<PublicUser | null> {
+  const u = (await loadUsers()).find((x) => x.id === id);
+  return u ? toPublic(u) : null;
+}
+
+/** HMAC with the session secret, for one-off signed values (e.g. a form's anti-forgery token) */
+export const signValue = (v: string) => sign(v);

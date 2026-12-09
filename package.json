@@ -13,13 +13,15 @@
     "build:server": "esbuild server/index.ts --bundle --platform=node --format=esm --target=node20 --packages=external --outfile=dist-server/index.mjs"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@pdf-lib/fontkit": "^1.1.1",
     "exceljs": "^4.4.0",
     "express": "^5.3.0",
     "pdf-lib": "^1.17.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "tsx": "^4.20.3"
+    "tsx": "^4.20.3",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/express": "^5.0.3",

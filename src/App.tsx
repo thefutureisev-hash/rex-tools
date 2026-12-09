@@ -152,6 +152,13 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
       setError((e as Error).message);
     }
   };
+  // A link to a saved quote (e.g. from an AI assistant): /?quote=<id>
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('quote');
+    if (!id) return;
+    window.history.replaceState(null, '', window.location.pathname);
+    openSaved({ id } as SavedQuoteSummary);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const setProject = (k: keyof QuoteInput['project'], v: string) =>
     setQuote((q) => ({ ...q, project: { ...q.project, [k]: v } }));
   const setHouse = (i: number, h: HouseTypeInput) =>
@@ -197,7 +204,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
       {tab === 'commercial' && <CommercialQuote catalog={catalog} settings={settings} incoming={incoming} />}
       {tab === 'ev' && <EvQuote settings={settings} incoming={incoming} />}
       {tab === 'ev-commercial' && <EvCommercialQuote settings={settings} incoming={incoming} />}
-      {tab === 'saved' && <SavedQuotes onOpen={openSaved} isAdmin={isAdmin} me={user.name || user.email} />}
+      {tab === 'saved' && <SavedQuotes onOpen={openSaved} isAdmin={isAdmin} me={user.name || user.email} meId={user.id} />}
       {tab === 'admin' && <AdminPage me={user} onDataChanged={() => { loadCatalog(true); fetchSettings().then(setSettings).catch(() => {}); }} />}
 
       {tab === 'developer' && (

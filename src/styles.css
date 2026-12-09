@@ -192,6 +192,10 @@ button.primary:disabled { opacity: 0.6; cursor: default; }
 .tag { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--bg); color: var(--muted); white-space: nowrap; }
 .tag.issued { background: var(--tint); color: var(--brand); }
 .tag.pending { background: #fef3c7; color: #92400e; }
+.tag.ai { background: #ede9fe; color: #5b21b6; }
+.ai-notes { margin-top: 4px; color: var(--muted); max-width: 520px; white-space: pre-wrap; }
+.ai-filter { margin: 8px 0 0; }
+.mcp-url { font-size: 14px; padding: 4px 8px; background: var(--bg); border-radius: 6px; word-break: break-all; }
 table.saved td { vertical-align: top; }
 .conn { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .conn-badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }

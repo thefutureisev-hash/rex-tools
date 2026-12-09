@@ -128,6 +128,11 @@ export const removeSupplierList = (slug: string) => api(`/api/admin/suppliers/${
 export const uploadEvPriceList = (file: File) =>
   upload<{ suppliers: { name: string; chargers: number; materials: number }[]; skipped: string[] }>('/api/admin/ev-price-list', file);
 export const removeEvSupplierList = (slug: string) => api(`/api/admin/ev-suppliers/${encodeURIComponent(slug)}`, { method: 'DELETE' });
+/** An AI assistant (Claude, ChatGPT) allowed to save draft quotes */
+export interface AiConnection { id: string; userId: string; clientName: string; redirectHost: string; createdAt: string; lastUsedAt: string | null }
+export const listConnections = () => api<AiConnection[]>('/api/connections');
+export const revokeConnection = (id: string) => api(`/api/connections/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
 export interface DataChange { id: string; at: string; by: string; label: string }
 export const listDataChanges = () => api<DataChange[]>('/api/admin/changes');
 export const undoDataChange = () => api<{ undone: DataChange }>('/api/admin/changes/undo', { method: 'POST' });

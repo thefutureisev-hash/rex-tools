@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
-  addUser, changeOwnPassword, getDataStatus, listDataChanges, undoDataChange, type DataChange, listUsers, removeEvSupplierList, removeSupplierList, removeUser, resetPassword, setUserRole, uploadExtraProducts, uploadEvPriceList, uploadPriceList, uploadTemplate,
+  addUser, changeOwnPassword, listConnections, revokeConnection, type AiConnection, getDataStatus, listDataChanges, undoDataChange, type DataChange, listUsers, removeEvSupplierList, removeSupplierList, removeUser, resetPassword, setUserRole, uploadExtraProducts, uploadEvPriceList, uploadPriceList, uploadTemplate,
   type DataStatus, type User,
 } from '../api';
 import { ConfirmButton } from './ConfirmButton';
@@ -122,6 +122,8 @@ export function AdminPage({ me, onDataChanged }: { me: User; onDataChanged: () =
         </section>
       )}
 
+      <AiConnections me={me} users={users} />
+
       <section className="card">
         <h2>Change your password</h2>
         <form className="grid" onSubmit={(e: FormEvent) => {
@@ -134,6 +136,50 @@ export function AdminPage({ me, onDataChanged }: { me: User; onDataChanged: () =
         </form>
       </section>
     </main>
+  );
+}
+
+/** AI assistants connected to the quote builder (admins see everyone's) */
+function AiConnections({ me, users }: { me: User; users: User[] }) {
+  const [list, setList] = useState<AiConnection[] | null>(null);
+  const [error, setError] = useState('');
+  const load = () => listConnections().then(setList).catch((e) => setError((e as Error).message));
+  useEffect(() => { load(); }, []);
+  const name = (id: string) => (id === me.id ? 'you' : users.find((u) => u.id === id)?.name || users.find((u) => u.id === id)?.email || 'a former user');
+  const url = `${window.location.origin}/mcp`;
+  return (
+    <section className="card">
+      <h2>AI assistants</h2>
+      <p className="muted small">
+        Claude or ChatGPT can read a project (drawings, design reports, emails) and save it here as a draft quote for review.
+        They can look up products and check prices, but never see costs or margins, and can't issue quotes or make PDFs.
+        To connect, add a custom connector in Claude or ChatGPT with this address, then sign in with your quote builder login:
+      </p>
+      <p><code className="mcp-url">{url}</code> <button type="button" className="link" onClick={() => navigator.clipboard?.writeText(url)}>Copy</button></p>
+      {error && <p className="error">{error}</p>}
+      {!list ? <p className="muted">Loading…</p> : list.length === 0 ? <p className="muted small">No assistants connected{me.role === 'admin' ? '' : ' to your login'}.</p> : (
+        <div className="scroll-x">
+          <table className="lines">
+            <thead><tr><th>Assistant</th>{me.role === 'admin' && <th>For</th>}<th>Connected</th><th>Last used</th><th></th></tr></thead>
+            <tbody>
+              {list.map((c) => (
+                <tr key={c.id}>
+                  <td>{c.clientName}<div className="small muted">{c.redirectHost}</div></td>
+                  {me.role === 'admin' && <td>{name(c.userId)}</td>}
+                  <td className="small">{when(c.createdAt)}</td>
+                  <td className="small">{when(c.lastUsedAt) || '–'}</td>
+                  <td className="n">
+                    <ConfirmButton label="Remove" confirmLabel="Remove?" onConfirm={async () => {
+                      try { await revokeConnection(c.id); await load(); } catch (e) { setError((e as Error).message); }
+                    }} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 

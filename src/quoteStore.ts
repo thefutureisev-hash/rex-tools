@@ -25,6 +25,8 @@ export interface SavedQuoteSummary {
   pdfAt?: string;
   hasImages?: boolean;
   ev?: boolean;
+  /** Saved by an AI assistant (Claude, ChatGPT) through the connector */
+  aiDraft?: { by: string; for: string; at: string; notes: string; reviewedAt?: string; reviewedBy?: string };
   /** Saved on this device only, waiting to upload */
   pending?: boolean;
 }

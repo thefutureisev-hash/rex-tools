@@ -12,6 +12,8 @@ import { checkEvTemplate, EV_TEMPLATE } from '../shared/evPdf';
 import { DIST_DIR, WELL_KNOWN_DIRS } from './paths';
 import { listChanges, undoLatest, withHistory } from './history';
 import { deleteQuote, getQuote, listQuotes, saveQuote } from './quotes';
+import { listConnections, oauthRouter, revokeConnection } from './oauth';
+import { mcpHandler, mcpNotAllowed, mcpPreflight } from './mcp';
 import { allocateReference, peekReference } from './references';
 import { getSettings } from './settings';
 import { readPrivateFile, readPrivateJson, statPrivateFile, writePrivateFile, writePrivateJson } from './storage';
@@ -38,6 +40,13 @@ app.use((_req, res, next) => {
 // Domain-verification files (SSL certificates) placed by the host
 for (const dir of WELL_KNOWN_DIRS) app.use('/.well-known', express.static(dir, { dotfiles: 'allow', index: false }));
 
+// ---------- AI assistants (Claude, ChatGPT): OAuth sign-in and the MCP endpoint ----------
+app.use(oauthRouter);
+app.options('/mcp', mcpPreflight);
+app.post('/mcp', mcpHandler);
+app.get('/mcp', mcpNotAllowed);
+app.delete('/mcp', mcpNotAllowed);
+
 // ---------- sign-in (open) ----------
 app.get('/api/auth/me', me);
 app.post('/api/auth/login', login);
@@ -48,6 +57,14 @@ app.post('/api/auth/setup', setup);
 app.use('/api', requireUser);
 
 app.post('/api/auth/password', setPassword);
+
+app.get('/api/connections', async (req, res) => {
+  res.json(await listConnections(req.user!));
+});
+app.delete('/api/connections/:id', async (req, res) => {
+  if (await revokeConnection(req.user!, String(req.params.id))) res.json({ ok: true });
+  else res.status(404).json({ error: 'That connection was not found.' });
+});
 
 app.get('/api/references/next', peekReference);
 app.post('/api/references', allocateReference);
