@@ -1,3 +1,4 @@
+import { costStack, extensionFor, stackKwh, stackLabel } from './batteries';
 import { DAYTIME_USE_DEFAULT, estimateSavings, type Savings } from './savings';
 import { type CustomProducts, customWarnings, productName, withCustom } from './custom';
 import { optionalExtra, priceEvAddOn, splitVat, type EvAddOn, type EvAddOnResult } from './ev';
@@ -70,6 +71,8 @@ export interface CommercialOptionInput {
   batterySku: string | null;
   /** Number of battery modules (standalone batteries only) */
   batteryQty: number;
+  /** Module for the units after the first: a SKU, 'same' as the first, or null/undefined to find the slave in the price list */
+  batteryExtraSku?: string | null;
   inverterSku: string | null;
   dcCableMetres: number;
   /** Annual generation from the design software (e.g. Pylon), kWh; null = estimate */
@@ -89,13 +92,15 @@ export interface CommercialOptionInput {
    * An optional battery offered within this option (not in its total): priced as the battery plus the
    * step up from the option's inverter to a hybrid, and fitting. Only for options without a battery.
    */
-  batteryUpgrade?: { batterySku: string; batteryQty: number } | null;
+  batteryUpgrade?: { batterySku: string; batteryQty: number; extraSku?: string | null } | null;
 }
 
 /** The optional battery upgrade on an option, priced on its own (not in the option's total) */
 export interface BatteryUpgradeResult {
   battery: Product;
   batteryQty: number;
+  /** The module used for the units after the first (a slave), if different */
+  extension: Product | null;
   batteryKwh: number;
   /** The hybrid inverter that replaces the option's inverter (null with a bundle, or when none fits) */
   inverter: Product | null;
@@ -159,6 +164,8 @@ export interface CommercialOptionResult {
   inverter: Product | null;
   battery: Product | null;
   batteryQty: number;
+  /** The module used for the units after the first (a slave), if different */
+  batteryExtension: Product | null;
   batteryKwh: number;
   /** £ per kWp the solar was priced at (before any top-up) */
   ratePerKwp: number;
@@ -254,10 +261,9 @@ export function priceCommercialOption(
   });
   const { result: full } = priceHouseType(ht(!!battery), catalog, engineSettings, 0, 1);
   const costLines: Line[] = full.lines.map((l) => ({ ...l, sell: 0 }));
-  if (batteryQty > 1) {
-    const b = costLines.find((l) => l.category === 'battery' && l.sku === battery!.sku);
-    if (b) { b.qty = batteryQty; b.cost = round2(b.unitCost * batteryQty); }
-  }
+  const batteryExtension = battery && batteryQty > 1 ? extensionFor(catalog.products, battery, o.batteryExtraSku) : null;
+  if (battery && batteryQty > 1) costStack(costLines, battery, batteryQty, batteryExtension, productName);
+  const batteryKwh = battery ? stackKwh(battery, batteryQty, batteryExtension) : 0;
   const engineLines = costLines.length;
   const ac = acWorksFor(full.kWp, s);
   for (const c of [...ac, ...s.projectCosts]) {
@@ -354,8 +360,8 @@ export function priceCommercialOption(
   }
   if (battery) {
     rows.push({
-      description: `Battery storage – ${round2((battery.capacityKwh ?? 0) * batteryQty)} kWh`,
-      detail: `${batteryQty > 1 ? `${batteryQty} × ` : ''}${productName(battery)}${battery.category === 'bundle' ? '' : ', with hybrid inverter'}, installed and commissioned`,
+      description: `Battery storage – ${batteryKwh} kWh`,
+      detail: `${stackLabel(battery, batteryQty, batteryExtension, productName)}${battery.category === 'bundle' ? '' : ', with hybrid inverter'}, installed and commissioned`,
       amount: batteryPrice,
     });
   }
@@ -398,7 +404,7 @@ export function priceCommercialOption(
     annualKwh, annualKwhEntered: entered, selfConsumptionPct: selfPct, importRate: input.importRate, exportRate: input.exportRate,
     annualUsageKwh: usage, net, degradationPct: s.degradationPct, monthlyShare: settings.monthlyShare,
     // With the client's usage (and no share typed in), worked out day by day, battery included
-    daily: o.selfConsumptionPct == null ? { daytimePct: daytimePct, batteryKwh: round2((battery?.capacityKwh ?? 0) * batteryQty) } : null,
+    daily: o.selfConsumptionPct == null ? { daytimePct: daytimePct, batteryKwh } : null,
   });
   if (usage && annualKwh > usage * 1.5) warnings.push('The system generates much more than the client uses in a year; most of the extra is exported at the lower export rate.');
   if (!entered && kWp > 0) warnings.push('Annual generation is estimated from the orientation; enter the figure from the design software (e.g. Pylon) for the quote.');
@@ -415,10 +421,8 @@ export function priceCommercialOption(
     const keep = inverter?.hybrid ? o.inverterSku : null;
     const { result: withBat } = priceHouseType(ht(true, upBattery.sku, keep), catalog, engineSettings, 0, 1);
     const lines = withBat.lines.map((l) => ({ ...l }));
-    if (qty > 1) {
-      const b = lines.find((l) => l.category === 'battery' && l.sku === upBattery.sku);
-      if (b) { b.qty = qty; b.cost = round2(b.unitCost * qty); }
-    }
+    const ext = qty > 1 ? extensionFor(catalog.products, upBattery, o.batteryUpgrade!.extraSku) : null;
+    if (qty > 1) costStack(lines, upBattery, qty, ext, productName);
     applyCostOverrides(lines, o.costOverrides, engineSettings);
     const total = (ls: Line[]) => ls.reduce((t, l) => t + l.cost, 0);
     const upCost = round2(Math.max(0, total(lines) - total(costLines.slice(0, engineLines))));
@@ -427,9 +431,9 @@ export function priceCommercialOption(
     const newInverter = upBattery.category === 'bundle' ? null : withBat.inverter;
     if (upBattery.category !== 'bundle' && !newInverter?.hybrid) upWarnings.push('Battery upgrade: no hybrid inverter in the price list fits this array; check the upgrade price.');
     upWarnings.push(...withBat.warnings.filter((w) => /hybrid|bundle|compatib/i.test(w)).map((w) => `Battery upgrade: ${w}`));
-    const upKwh = round2((upBattery.capacityKwh ?? 0) * qty);
+    const upKwh = stackKwh(upBattery, qty, ext);
     upgrade = {
-      battery: upBattery, batteryQty: qty, batteryKwh: upKwh,
+      battery: upBattery, batteryQty: qty, extension: ext, batteryKwh: upKwh,
       inverter: newInverter && newInverter.sku !== inverter?.sku ? newInverter : null,
       replaces: newInverter && newInverter.sku !== inverter?.sku ? inverter : null,
       cost: upCost, price: upPrice, vat: upVat, total: round2(upPrice + upVat),
@@ -451,7 +455,7 @@ export function priceCommercialOption(
 
   return {
     id: o.id, name: o.name, relation: isAddition ? 'addition' : 'alternative', kWp, panelCount: o.panelCount, panel, inverter, battery, batteryQty,
-    batteryKwh: round2((battery?.capacityKwh ?? 0) * batteryQty), ratePerKwp,
+    batteryExtension, batteryKwh, ratePerKwp,
     rows, subtotal, discount, net, vat, vatLines, gross, payments, ev, optional,
     costLines, cost, contingency, profit, profitPct: net > 0 ? round2((profit / net) * 100) : 0, topUp,
     savings, upgrade,

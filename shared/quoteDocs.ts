@@ -1,3 +1,4 @@
+import { stackLabel } from './batteries';
 import { productName, withCustom } from './custom';
 import { arrayYield, effectivePanels, ORIENTATION_LABELS, ROOF_LABELS, splitLabel, type DirectionSplit } from './pricing';
 import type { QuotePdfData, QuoteSection, ScopeRow } from './quotePdf';
@@ -413,9 +414,9 @@ export function commercialPdfData(
           modules: [`${r.panelCount} × ${panelLabel(r.panel)} or equivalent`, `${num(r.kWp, 2)} kWp DC`],
           inverter: [`${name(r.inverter) || 'Inverter sized to the array'} or equivalent`, `${r.inverter?.acKw ? `${num(r.inverter.acKw, 1)} kW AC, ` : ''}${phase}`],
           battery: r.battery
-            ? [`${r.batteryQty > 1 ? `${r.batteryQty} × ` : ''}${name(r.battery)} or equivalent`, `${num(r.batteryKwh, 2)} kWh capacity`]
+            ? [`${stackLabel(r.battery, r.batteryQty, r.batteryExtension, name)} or equivalent`, `${num(r.batteryKwh, 2)} kWh capacity`]
             : r.upgrade
-              ? [`Optional: ${r.upgrade.batteryQty > 1 ? `${r.upgrade.batteryQty} × ` : ''}${name(r.upgrade.battery)} or equivalent (${num(r.upgrade.batteryKwh, 2)} kWh)`,
+              ? [`Optional: ${stackLabel(r.upgrade.battery, r.upgrade.batteryQty, r.upgrade.extension, name)} or equivalent (${num(r.upgrade.batteryKwh, 2)} kWh)`,
                   `${r.upgrade.inverter ? `With a ${num(r.upgrade.inverter.acKw ?? 0, 1)} kW hybrid inverter in place of the inverter above; ` : ''}priced separately, not in the total`]
               : ['Not included', 'The system can be made battery-ready on request'],
           included: [

@@ -442,32 +442,47 @@ export async function drawCosting(d: Pick<QuotePdfData, 'projectName' | 'contact
     hline(page, X0, X1, y, C.rowLine);
   }
 
-  // Notes + totals block, then payment schedule
-  const notes = d.notes.flatMap((n) => wrap(n, f.regular, 8, 255));
+  // Notes + totals block, optional extras, then the payment schedule. They stay on this page when
+  // they fit, tightened a little if need be; otherwise only the parts that don't fit move on.
   const totals: [string, number][] = [['Subtotal ex VAT', s.subtotal]];
   if (s.discount) totals.push(['Discount', -s.discount]);
   if (s.vatLines?.length) for (const v of s.vatLines) totals.push([v.label, v.amount]);
   else totals.push([`VAT (${s.vatRate}%)`, s.vat]);
-  const notesH = 44 + notes.length * 11;
-  const totalsH = totals.length * 24 + 34;
-  const payH = s.payments.length ? 34 + s.payments.length * 18 : 0;
   const optional = s.optional ?? [];
-  const optH = optional.length ? 26 + optional.length * 26 + 12 : 0;
-  const blockH = Math.max(notesH, totalsH) + 16 + optH + payH;
-  if (y + 16 + blockH > BOTTOM) {
-    page = await newPage();
-    y = 176;
-  } else y += 16;
+  const layout = (tight: boolean) => {
+    const noteSize = tight ? 7.2 : 8;
+    const noteLead = tight ? 9.4 : 11;
+    const notes = d.notes.flatMap((n) => wrap(n, f.regular, noteSize, 255));
+    const notesH = 44 + notes.length * noteLead;
+    const totalsH = totals.length * 24 + 34;
+    const payRow = tight ? 15 : 18;
+    const parts = {
+      main: Math.max(notesH, totalsH) + 16,
+      optional: optional.length ? 26 + optional.length * (tight ? 22 : 26) + 12 : 0,
+      payments: s.payments.length ? 24 + s.payments.length * payRow : 0,
+    };
+    return { tight, noteSize, noteLead, notes, notesH, totalsH, payRow, optRow: tight ? 22 : 26, parts, total: parts.main + parts.optional + parts.payments };
+  };
+  const roomy = layout(false);
+  const L = y + 16 + roomy.total <= BOTTOM ? roomy : layout(true);
+  y += 16;
+  const room = async (h: number) => {
+    if (y + h > BOTTOM) {
+      page = await newPage();
+      y = 176;
+    }
+  };
+  await room(L.parts.main);
 
   // Pricing notes
-  roundRect(page, X0, y, 335, y + notesH, { fill: C.white, border: C.border, r: 10 });
+  roundRect(page, X0, y, 335, y + L.notesH, { fill: C.white, border: C.border, r: 10 });
   text(page, 'Pricing notes', 56, y + 12, 11, f.bold, C.ink);
   accentBar(page, 56, y + 29);
-  notes.forEach((l, i) => text(page, l, 56, y + 40 + i * 11, 8, f.regular, C.ink));
+  L.notes.forEach((l, i) => text(page, l, 56, y + 40 + i * L.noteLead, L.noteSize, f.regular, C.ink));
 
   // Totals
   const tx0 = 350;
-  roundRect(page, tx0, y, X1, y + totalsH, { fill: C.tint, border: C.border, r: 10 });
+  roundRect(page, tx0, y, X1, y + L.totalsH, { fill: C.tint, border: C.border, r: 10 });
   totals.forEach(([label, v], i) => {
     const ty = y + 9 + i * 24;
     text(page, label, tx0 + 14, ty, 8.5, f.regular, C.ink);
@@ -478,30 +493,32 @@ export async function drawCosting(d: Pick<QuotePdfData, 'projectName' | 'contact
   roundRect(page, tx0, by, X1, by + 32, { fill: C.dark, r: 8 });
   text(page, 'TOTAL INC. VAT', tx0 + 14, by + 11, 9, f.bold, C.white);
   text(page, money(s.total), X1 - 14, by + 10, 11, f.bold, C.limeText, { align: 'right' });
-  y += Math.max(notesH, totalsH) + 16;
+  y += L.parts.main;
 
   // Optional extras, priced separately
   if (optional.length) {
-    roundRect(page, X0, y, X1, y + optH - 12, { fill: C.white, border: C.border, r: 8 });
+    await room(L.parts.optional);
+    roundRect(page, X0, y, X1, y + L.parts.optional - 12, { fill: C.white, border: C.border, r: 8 });
     text(page, 'Optional extras (not included in the total above)', X0 + 12, y + 9, 9, f.bold, C.ink);
     optional.forEach((o, i) => {
-      const oy = y + 26 + i * 26;
+      const oy = y + 26 + i * L.optRow;
       text(page, o.description, X0 + 12, oy, 8.5, f.medium, C.ink, { max: 290 });
       text(page, `${money(o.amount)} + VAT ${money(o.vat)}`, 455, oy, 8, f.regular, C.muted, { align: 'right' });
       text(page, money(o.total), X1 - 12, oy, 9, f.bold, C.green, { align: 'right' });
     });
-    y += optH;
+    y += L.parts.optional;
   }
 
   // Payment schedule
   if (s.payments.length) {
+    await room(L.parts.payments);
     text(page, 'Payment schedule', X0, y, 11, f.bold, C.ink);
     y += 18;
     for (const p of s.payments) {
       text(page, `${p.pct}%`, X0, y, 9, f.bold, C.green);
       text(page, p.label, X0 + 36, y, 9, f.regular, C.ink, { max: 400 });
       text(page, money(p.amount), X1, y, 9, f.medium, C.ink, { align: 'right' });
-      y += 14;
+      y += L.payRow - 4;
       hline(page, X0, X1, y - 2, C.rowLine);
       y += 4;
     }

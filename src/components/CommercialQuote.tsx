@@ -1,3 +1,4 @@
+import { findExtension } from '../../shared/batteries';
 import { SavingsDialog } from './SavingsDialog';
 import { DAYTIME_USE_DEFAULT } from '../../shared/savings';
 import { SearchSelect } from './SearchSelect';
@@ -509,6 +510,10 @@ function OptionCard({ value, first, products, used, result, image, onImage, onCh
             <input type="number" min={1} value={value.batteryQty} onChange={(e) => set('batteryQty', Math.max(1, +e.target.value))} />
           </label>
         )}
+        {battery && battery.category !== 'bundle' && value.batteryQty > 1 && (
+          <ExtraModuleSelect master={battery} batteries={batteries} value={value.batteryExtraSku} found={findExtension(products, battery)}
+            onChange={(v) => set('batteryExtraSku', v)} sup={sup} />
+        )}
         <label className="span2">Inverter
           <SearchSelect value={selectValue(value.inverterSku)} disabled={battery?.category === 'bundle'} onChange={(e) => onChange(choose(value, value.id, 'inverter', e.target.value, 'inverterSku'))}>
             <option value="">Auto-select</option>
@@ -581,10 +586,19 @@ function OptionCard({ value, first, products, used, result, image, onImage, onCh
                 <input type="number" min={1} value={value.batteryUpgrade.batteryQty} onChange={(e) => set('batteryUpgrade', { ...value.batteryUpgrade!, batteryQty: Math.max(1, +e.target.value) })} />
               </label>
             )}
+            {(() => {
+              const up = value.batteryUpgrade;
+              const master = up ? products.find((p) => p.sku === up.batterySku) : null;
+              if (!up || !master || master.category === 'bundle' || up.batteryQty <= 1) return null;
+              return (
+                <ExtraModuleSelect master={master} batteries={batteries} value={up.extraSku} found={findExtension(products, master)}
+                  onChange={(v) => set('batteryUpgrade', { ...up, extraSku: v })} sup={sup} />
+              );
+            })()}
           </div>
           {result?.upgrade && (
             <p className="small">
-              {num(result.upgrade.batteryKwh, 2)} kWh
+              {num(result.upgrade.batteryKwh, 2)} kWh{result.upgrade.extension ? ` (1 master + ${result.upgrade.batteryQty - 1} × ${result.upgrade.extension.name})` : ''}
               {result.upgrade.inverter ? `, ${result.upgrade.inverter.brand} ${result.upgrade.inverter.name} in place of ${result.upgrade.replaces?.name ?? 'the inverter'}` : ''}
               : <b>{money(result.upgrade.price)}</b> + VAT = {money(result.upgrade.total)} · saving {money(result.upgrade.savings.annualSaving)}/yr with it
             </p>
@@ -599,5 +613,26 @@ function OptionCard({ value, first, products, used, result, image, onImage, onCh
         </div>
       )}
     </section>
+  );
+}
+
+/** The module for the battery units after the first: the slave found in the price list, the same as the first, or another */
+function ExtraModuleSelect({ master, batteries, value, found, onChange, sup }: {
+  master: Product; batteries: Product[]; value: string | null | undefined; found: Product | null;
+  onChange: (v: string | null) => void; sup: (p: Product) => string;
+}) {
+  const same = batteries.filter((p) => p.brand === master.brand && p.sku !== master.sku);
+  return (
+    <label className="span2">Additional modules (after the first)
+      <select value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
+        <option value="">{found ? `Auto: ${found.name} (${gbp(found.costPrice)})` : 'Auto: same as the first (no slave module found in the price list)'}</option>
+        <option value="same">Same as the first ({master.name})</option>
+        {same.length > 0 && (
+          <optgroup label={`Other ${master.brand} batteries`}>
+            {same.map((p) => <option key={p.sku} value={p.sku}>{p.name} ({gbp(p.costPrice)}){sup(p)}</option>)}
+          </optgroup>
+        )}
+      </select>
+    </label>
   );
 }

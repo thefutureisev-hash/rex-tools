@@ -277,3 +277,49 @@ describe('optional battery upgrade within an option', () => {
     expect(d.notes.some((n) => n.includes('EV charging'))).toBe(false);
   });
 });
+
+describe('battery stacks: a master module, then cheaper slave modules', () => {
+  const master: Product = { sku: 'FOX-M', category: 'battery', brand: 'Fox ESS', name: 'EQ4800-M 4.19kWh Master Battery', capacityKwh: 4.19, costPrice: 1127, supplier: 't' } as Product;
+  const slave: Product = { sku: 'FOX-S', category: 'battery', brand: 'Fox ESS', name: 'EQ4800-S 4.19kWh Slave Battery', capacityKwh: 4.19, costPrice: 900, supplier: 't' } as Product;
+  const other: Product = { sku: 'FOX-X', category: 'battery', brand: 'Fox ESS', name: 'EQ2900-S 2.59kWh Slave Battery', capacityKwh: 2.59, costPrice: 500, supplier: 't' } as Product;
+  const cat: Catalog = { ...catalog, products: [...products, master, slave, other] };
+  const small = (o: Partial<CommercialOptionInput> = {}) => option({ panelCount: Math.ceil(10000 / panel.watts!), ...o });
+
+  it('finds the slave with the same model code', async () => {
+    const { findExtension } = await import('../shared/batteries');
+    expect(findExtension(cat.products, master)?.sku).toBe('FOX-S');
+    expect(findExtension(cat.products, slave)).toBeNull();
+  });
+
+  it('costs the first module at the master price and the rest at the slave price', () => {
+    const up = (extraSku?: string) => priceCommercial(quote([small({ batteryUpgrade: { batterySku: 'FOX-M', batteryQty: 3, extraSku } })]), cat, settings).options[0].upgrade!;
+    const one = priceCommercial(quote([small({ batteryUpgrade: { batterySku: 'FOX-M', batteryQty: 1 } })]), cat, settings).options[0].upgrade!;
+    expect(up().extension?.sku).toBe('FOX-S');
+    expect(up().cost - one.cost).toBe(2 * 900);
+    expect(up('same').cost - one.cost).toBe(2 * 1127);
+    expect(up().batteryKwh).toBe(12.57);
+    const q = quote([small({ batteryUpgrade: { batterySku: 'FOX-M', batteryQty: 3 } })]);
+    const d = commercialPdfData(q, priceCommercial(q, cat, settings), settings);
+    expect(d.sections[0].scope.rows.battery[0]).toMatch(/EQ4800-M.* \+ 2 × .*EQ4800-S/);
+  });
+
+  it('does the same for the option’s own battery', () => {
+    const r = priceCommercial(quote([small({ batterySku: 'FOX-M', batteryQty: 2 })]), cat, settings).options[0];
+    expect(r.costLines.filter((l) => l.category === 'battery').map((l) => [l.sku, l.qty])).toEqual([['FOX-M', 1], ['FOX-S', 1]]);
+    expect(r.rows.find((x) => x.description.startsWith('Battery'))!.detail).toMatch(/Master.*\+ 1 × .*Slave/);
+  });
+
+  it('keeps the costing on one page with the optional battery and the estimate note', async () => {
+    const q = quote([small({ batteryUpgrade: { batterySku: 'FOX-M', batteryQty: 3 } })], { estimate: true, discount: { type: 'percent', value: 5 }, vatRate: 0 });
+    const data = commercialPdfData(q, priceCommercial(q, cat, settings), settings);
+    const tpl = await PDFDocument.create();
+    for (let i = 0; i < 11; i++) tpl.addPage([595.5, 842.25]);
+    tpl.setSubject(TEMPLATE.id);
+    const font = (w: string) => readFile(`node_modules/roboto-fontface/fonts/roboto/Roboto-${w}.woff`);
+    const pdf = await PDFDocument.load(await buildQuotePdf(data, {
+      template: await tpl.save(), regular: await font('Regular'), medium: await font('Medium'), bold: await font('Bold'),
+    }));
+    // cover, about, services, solar, scope, production, costing (one page), notes, work
+    expect(pdf.getPageCount()).toBe(9);
+  });
+});
