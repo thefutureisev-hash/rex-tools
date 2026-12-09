@@ -91,7 +91,7 @@ export interface QuoteSection {
   total: number;
   payments: { pct: number; label: string; amount: number }[];
   /** Priced separately and not in the total */
-  optional?: { description: string; amount: number; vat: number; total: number }[];
+  optional?: { description: string; amount: number; vat: number; total: number; ev?: boolean }[];
 }
 
 export interface QuotePdfData {

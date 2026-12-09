@@ -176,7 +176,7 @@ describe('EV charging on solar quotes, and options in addition', () => {
     const r0 = priceCommercial(quote([option()]), catalog, settings).options[0];
     const r = priceCommercial(quote([option()], { ev: { ...evOn, mode: 'optional' } }), catalog, settings).options[0];
     expect(r.net).toBe(r0.net);
-    expect(r.optional).toEqual([{ description: expect.stringMatching(/^Optional: /), amount: 955, vat: 191, total: 1146 }]);
+    expect(r.optional).toEqual([{ description: expect.stringMatching(/^Optional: /), amount: 955, vat: 191, total: 1146, ev: true }]);
   });
 
   it('takes commercial EV lines typed in', () => {
@@ -239,5 +239,41 @@ describe('savings from the client’s annual electricity use', () => {
     const s = priceCommercial(quote([option({ annualKwh: 20000, selfConsumptionPct: 75 })]), catalog, settings).options[0].savings;
     expect(s.bill).toBeNull();
     expect(s.usedKwh).toBe(15000);
+  });
+});
+
+describe('optional battery upgrade within an option', () => {
+  // ~10 kWp: a 10 kW string inverter without a battery, the 8 kW hybrid with one
+  const small = (o: Partial<CommercialOptionInput> = {}) => option({ panelCount: Math.ceil(10000 / panel.watts!), ...o });
+
+  it('prices the upgrade as the hybrid step-up plus the battery, outside the option total', () => {
+    const plain = priceCommercial(quote([small()]), catalog, settings).options[0];
+    const r = priceCommercial(quote([small({ batteryUpgrade: { batterySku: 'BAT-CL5', batteryQty: 1 } })]), catalog, settings).options[0];
+    expect(r.gross).toBe(plain.gross);
+    const u = r.upgrade!;
+    expect(u.replaces?.sku).toBe('INV-VE10-3');
+    expect(u.inverter?.sku).toBe('INV-HB8-3');
+    // Battery + (hybrid − string inverter), plus the battery fitting
+    expect(u.cost).toBe(1150 + (1450 - 980) + cs.batteryInstall);
+    expect(r.optional).toEqual([{ description: 'Optional upgrade: 5.1 kWh battery storage, with hybrid inverter', amount: u.price, vat: u.vat, total: u.total }]);
+    // The same as quoting the option with that battery
+    const withBat = priceCommercial(quote([small({ batterySku: 'BAT-CL5' })]), catalog, settings).options[0];
+    expect(u.price).toBe(withBat.rows.find((x) => x.description.startsWith('Battery'))!.amount);
+  });
+
+  it('adds only the battery cost for each extra module', () => {
+    const up = (qty: number) => priceCommercial(quote([small({ batteryUpgrade: { batterySku: 'BAT-CL5', batteryQty: qty } })]), catalog, settings).options[0].upgrade!;
+    expect(up(2).cost - up(1).cost).toBe(1150);
+    expect(up(2).batteryKwh).toBe(10.2);
+    expect(up(2).savings.annualSaving).toBeGreaterThan(priceCommercial(quote([small()]), catalog, settings).options[0].savings.annualSaving);
+  });
+
+  it('is ignored on an option that already has a battery, and shows in the PDF costing', () => {
+    const r = priceCommercial(quote([small({ batterySku: 'BAT-CL5', batteryUpgrade: { batterySku: 'BAT-CL10', batteryQty: 1 } })]), catalog, settings).options[0];
+    expect(r.upgrade).toBeNull();
+    const q = quote([small({ batteryUpgrade: { batterySku: 'BAT-CL5', batteryQty: 1 } })]);
+    const d = commercialPdfData(q, priceCommercial(q, catalog, settings), settings);
+    expect(d.sections[0].optional![0].description).toMatch(/battery/);
+    expect(d.notes.some((n) => n.includes('EV charging'))).toBe(false);
   });
 });

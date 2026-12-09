@@ -110,7 +110,7 @@ export const SITE_VISIT_NOTES = {
 };
 
 function finish(raw: QuotePdfData, o: { hideDiscount?: boolean; estimate?: boolean; scopeNotes?: string }): QuotePdfData {
-  const evVat = raw.sections.some((s) => (s.vatLines?.length ?? 0) > 1 || s.optional?.length);
+  const evVat = raw.sections.some((s) => (s.vatLines?.length ?? 0) > 1 || s.optional?.some((o) => o.ev));
   const d: QuotePdfData = {
     ...raw,
     notes: [
@@ -406,7 +406,10 @@ export function commercialPdfData(
           inverter: [`${name(r.inverter) || 'Inverter sized to the array'} or equivalent`, `${r.inverter?.acKw ? `${num(r.inverter.acKw, 1)} kW AC, ` : ''}${phase}`],
           battery: r.battery
             ? [`${r.batteryQty > 1 ? `${r.batteryQty} × ` : ''}${name(r.battery)} or equivalent`, `${num(r.batteryKwh, 2)} kWh capacity`]
-            : ['Not included', 'The system can be made battery-ready on request'],
+            : r.upgrade
+              ? [`Optional: ${r.upgrade.batteryQty > 1 ? `${r.upgrade.batteryQty} × ` : ''}${name(r.upgrade.battery)} or equivalent (${num(r.upgrade.batteryKwh, 2)} kWh)`,
+                  `${r.upgrade.inverter ? `With a ${num(r.upgrade.inverter.acKw ?? 0, 1)} kW hybrid inverter in place of the inverter above; ` : ''}priced separately, not in the total`]
+              : ['Not included', 'The system can be made battery-ready on request'],
           included: [
             'PV equipment, mounting, DC and AC cabling, protection and generation metering',
             'Structural survey, installation, testing, commissioning, monitoring and handover',
@@ -451,6 +454,9 @@ export function commercialPdfData(
               sv.bill
                 ? 'Payback uses the price ex VAT.'
                 : `Payback uses the price ex VAT; the 25-year figure allows ${settings.commercial.degradationPct}% panel degradation a year at today's prices.`,
+              ...(r.upgrade
+                ? [`With the optional ${num(r.upgrade.batteryKwh, 2)} kWh battery: about ${num(r.upgrade.savings.selfConsumptionPct)}% of generation used on site, an estimated ${gbp0(r.upgrade.savings.annualSaving)} a year (${gbp0(r.upgrade.savings.annualSaving - sv.annualSaving)} more) and a simple payback of ${r.upgrade.savings.paybackYears ? `${num(r.upgrade.savings.paybackYears, 1)} years` : '—'} on the price including the battery.`]
+                : []),
               'Estimates depend on final design, site conditions and future energy prices, and are not guaranteed.',
             ],
             basis: generationBasis(settings, sv.annualKwhEntered, `${num(arrayYield(o.orientation, o.panelCount, o.split, settings).perKwp)} kWh/kWp for ${optFacing(o)} panels`),
@@ -471,7 +477,7 @@ export function commercialPdfData(
   // Main options (alternatives) side by side; additions shown as "+ Option C" and the total with it
   const mains = options.filter((r) => r.relation !== 'addition');
   const adds = options.filter((r) => r.relation === 'addition');
-  const optionalEv = mains[0]?.optional[0];
+  const optionalEv = mains[0]?.optional.find((o) => o.ev);
   const mixedVat = mains.some((r) => r.vatLines.length > 1);
   // Every option side by side; additions are marked and also shown as "Total with" each main option
   const all = [...mains, ...adds];
@@ -495,6 +501,12 @@ export function commercialPdfData(
           { label: 'Price ex VAT', values: col((r) => gbp0(r.net)) },
           { label: mixedVat ? 'Total inc. VAT' : `Total inc. VAT (${input.vatRate}%)`, values: col((r) => gbp0(r.gross)), strong: true },
           ...adds.map((a) => ({ label: `Total with ${a.name}, inc. VAT`, values: col((r) => forMain(r, gbp0(r.gross + a.gross))), strong: true })),
+          ...(all.some((r) => r.upgrade)
+            ? [
+                { label: 'Optional battery upgrade', values: col((r) => (r.upgrade ? `${num(r.upgrade.batteryKwh, 2)} kWh, ${gbp0(r.upgrade.total)} inc. VAT` : '—')) },
+                { label: 'Saving a year with the battery', values: col((r) => (r.upgrade ? gbp0(r.upgrade.savings.annualSaving) : '—')) },
+              ]
+            : []),
           ...(optionalEv ? [{ label: 'Optional EV charging, inc. VAT', values: col((r) => forMain(r, gbp0(optionalEv.total))) }] : []),
         ],
         notes: [

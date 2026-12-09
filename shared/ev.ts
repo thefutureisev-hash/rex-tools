@@ -316,5 +316,5 @@ export function splitVat(mainSubtotal: number, evSubtotal: number, discount: num
 /** An optional extra priced on its own: ex VAT, VAT and total */
 export const optionalExtra = (ev: EvAddOnResult) => {
   const vat = round2((ev.subtotal * ev.vatRate) / 100);
-  return { description: `Optional: ${ev.summary}`, amount: ev.subtotal, vat, total: round2(ev.subtotal + vat) };
+  return { description: `Optional: ${ev.summary}`, amount: ev.subtotal, vat, total: round2(ev.subtotal + vat), ev: true };
 };

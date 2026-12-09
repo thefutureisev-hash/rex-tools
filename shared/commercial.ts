@@ -85,6 +85,32 @@ export interface CommercialOptionInput {
   custom?: CustomProducts;
   /** A final price ex VAT typed in by hand: the lines are adjusted to add up to it, instead of a discount */
   priceOverride?: number | null;
+  /**
+   * An optional battery offered within this option (not in its total): priced as the battery plus the
+   * step up from the option's inverter to a hybrid, and fitting. Only for options without a battery.
+   */
+  batteryUpgrade?: { batterySku: string; batteryQty: number } | null;
+}
+
+/** The optional battery upgrade on an option, priced on its own (not in the option's total) */
+export interface BatteryUpgradeResult {
+  battery: Product;
+  batteryQty: number;
+  batteryKwh: number;
+  /** The hybrid inverter that replaces the option's inverter (null with a bundle, or when none fits) */
+  inverter: Product | null;
+  /** The option's own inverter, which the hybrid replaces */
+  replaces: Product | null;
+  /** Internal: what the upgrade adds to the cost */
+  cost: number;
+  price: number;
+  vat: number;
+  total: number;
+  /** Internal: profit on the upgrade after the safety net */
+  profit: number;
+  /** Generation and savings with the battery fitted; payback on the option's price plus the upgrade */
+  savings: Savings;
+  warnings: string[];
 }
 
 export interface CommercialInput {
@@ -145,7 +171,9 @@ export interface CommercialOptionResult {
   payments: { pct: number; label: string; amount: number }[];
   ev: EvAddOnResult | null;
   /** Optional extras offered alongside (not in the total) */
-  optional: { description: string; amount: number; vat: number; total: number }[];
+  optional: { description: string; amount: number; vat: number; total: number; ev?: boolean }[];
+  /** The optional battery upgrade, if offered */
+  upgrade: BatteryUpgradeResult | null;
   /** Internal */
   costLines: Line[];
   cost: number;
@@ -216,10 +244,10 @@ export function priceCommercialOption(
   // Costs from the shared engine, without the developer package price
   const engine: Settings = { ...settings, developerPricing: undefined as unknown as Settings['developerPricing'] };
   const engineSettings: Settings = { ...engine, labour: { ...engine.labour, batteryInstall: s.batteryInstall } };
-  const ht = (withBattery: boolean): HouseTypeInput => ({
+  const ht = (withBattery: boolean, batterySku = o.batterySku, inverterSku = o.inverterSku): HouseTypeInput => ({
     id: o.id, name: o.name, plots: 1, panelSku: o.panelSku, panelCount: o.panelCount, roofType: o.roofType,
     orientation: o.orientation, arrays: Math.max(1, o.arrays || 1), phase: input.phase,
-    batterySku: withBattery ? o.batterySku : null, inverterSku: o.inverterSku, dcCableMetres: o.dcCableMetres,
+    batterySku: withBattery ? batterySku : null, inverterSku, dcCableMetres: o.dcCableMetres,
     scaffoldPerPlot: 0, acConnection: 'contractor',
   });
   const { result: full } = priceHouseType(ht(!!battery), catalog, engineSettings, 0, 1);
@@ -348,7 +376,7 @@ export function priceCommercialOption(
   if (override && net - cost - contingency < Math.max(s.minProfit, (net * s.minProfitPct) / 100)) {
     warnings.push(`Internal: at the price entered, profit after the safety net is £${Math.round(net - cost - contingency).toLocaleString('en-GB')}, below the minimum (£${s.minProfit.toLocaleString('en-GB')} or ${s.minProfitPct}% of the price).`);
   }
-  const optional = ev?.mode === 'optional' && ev.subtotal > 0 ? [optionalExtra(ev)] : [];
+  const optional: CommercialOptionResult["optional"] = ev?.mode === "optional" && ev.subtotal > 0 ? [optionalExtra(ev)] : [];
   const gross = round2(net + vat);
   const profit = round2(net - cost - contingency);
 
@@ -370,15 +398,62 @@ export function priceCommercialOption(
   if (usage && annualKwh > usage * 1.5) warnings.push('The system generates much more than the client uses in a year; most of the extra is exported at the lower export rate.');
   if (!entered && kWp > 0) warnings.push('Annual generation is estimated from the orientation; enter the figure from the design software (e.g. Pylon) for the quote.');
 
+  // ----- optional battery upgrade -----
+  // Its cost is what fitting the battery adds to this option as quoted: the battery (every module), the
+  // hybrid inverter less the inverter already costed, and fitting. Priced like a battery in the option.
+  let upgrade: BatteryUpgradeResult | null = null;
+  const upBattery = !battery && kWp > 0 && o.batteryUpgrade?.batterySku ? bySku.get(o.batteryUpgrade.batterySku) ?? null : null;
+  if (upBattery) {
+    const upWarnings: string[] = [];
+    const qty = upBattery.category === 'bundle' ? 1 : Math.max(1, Math.round(o.batteryUpgrade!.batteryQty || 1));
+    // A chosen inverter that isn't hybrid is swapped for the cheapest hybrid that fits
+    const keep = inverter?.hybrid ? o.inverterSku : null;
+    const { result: withBat } = priceHouseType(ht(true, upBattery.sku, keep), catalog, engineSettings, 0, 1);
+    const lines = withBat.lines.map((l) => ({ ...l }));
+    if (qty > 1) {
+      const b = lines.find((l) => l.category === 'battery' && l.sku === upBattery.sku);
+      if (b) { b.qty = qty; b.cost = round2(b.unitCost * qty); }
+    }
+    applyCostOverrides(lines, o.costOverrides, engineSettings);
+    const total = (ls: Line[]) => ls.reduce((t, l) => t + l.cost, 0);
+    const upCost = round2(Math.max(0, total(lines) - total(costLines.slice(0, engineLines))));
+    const upPrice = roundUp((upCost * (1 + s.contingencyPct / 100)) / (1 - s.batteryMarginPct / 100), s.rounding);
+    const upVat = round2((upPrice * input.vatRate) / 100);
+    const newInverter = upBattery.category === 'bundle' ? null : withBat.inverter;
+    if (upBattery.category !== 'bundle' && !newInverter?.hybrid) upWarnings.push('Battery upgrade: no hybrid inverter in the price list fits this array; check the upgrade price.');
+    upWarnings.push(...withBat.warnings.filter((w) => /hybrid|bundle|compatib/i.test(w)).map((w) => `Battery upgrade: ${w}`));
+    const upKwh = round2((upBattery.capacityKwh ?? 0) * qty);
+    upgrade = {
+      battery: upBattery, batteryQty: qty, batteryKwh: upKwh,
+      inverter: newInverter && newInverter.sku !== inverter?.sku ? newInverter : null,
+      replaces: newInverter && newInverter.sku !== inverter?.sku ? inverter : null,
+      cost: upCost, price: upPrice, vat: upVat, total: round2(upPrice + upVat),
+      profit: round2(upPrice - upCost * (1 + s.contingencyPct / 100)),
+      savings: estimateSavings({
+        annualKwh, annualKwhEntered: entered, selfConsumptionPct: s.selfConsumptionPct.battery,
+        importRate: input.importRate, exportRate: input.exportRate, annualUsageKwh: usage,
+        net: round2(net + upPrice), degradationPct: s.degradationPct, monthlyShare: settings.monthlyShare,
+      }),
+      warnings: upWarnings,
+    };
+    warnings.push(...upWarnings);
+    optional.push({
+      description: `Optional upgrade: ${num2(upKwh)} kWh battery storage${upgrade.inverter ? ', with hybrid inverter' : ''}`,
+      amount: upPrice, vat: upVat, total: upgrade.total,
+    });
+  }
+
   return {
     id: o.id, name: o.name, relation: isAddition ? 'addition' : 'alternative', kWp, panelCount: o.panelCount, panel, inverter, battery, batteryQty,
     batteryKwh: round2((battery?.capacityKwh ?? 0) * batteryQty), ratePerKwp,
     rows, subtotal, discount, net, vat, vatLines, gross, payments, ev, optional,
     costLines, cost, contingency, profit, profitPct: net > 0 ? round2((profit / net) * 100) : 0, topUp,
-    savings,
+    savings, upgrade,
     warnings,
   };
 }
+
+const num2 = (n: number) => (Math.round(n * 100) / 100).toLocaleString('en-GB');
 
 export function priceCommercial(input: CommercialInput, rawCatalog: Catalog, settings: Settings): CommercialResult {
   const catalog = withCustom(rawCatalog, input.options.map((o) => ({ id: o.id, custom: o.custom, phase: input.phase })));

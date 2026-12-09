@@ -370,6 +370,9 @@ function OptionResult({ r, internal, onOverride }: { r: CommercialOptionResult; 
       {r.optional.map((o) => (
         <p key={o.description} className="small optional-line">{o.description}: {money(o.amount)} + VAT = <b>{money(o.total)}</b> (not in the total)</p>
       ))}
+      {internal && r.upgrade && (
+        <p className="small muted">Battery upgrade (internal): cost {money(r.upgrade.cost)}, profit after the safety net {money(r.upgrade.profit)}</p>
+      )}
       <p className="small muted">{r.payments.map((p) => `${p.pct}% ${money(p.amount)}`).join(' · ')}</p>
       {r.warnings.map((w) => <p key={w} className="warn">{w}</p>)}
     </div>
@@ -525,6 +528,45 @@ function OptionCard({ value, first, products, used, result, image, onImage, onCh
       <div className="chips">
         <button className="chip" onClick={() => set('extras', [...value.extras, { id: uid(), description: '', cost: 0, price: 0 }])}>+ Extra</button>
       </div>
+
+      {!battery && (
+        <div className="battery-upgrade">
+          <h3>Optional battery upgrade</h3>
+          <p className="muted small">
+            Offered within this option, priced separately and not in its total. The price covers the battery, the step up from this option's
+            inverter to a hybrid (less the inverter already priced) and fitting. Extra modules add only their battery cost.
+          </p>
+          <div className="grid">
+            <label className="span2">Battery
+              <SearchSelect value={value.batteryUpgrade?.batterySku ?? ''} onChange={(e) => set('batteryUpgrade', e.target.value ? { batterySku: e.target.value, batteryQty: value.batteryUpgrade?.batteryQty ?? 1 } : null)}>
+                <option value="">No battery upgrade offered</option>
+                {batteries.length > 0 && (
+                  <optgroup label="Battery modules (matching hybrid inverter auto-selected)">
+                    {batteries.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>)}
+                  </optgroup>
+                )}
+                {bundles.length > 0 && (
+                  <optgroup label="Inverter + battery bundles">
+                    {bundles.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>)}
+                  </optgroup>
+                )}
+              </SearchSelect>
+            </label>
+            {value.batteryUpgrade && products.find((p) => p.sku === value.batteryUpgrade!.batterySku)?.category !== 'bundle' && (
+              <label>Battery modules
+                <input type="number" min={1} value={value.batteryUpgrade.batteryQty} onChange={(e) => set('batteryUpgrade', { ...value.batteryUpgrade!, batteryQty: Math.max(1, +e.target.value) })} />
+              </label>
+            )}
+          </div>
+          {result?.upgrade && (
+            <p className="small">
+              {num(result.upgrade.batteryKwh, 2)} kWh
+              {result.upgrade.inverter ? `, ${result.upgrade.inverter.brand} ${result.upgrade.inverter.name} in place of ${result.upgrade.replaces?.name ?? 'the inverter'}` : ''}
+              : <b>{money(result.upgrade.price)}</b> + VAT = {money(result.upgrade.total)} · saving {money(result.upgrade.savings.annualSaving)}/yr with it
+            </p>
+          )}
+        </div>
+      )}
 
       {result && (
         <div className="card-foot">
