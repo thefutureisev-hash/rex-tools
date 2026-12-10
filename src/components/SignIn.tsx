@@ -2,7 +2,11 @@ import { useState, type FormEvent } from 'react';
 import { runSetup, signIn, type AppMode, type User } from '../api';
 
 /** Sign-in screen, or the one-time setup of the first admin account. */
-export function SignIn({ setupNeeded, onSignedIn, app = 'quotes' }: { setupNeeded: boolean; onSignedIn: (u: User) => void; app?: AppMode }) {
+const BRAND: Record<AppMode, string> = { quotes: 'Quote Builder', mcs: 'MCS Compliance', hub: '' };
+
+export function SignIn({ setupNeeded, onSignedIn, app = 'quotes', hubUrl = '' }: { setupNeeded: boolean; onSignedIn: (u: User) => void; app?: AppMode; hubUrl?: string }) {
+  // With a hub, sign in there; the password form stays available for local logins
+  const [usePassword, setUsePassword] = useState(!hubUrl || setupNeeded);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -27,7 +31,16 @@ export function SignIn({ setupNeeded, onSignedIn, app = 'quotes' }: { setupNeede
   return (
     <div className="signin-wrap">
       <form className="signin card" onSubmit={submit}>
-        <div className="brand-mark">Rexperts <span>{app === 'mcs' ? 'MCS Compliance' : 'Quote Builder'}</span></div>
+        <div className="brand-mark">Rexperts <span>{BRAND[app]}</span></div>
+        {!usePassword && (
+          <>
+            <h2>Sign in</h2>
+            <p className="muted small">Sign in once with your REX account to open all the Rexperts apps.</p>
+            <a className="button primary-link" href={hubUrl}>Sign in with your REX account</a>
+            <button type="button" className="link small" onClick={() => setUsePassword(true)}>Use a password for this app instead</button>
+          </>
+        )}
+        {usePassword && <>
         <h2>{setupNeeded ? 'Create the admin account' : 'Sign in'}</h2>
         {setupNeeded && (
           <>
@@ -46,6 +59,7 @@ export function SignIn({ setupNeeded, onSignedIn, app = 'quotes' }: { setupNeede
         <button type="submit" className="primary" disabled={busy}>
           {busy ? 'Please wait…' : setupNeeded ? 'Create account and sign in' : 'Sign in'}
         </button>
+        </>}
       </form>
     </div>
   );

@@ -2,7 +2,8 @@ import { createHmac, randomBytes, randomUUID, scrypt as scryptCb, timingSafeEqua
 import { promisify } from 'node:util';
 import type { NextFunction, Request, Response } from 'express';
 import { readPrivateJson, writePrivateJson } from './storage';
-import { APP_MODE } from './mode';
+import { APP_MODE, HUB_URL } from './mode';
+import type { SsoClaims } from './sso';
 
 /**
  * Team logins. Users live in PRICE_DATA_DIR/users.json with scrypt password
@@ -13,6 +14,8 @@ import { APP_MODE } from './mode';
 const scrypt = promisify(scryptCb) as (pw: string, salt: string, len: number) => Promise<Buffer>;
 
 export type Role = 'admin' | 'staff';
+/** Hub only: which apps a person can open, and as what. Outreach: its admin, or a team member's username */
+export interface AppAccess { quotes?: Role; mcs?: Role; outreach?: 'admin' | `team:${string}` }
 interface StoredUser {
   id: string;
   email: string;
@@ -21,8 +24,11 @@ interface StoredUser {
   salt: string;
   hash: string;
   createdAt: string;
+  apps?: AppAccess;
+  /** Created by signing in from the hub (no password of its own here) */
+  viaHub?: boolean;
 }
-export type PublicUser = Pick<StoredUser, 'id' | 'email' | 'name' | 'role' | 'createdAt'>;
+export type PublicUser = Pick<StoredUser, 'id' | 'email' | 'name' | 'role' | 'createdAt' | 'apps' | 'viaHub'>;
 
 const FILE = 'users.json';
 const COOKIE = 'rex_session';
@@ -32,7 +38,7 @@ const SESSION_DAYS = 7;
 const SECRET = process.env.SESSION_SECRET || randomBytes(32).toString('hex');
 if (!process.env.SESSION_SECRET) console.warn('SESSION_SECRET is not set: sign-ins will not survive a restart.');
 
-const toPublic = ({ id, email, name, role, createdAt }: StoredUser): PublicUser => ({ id, email, name, role, createdAt });
+const toPublic = ({ id, email, name, role, createdAt, apps, viaHub }: StoredUser): PublicUser => ({ id, email, name, role, createdAt, ...(apps ? { apps } : {}), ...(viaHub ? { viaHub } : {}) });
 const normEmail = (e: string) => String(e ?? '').trim().toLowerCase();
 
 async function loadUsers(): Promise<StoredUser[]> {
@@ -136,7 +142,7 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction) {
 export async function me(req: Request, res: Response) {
   const users = await loadUsers();
   const u = await currentUser(req);
-  res.json({ user: u ? toPublic(u) : null, setupNeeded: users.length === 0, app: APP_MODE });
+  res.json({ user: u ? toPublic(u) : null, setupNeeded: users.length === 0, app: APP_MODE, ...(HUB_URL && APP_MODE !== 'hub' ? { hubUrl: HUB_URL } : {}) });
 }
 
 export async function login(req: Request, res: Response) {
@@ -191,6 +197,8 @@ export async function setup(req: Request, res: Response) {
     return;
   }
   const user: StoredUser = { id: randomUUID(), email, name, role: 'admin', createdAt: new Date().toISOString(), ...(await hashPassword(req.body.password)) };
+  // The hub's first admin can open every app as an admin
+  if (APP_MODE === 'hub') user.apps = { quotes: 'admin', mcs: 'admin', outreach: 'admin' };
   await saveUsers([user]);
   issue(req, res, user);
   res.json({ user: toPublic(user) });
@@ -259,6 +267,51 @@ export async function setRole(req: Request, res: Response) {
   target.role = role;
   await saveUsers(users);
   res.json(toPublic(target));
+}
+
+/** Hub admin sets which apps someone can open, and as what */
+export async function setApps(req: Request, res: Response) {
+  const a = req.body?.apps ?? {};
+  const role = (v: unknown): Role | undefined => (v === 'admin' || v === 'staff' ? v : undefined);
+  const out = typeof a.outreach === 'string' && (a.outreach === 'admin' || /^team:[a-z0-9._-]{3,40}$/.test(a.outreach)) ? a.outreach as AppAccess['outreach'] : undefined;
+  if (typeof a.outreach === 'string' && a.outreach && !out) {
+    res.status(400).json({ error: 'Outreach access is "admin" or a team member\'s outreach username.' });
+    return;
+  }
+  if ([a.quotes, a.mcs].some((v) => v != null && v !== '' && !role(v))) {
+    res.status(400).json({ error: 'Quote Builder and MCS access is "admin" or "staff".' });
+    return;
+  }
+  const users = await loadUsers();
+  const target = users.find((u) => u.id === req.params.id);
+  if (!target) {
+    res.status(404).json({ error: 'User not found.' });
+    return;
+  }
+  target.apps = Object.fromEntries(Object.entries({ quotes: role(a.quotes), mcs: role(a.mcs), outreach: out }).filter(([, v]) => v)) as AppAccess;
+  await saveUsers(users);
+  res.json(toPublic(target));
+}
+
+/**
+ * Signs someone in from a hub pass: finds their login here by email (or makes one with no usable
+ * password), brings their name and role in line with the hub, and starts a session.
+ */
+export async function ssoSignIn(req: Request, res: Response, c: SsoClaims): Promise<PublicUser> {
+  const users = await loadUsers();
+  const email = normEmail(c.email);
+  const role: Role = c.role === 'admin' ? 'admin' : 'staff';
+  let user = users.find((u) => u.email === email);
+  if (!user) {
+    user = { id: randomUUID(), email, name: c.name || email, role, createdAt: new Date().toISOString(), viaHub: true, ...(await hashPassword(randomBytes(32).toString('hex'))) };
+    users.push(user);
+  } else {
+    user.role = role;
+    if (c.name) user.name = c.name;
+  }
+  await saveUsers(users);
+  issue(req, res, user);
+  return toPublic(user);
 }
 
 /** Admin sets a new password for someone, or a user changes their own (needs the current one). */

@@ -128,3 +128,21 @@ quotes) and **staff** (quotes). On a fresh server the app shows a one-time setup
 - After the first sign-in, upload the Midsummer sheet, the prepared quotation template and any extra
   products on "Team & data".
 
+
+## The hub: one sign-in for every app
+
+The same build runs as the hub with `APP_MODE=hub` (planned for hub.rexperts.co.uk). People sign in
+once and get a tile for each app they may use: Quote Builder, MCS Compliance and Outreach. An admin
+sets who can open what, and as what, on the hub's Team page.
+
+Opening an app gets a signed pass from the hub that lasts 60 seconds and works once. The app checks
+it at `/sso` (Outreach: `/sso.php`) and signs the person in, making their login there on first use
+and keeping its role in line with the hub. Each app's own passwords still work.
+
+| Where | Settings |
+| --- | --- |
+| Hub | `APP_MODE=hub`, `SSO_SECRET`, `SESSION_SECRET`, `SETUP_CODE`, `PRICE_DATA_DIR` |
+| Quote Builder, MCS | also `SSO_SECRET` (the same value) and `HUB_URL=https://hub.rexperts.co.uk` |
+| Outreach | `sso.php` and `app/config/sso.php`: see [outreach/README.md](outreach/README.md) |
+
+The app addresses can be changed with `HUB_QUOTES_URL`, `HUB_MCS_URL` and `HUB_OUTREACH_URL`.

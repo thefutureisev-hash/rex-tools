@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
   addUser, changeOwnPassword, listConnections, revokeConnection, type AiConnection, getDataStatus, listDataChanges, undoDataChange, type DataChange, listUsers, removeEvSupplierList, removeSupplierList, removeUser, resetPassword, setUserRole, uploadExtraProducts, uploadEvPriceList, uploadPriceList, uploadTemplate,
   type DataStatus, type User,
@@ -6,7 +6,9 @@ import {
 import { ConfirmButton } from './ConfirmButton';
 
 /** Team logins and the private data files (admins); own password (everyone). The MCS app shows the team and password only. */
-export function AdminPage({ me, onDataChanged, teamOnly = false }: { me: User; onDataChanged: () => void; teamOnly?: boolean }) {
+export function AdminPage({ me, onDataChanged, teamOnly = false, roleLabels, onUsersChanged, children }: {
+  me: User; onDataChanged: () => void; teamOnly?: boolean; roleLabels?: [string, string]; onUsersChanged?: (u: User[]) => void; children?: ReactNode;
+}) {
   const isAdmin = me.role === 'admin';
   const [users, setUsers] = useState<User[]>([]);
   const [notice, setNotice] = useState('');
@@ -15,7 +17,7 @@ export function AdminPage({ me, onDataChanged, teamOnly = false }: { me: User; o
   const [pw, setPw] = useState({ current: '', password: '' });
   const [resetFor, setResetFor] = useState<{ id: string; password: string } | null>(null);
 
-  const refresh = () => { if (isAdmin) listUsers().then(setUsers).catch((e) => setError(e.message)); };
+  const refresh = () => { if (isAdmin) listUsers().then((u) => { setUsers(u); onUsersChanged?.(u); }).catch((e) => setError(e.message)); };
   useEffect(refresh, [isAdmin]);
 
   const run = async (fn: () => Promise<unknown>, ok: string) => {
@@ -104,8 +106,8 @@ export function AdminPage({ me, onDataChanged, teamOnly = false }: { me: User; o
             <label htmlFor="add-email">Email<input id="add-email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></label>
             <label htmlFor="add-role">Role
               <select id="add-role" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as User['role'] })}>
-                <option value="staff">{teamOnly ? 'Staff (job files, complaints)' : 'Staff (quotes only)'}</option>
-                <option value="admin">{teamOnly ? 'Admin (team and company records too)' : 'Admin (team and data too)'}</option>
+                <option value="staff">{roleLabels?.[0] ?? (teamOnly ? 'Staff (job files, complaints)' : 'Staff (quotes only)')}</option>
+                <option value="admin">{roleLabels?.[1] ?? (teamOnly ? 'Admin (team and company records too)' : 'Admin (team and data too)')}</option>
               </select>
             </label>
             <label htmlFor="add-password">Temporary password<input id="add-password" type="text" minLength={10} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required /></label>
@@ -113,6 +115,8 @@ export function AdminPage({ me, onDataChanged, teamOnly = false }: { me: User; o
           </form>
         </section>
       )}
+
+      {children}
 
       {isAdmin && !teamOnly && (
         <section className="card">

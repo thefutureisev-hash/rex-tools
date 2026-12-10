@@ -72,7 +72,7 @@ function loadDraft(): QuoteInput {
 
 type Tab = 'developer' | 'residential' | 'commercial' | 'ev' | 'ev-commercial' | 'heat-pump' | 'saved' | 'admin';
 
-export default function App({ user, onSignOut }: { user: User; onSignOut: () => void }) {
+export default function App({ user, onSignOut, hubUrl = '' }: { user: User; onSignOut: () => void; hubUrl?: string }) {
   const isAdmin = user.role === 'admin';
   const [quote, setQuote] = useState<QuoteInput>(loadDraft);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
@@ -192,6 +192,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
         {!IS_STATIC && <ConnectionStatus />}
         {!IS_STATIC && (
           <div className="account">
+            {hubUrl && <a className="link" href={hubUrl}>All apps</a>}
             <button className={`link${tab === 'admin' ? ' current' : ''}`} onClick={() => setTab('admin')}>{isAdmin ? 'Team & data' : 'Account'}</button>
             <span className="who" title={user.email}>{user.name}</span>
             <button className="link" onClick={onSignOut}>Sign out</button>

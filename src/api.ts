@@ -38,10 +38,15 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
 
 // ---------- sign-in and team ----------
 
-export interface User { id: string; email: string; name: string; role: 'admin' | 'staff'; createdAt: string }
+export interface AppAccess { quotes?: 'admin' | 'staff'; mcs?: 'admin' | 'staff'; outreach?: string }
+export interface User { id: string; email: string; name: string; role: 'admin' | 'staff'; createdAt: string; apps?: AppAccess; viaHub?: boolean }
 
-export type AppMode = 'quotes' | 'mcs';
-export const getMe = () => api<{ user: User | null; setupNeeded: boolean; app?: AppMode }>('/api/auth/me');
+export type AppMode = 'quotes' | 'mcs' | 'hub';
+export const getMe = () => api<{ user: User | null; setupNeeded: boolean; app?: AppMode; hubUrl?: string }>('/api/auth/me');
+export const setUserApps = (id: string, apps: AppAccess) => api<User>(`/api/users/${encodeURIComponent(id)}/apps`, { json: { apps } });
+export interface HubApp { id: 'quotes' | 'mcs' | 'outreach'; name: string; description: string; url: string; access: string | null }
+export const listHubApps = () => api<{ ready: boolean; apps: HubApp[] }>('/api/hub/apps');
+export const openHubApp = (id: string) => api<{ url: string }>(`/api/hub/go/${encodeURIComponent(id)}`, { method: 'POST' });
 export const signIn = (email: string, password: string) => api<{ user: User }>('/api/auth/login', { json: { email, password } });
 export const signOut = async () => {
   // Forget the cached price list and sign-in on this device
