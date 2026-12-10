@@ -35,6 +35,12 @@ function Apps({ user }: { user: User }) {
   const [error, setError] = useState('');
   const [opening, setOpening] = useState('');
   useEffect(() => { listHubApps().then((r) => { setApps(r.apps); setReady(r.ready); }).catch((e) => setError(e.message)); }, []);
+  // Coming back with the browser's Back button restores this page as it was left ("Opening…"): unlock the tiles
+  useEffect(() => {
+    const reset = () => setOpening('');
+    window.addEventListener('pageshow', reset);
+    return () => window.removeEventListener('pageshow', reset);
+  }, []);
 
   const open = async (id: string) => {
     setError('');
