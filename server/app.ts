@@ -12,6 +12,7 @@ import { checkEvTemplate, EV_TEMPLATE } from '../shared/evPdf';
 import { DIST_DIR, WELL_KNOWN_DIRS } from './paths';
 import { listChanges, undoLatest, withHistory } from './history';
 import { deleteQuote, getQuote, listQuotes, saveQuote } from './quotes';
+import { compliance } from './compliance';
 import { listConnections, oauthRouter, revokeConnection } from './oauth';
 import { mcpHandler, mcpNotAllowed, mcpPreflight } from './mcp';
 import { allocateReference, peekReference } from './references';
@@ -65,6 +66,9 @@ app.delete('/api/connections/:id', async (req, res) => {
   if (await revokeConnection(req.user!, String(req.params.id))) res.json({ ok: true });
   else res.status(404).json({ error: 'That connection was not found.' });
 });
+
+// MCS compliance: job files, evidence and company records
+app.use(compliance);
 
 app.get('/api/references/next', peekReference);
 app.post('/api/references', allocateReference);

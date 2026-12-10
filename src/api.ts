@@ -18,7 +18,7 @@ export class OfflineError extends Error {
 }
 
 /** fetch for the API: JSON in and out, readable errors, and sign-out on 401. */
-async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const { json, ...rest } = init;
   let r: Response;
   try {

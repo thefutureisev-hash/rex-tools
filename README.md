@@ -96,6 +96,19 @@ PRICE_DATA_DIR=/path/to/private npx tsx scripts/prepare-template.mts "REX Commer
 and upload the result on Team & data. This hides the placeholder text (needs `pdftoppm` and Python with
 Pillow). If the template's layout changes, the positions in `TEMPLATE` (`shared/quotePdf.ts`) need updating.
 
+## MCS compliance
+
+The **MCS compliance** tab keeps a job file for every solar PV / battery installation: a checklist from enquiry to
+handover and notifications, with the evidence (photos, certificates, test reports) attached to each item, deadlines
+counted from the commissioning date (MCS registration, DNO G98/G99, Building Regulations) and red flags (e.g.
+installing before G99 approval). **Company records** holds the training register, calibration, complaints,
+non-conformities, procedures, subcontractors and certification dates; **Assessment readiness** shows everything an
+assessor would find. Rules live in `shared/mcs.ts`; what MCS requires and the sources are in
+[docs/mcs-compliance.md](docs/mcs-compliance.md).
+
+Job files and evidence are stored in `PRICE_DATA_DIR/projects/`, company records in `PRICE_DATA_DIR/compliance/`
+(outside git, like the quotes). Back that folder up: it is the record an assessor will ask for.
+
 ## Logins
 
 Every API route needs a signed-in user. Users live in `PRICE_DATA_DIR/users.json` (scrypt-hashed

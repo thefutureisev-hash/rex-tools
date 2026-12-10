@@ -310,3 +310,69 @@ select.add-material { width: auto; max-width: 100%; }
 /* Heat pump preview */
 .soon { font-size: 10px; padding: 1px 6px; margin-left: 4px; border-radius: 999px; background: rgba(255,255,255,.2); vertical-align: middle; }
 .preview-note { margin: 0 0 12px; }
+
+/* ---------- MCS compliance ---------- */
+.admin.wide { max-width: 1100px; }
+.subnav { max-width: 560px; margin-bottom: 16px; }
+.admin textarea { width: 100%; font: inherit; padding: 7px 9px; border: 1px solid var(--field-border); border-radius: 6px; background: var(--field); color: var(--ink); resize: vertical; }
+.admin button.primary { width: auto; }
+.kpis b.bad { color: var(--bad); }
+.kpis b.warn-text { color: var(--warn); }
+.kpis.four { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 700px) { .kpis b.bad { color: var(--bad); }
+.kpis b.warn-text { color: var(--warn); }
+.kpis.four { grid-template-columns: repeat(2, 1fr); } }
+.jobs td { padding: 8px 0; }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover td { background: var(--tint); }
+.pill { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--bg); white-space: nowrap; }
+.pill.bad { background: var(--bad-bg); color: var(--bad); }
+.pill.warn { background: var(--warn-bg); color: var(--warn); }
+.pill.good { background: var(--tint); color: var(--brand); }
+.flags { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.flags li { padding: 6px 10px; border-radius: 6px; }
+.flags li.bad { background: var(--bad-bg); color: var(--bad); }
+.flags li.warn { background: var(--warn-bg); color: var(--warn); }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.facts b { color: var(--muted); font-weight: 500; margin-right: 4px; }
+.facts-editor { border-top: 1px solid var(--line); margin-top: 14px; }
+.facts-editor > label { margin-top: 12px; }
+.progress { height: 6px; background: var(--bg); border-radius: 999px; overflow: hidden; margin: 4px 0 10px; }
+.progress div { height: 100%; background: var(--accent); }
+.deadlines { margin-top: 10px; }
+.stage-card.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.item { border-top: 1px solid var(--line); padding: 10px 0; }
+.item:first-of-type { border-top: 0; }
+.item.done .item-title b, .item.na .item-title b { color: var(--muted); }
+.item.missing { background: var(--warn-bg); margin: 0 -16px; padding: 10px 16px; }
+.item-head { display: flex; gap: 10px; align-items: flex-start; }
+.item-title { flex: 1; }
+.tick { flex: 0 0 34px; height: 22px; border: 1.5px solid var(--field-border); border-radius: 6px; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--brand); }
+.item.done .tick { background: var(--brand); color: var(--on-brand); border-color: var(--brand); }
+.item.na .tick { color: var(--muted); }
+.item-detail { margin: 6px 0 6px 44px; color: var(--ink); }
+.item .files, .item .note-text, .item-actions, .item > .link { margin-left: 44px; }
+.files { list-style: none; padding: 0; margin: 6px 0; font-size: 13px; display: flex; flex-direction: column; gap: 2px; }
+.note-text { white-space: pre-wrap; background: var(--bg); padding: 6px 10px; border-radius: 6px; margin: 6px 0; }
+.item-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.row-actions { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.small-btn { padding: 6px 14px !important; }
+.link.plain { text-decoration: none; color: var(--ink); text-align: left; }
+.show-all { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+.sticky-error { position: sticky; top: 8px; z-index: 5; }
+.log td { padding: 3px 8px 3px 0; }
+.nowrap { white-space: nowrap; }
+.record { border-top: 1px solid var(--line); padding: 8px 0; }
+.record-head { display: flex; justify-content: space-between; gap: 12px; }
+.record .grid { margin-top: 8px; }
+.company-files { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 10px; font-size: 13px; }
+.file-chip { display: inline-flex; gap: 6px; align-items: center; background: var(--bg); border-radius: 6px; padding: 2px 8px; }
+.print-only { display: none; }
+@media print {
+  .print-only { display: block; }
+  .topbar, .no-print, .subnav, .item-actions, .upload { display: none !important; }
+  body { background: #fff; color: #000; }
+  .card { break-inside: avoid; border-color: #ccc; }
+  .item-detail { display: none; }
+  .stage-card.current { box-shadow: none; }
+}
