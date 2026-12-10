@@ -303,3 +303,7 @@ select.add-material { width: auto; max-width: 100%; }
 .savings-dialog .sd-actions { display: flex; justify-content: flex-end; }
 @media (max-width: 500px) { .savings-dialog .sd-body .grid { grid-template-columns: 1fr; } }
 .savings-dialog .sd-actions .primary { width: auto; min-width: 120px; }
+
+/* Heat pump preview */
+.soon { font-size: 10px; padding: 1px 6px; margin-left: 4px; border-radius: 999px; background: rgba(255,255,255,.2); vertical-align: middle; }
+.preview-note { margin: 0 0 12px; }

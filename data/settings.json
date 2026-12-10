@@ -663,5 +663,115 @@
         "Prices assume connection to the existing supply with sufficient capacity; any supply upgrade or DNO works are excluded unless listed."
       ]
     }
+  },
+  "heatPump": {
+    "placeholder": true,
+    "units": [
+      {
+        "id": "placeholder-5",
+        "brand": "Placeholder",
+        "name": "5 kW air source heat pump",
+        "kw": 5,
+        "cost": 0
+      },
+      {
+        "id": "placeholder-7",
+        "brand": "Placeholder",
+        "name": "7 kW air source heat pump",
+        "kw": 7,
+        "cost": 0
+      },
+      {
+        "id": "placeholder-9",
+        "brand": "Placeholder",
+        "name": "9 kW air source heat pump",
+        "kw": 9,
+        "cost": 0
+      },
+      {
+        "id": "placeholder-12",
+        "brand": "Placeholder",
+        "name": "12 kW air source heat pump",
+        "kw": 12,
+        "cost": 0
+      },
+      {
+        "id": "placeholder-16",
+        "brand": "Placeholder",
+        "name": "16 kW air source heat pump",
+        "kw": 16,
+        "cost": 0
+      }
+    ],
+    "cylinders": [
+      {
+        "id": "cyl-150",
+        "name": "150 litre",
+        "litres": 150,
+        "cost": 0
+      },
+      {
+        "id": "cyl-200",
+        "name": "200 litre",
+        "litres": 200,
+        "cost": 0
+      },
+      {
+        "id": "cyl-250",
+        "name": "250 litre",
+        "litres": 250,
+        "cost": 0
+      },
+      {
+        "id": "cyl-300",
+        "name": "300 litre",
+        "litres": 300,
+        "cost": 0
+      }
+    ],
+    "radiatorCost": 0,
+    "labourDayRate": 0,
+    "defaultLabourDays": 5,
+    "materials": 0,
+    "commissioning": 0,
+    "marginPct": 25,
+    "busGrant": 7500,
+    "vatRate": 0,
+    "heatLossWPerM2": {
+      "pre1919": 100,
+      "1919to1990": 70,
+      "1991to2010": 50,
+      "post2010": 35
+    },
+    "paymentSchedule": [
+      {
+        "pct": 25,
+        "label": "Deposit on acceptance"
+      },
+      {
+        "pct": 75,
+        "label": "On completion and commissioning"
+      }
+    ],
+    "extrasPresets": [
+      {
+        "description": "Power upgrade / new circuit",
+        "cost": 0,
+        "price": 0
+      },
+      {
+        "description": "Concrete base for the outdoor unit",
+        "cost": 0,
+        "price": 0
+      },
+      {
+        "description": "Remove old boiler and tank",
+        "cost": 0,
+        "price": 0
+      }
+    ],
+    "pdf": {
+      "notes": []
+    }
   }
 }

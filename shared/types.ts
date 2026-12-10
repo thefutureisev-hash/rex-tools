@@ -221,6 +221,7 @@ export interface Settings {
   commercial: import('./commercial').CommercialSettings;
   ev: import('./ev').EvSettings;
   evCommercial: import('./evCommercial').EvCommercialSettings;
+  heatPump: import('./heatPump').HeatPumpSettings;
   /** Quote numbers: prefix and first number, e.g. REX-1001 */
   references?: { prefix: string; start: number };
 }
