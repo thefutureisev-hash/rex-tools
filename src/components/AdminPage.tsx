@@ -5,8 +5,8 @@ import {
 } from '../api';
 import { ConfirmButton } from './ConfirmButton';
 
-/** Team logins and the private data files (admins); own password (everyone). */
-export function AdminPage({ me, onDataChanged }: { me: User; onDataChanged: () => void }) {
+/** Team logins and the private data files (admins); own password (everyone). The MCS app shows the team and password only. */
+export function AdminPage({ me, onDataChanged, teamOnly = false }: { me: User; onDataChanged: () => void; teamOnly?: boolean }) {
   const isAdmin = me.role === 'admin';
   const [users, setUsers] = useState<User[]>([]);
   const [notice, setNotice] = useState('');
@@ -35,7 +35,7 @@ export function AdminPage({ me, onDataChanged }: { me: User; onDataChanged: () =
       {notice && <p className="notice">{notice}</p>}
       {error && <p className="error">{error}</p>}
 
-      {isAdmin && (
+      {isAdmin && !teamOnly && (
         <section className="card">
           <h2>Templates</h2>
           <p className="muted small">Fill one of these in with a supplier's prices, then upload it under Data files below. Each has a "How to fill in" tab.</p>
@@ -104,8 +104,8 @@ export function AdminPage({ me, onDataChanged }: { me: User; onDataChanged: () =
             <label htmlFor="add-email">Email<input id="add-email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></label>
             <label htmlFor="add-role">Role
               <select id="add-role" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as User['role'] })}>
-                <option value="staff">Staff (quotes only)</option>
-                <option value="admin">Admin (team and data too)</option>
+                <option value="staff">{teamOnly ? 'Staff (job files, complaints)' : 'Staff (quotes only)'}</option>
+                <option value="admin">{teamOnly ? 'Admin (team and company records too)' : 'Admin (team and data too)'}</option>
               </select>
             </label>
             <label htmlFor="add-password">Temporary password<input id="add-password" type="text" minLength={10} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required /></label>
@@ -114,7 +114,7 @@ export function AdminPage({ me, onDataChanged }: { me: User; onDataChanged: () =
         </section>
       )}
 
-      {isAdmin && (
+      {isAdmin && !teamOnly && (
         <section className="card">
           <h2>Data files</h2>
           <p className="muted small">These are stored on the server only, never in GitHub.</p>
@@ -122,7 +122,7 @@ export function AdminPage({ me, onDataChanged }: { me: User; onDataChanged: () =
         </section>
       )}
 
-      <AiConnections me={me} users={users} />
+      {!teamOnly && <AiConnections me={me} users={users} />}
 
       <section className="card">
         <h2>Change your password</h2>

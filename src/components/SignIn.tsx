@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { runSetup, signIn, type User } from '../api';
+import { runSetup, signIn, type AppMode, type User } from '../api';
 
 /** Sign-in screen, or the one-time setup of the first admin account. */
-export function SignIn({ setupNeeded, onSignedIn }: { setupNeeded: boolean; onSignedIn: (u: User) => void }) {
+export function SignIn({ setupNeeded, onSignedIn, app = 'quotes' }: { setupNeeded: boolean; onSignedIn: (u: User) => void; app?: AppMode }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -27,7 +27,7 @@ export function SignIn({ setupNeeded, onSignedIn }: { setupNeeded: boolean; onSi
   return (
     <div className="signin-wrap">
       <form className="signin card" onSubmit={submit}>
-        <div className="brand-mark">Rexperts <span>Quote Builder</span></div>
+        <div className="brand-mark">Rexperts <span>{app === 'mcs' ? 'MCS Compliance' : 'Quote Builder'}</span></div>
         <h2>{setupNeeded ? 'Create the admin account' : 'Sign in'}</h2>
         {setupNeeded && (
           <>

@@ -2,6 +2,7 @@ import { createHmac, randomBytes, randomUUID, scrypt as scryptCb, timingSafeEqua
 import { promisify } from 'node:util';
 import type { NextFunction, Request, Response } from 'express';
 import { readPrivateJson, writePrivateJson } from './storage';
+import { APP_MODE } from './mode';
 
 /**
  * Team logins. Users live in PRICE_DATA_DIR/users.json with scrypt password
@@ -135,7 +136,7 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction) {
 export async function me(req: Request, res: Response) {
   const users = await loadUsers();
   const u = await currentUser(req);
-  res.json({ user: u ? toPublic(u) : null, setupNeeded: users.length === 0 });
+  res.json({ user: u ? toPublic(u) : null, setupNeeded: users.length === 0, app: APP_MODE });
 }
 
 export async function login(req: Request, res: Response) {

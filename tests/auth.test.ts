@@ -36,7 +36,7 @@ describe('login', () => {
   });
 
   it('asks for setup while there are no users, and needs the setup code', async () => {
-    expect((await call('/api/auth/me')).body).toEqual({ user: null, setupNeeded: true });
+    expect((await call('/api/auth/me')).body).toEqual({ user: null, setupNeeded: true, app: 'quotes' });
     const bad = await call('/api/auth/setup', { json: { code: 'wrong', name: 'Admin', email: 'a@example.com', password: 'long-enough-pw' } });
     expect(bad.status).toBe(403);
   });
@@ -115,6 +115,11 @@ describe('login', () => {
     const me = (await call('/api/auth/me', { cookie: admin })).body.user;
     expect((await call(`/api/users/${me.id}/role`, { json: { role: 'staff' }, cookie: admin })).status).toBe(400);
     expect((await call(`/api/users/${kimId}/role`, { json: { role: 'owner' }, cookie: admin })).status).toBe(400);
+  });
+
+  it('leaves the MCS job files to the MCS app', async () => {
+    expect((await call('/api/projects', { cookie: admin })).status).toBe(404);
+    expect((await call('/api/compliance/company', { cookie: admin })).status).toBe(404);
   });
 
   it('never returns password hashes', async () => {

@@ -40,7 +40,8 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
 
 export interface User { id: string; email: string; name: string; role: 'admin' | 'staff'; createdAt: string }
 
-export const getMe = () => api<{ user: User | null; setupNeeded: boolean }>('/api/auth/me');
+export type AppMode = 'quotes' | 'mcs';
+export const getMe = () => api<{ user: User | null; setupNeeded: boolean; app?: AppMode }>('/api/auth/me');
 export const signIn = (email: string, password: string) => api<{ user: User }>('/api/auth/login', { json: { email, password } });
 export const signOut = async () => {
   // Forget the cached price list and sign-in on this device

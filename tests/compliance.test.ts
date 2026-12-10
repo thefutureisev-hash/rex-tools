@@ -23,6 +23,7 @@ const call = async (p: string, o: { method?: string; json?: unknown; cookie?: st
 beforeAll(async () => {
   process.env.PRICE_DATA_DIR = await mkdtemp(path.join(tmpdir(), 'rex-mcs-'));
   process.env.SETUP_CODE = 'test-setup-code';
+  process.env.APP_MODE = 'mcs';
   const { app } = await import('../server/app');
   server = app.listen(0);
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -31,6 +32,16 @@ beforeAll(async () => {
   staff = (await call('/api/auth/login', { json: { email: 'sam@example.com', password: 'long-enough-pw' } })).cookie!;
 });
 afterAll(() => server?.close());
+
+describe('the MCS app', () => {
+  it('says which app it is, and serves only its own API', async () => {
+    expect((await call('/api/auth/me')).body.app).toBe('mcs');
+    expect((await call('/api/catalog', { cookie: admin })).status).toBe(404);
+    expect((await call('/api/quotes', { cookie: admin })).status).toBe(404);
+    expect((await call('/mcp', { json: {} })).status).toBe(404);
+    expect((await call('/api/users', { cookie: admin })).status).toBe(200);
+  });
+});
 
 describe('job files', () => {
   let id = '';

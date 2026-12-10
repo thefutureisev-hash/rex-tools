@@ -1,5 +1,6 @@
 import express from 'express';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { priceQuote } from '../shared/pricing';
 import { priceCommercial, type CommercialInput } from '../shared/commercial';
 import { priceResidential, type ResidentialInput } from '../shared/residential';
@@ -13,6 +14,7 @@ import { DIST_DIR, WELL_KNOWN_DIRS } from './paths';
 import { listChanges, undoLatest, withHistory } from './history';
 import { deleteQuote, getQuote, listQuotes, saveQuote } from './quotes';
 import { compliance } from './compliance';
+import { APP_MODE, MCS_API } from './mode';
 import { listConnections, oauthRouter, revokeConnection } from './oauth';
 import { mcpHandler, mcpNotAllowed, mcpPreflight } from './mcp';
 import { allocateReference, peekReference } from './references';
@@ -42,11 +44,13 @@ app.use((_req, res, next) => {
 for (const dir of WELL_KNOWN_DIRS) app.use('/.well-known', express.static(dir, { dotfiles: 'allow', index: false }));
 
 // ---------- AI assistants (Claude, ChatGPT): OAuth sign-in and the MCP endpoint ----------
-app.use(oauthRouter);
-app.options('/mcp', mcpPreflight);
-app.post('/mcp', mcpHandler);
-app.get('/mcp', mcpNotAllowed);
-app.delete('/mcp', mcpNotAllowed);
+if (APP_MODE === 'quotes') {
+  app.use(oauthRouter);
+  app.options('/mcp', mcpPreflight);
+  app.post('/mcp', mcpHandler);
+  app.get('/mcp', mcpNotAllowed);
+  app.delete('/mcp', mcpNotAllowed);
+}
 
 // ---------- sign-in (open) ----------
 app.get('/api/auth/me', me);
@@ -67,8 +71,14 @@ app.delete('/api/connections/:id', async (req, res) => {
   else res.status(404).json({ error: 'That connection was not found.' });
 });
 
-// MCS compliance: job files, evidence and company records
-app.use(compliance);
+// The MCS app serves only its own API: job files, evidence, company records and the team
+if (APP_MODE === 'mcs') {
+  app.use(compliance);
+  app.use('/api', (req, res, next) => {
+    if (MCS_API.some((p) => req.originalUrl.startsWith(p))) next();
+    else res.status(404).json({ error: 'Not found.' });
+  });
+}
 
 app.get('/api/references/next', peekReference);
 app.post('/api/references', allocateReference);
@@ -306,6 +316,20 @@ app.post('/api/admin/extra-products', requireAdmin, raw, async (req, res) => {
 
 // ---------- the app itself ----------
 if (process.env.NODE_ENV === 'production' || existsSync(DIST_DIR)) {
+  // The MCS app is the same build under its own name
+  const mcsPage = () => readFileSync(path.join(DIST_DIR, 'index.html'), 'utf8')
+    .replace(/<title>[^<]*<\/title>/, '<title>Rexperts MCS Compliance</title>')
+    .replace(/(apple-mobile-web-app-title" content=")[^"]*/, '$1REX MCS');
+  if (APP_MODE === 'mcs') {
+    app.get('/manifest.json', (_req, res) => {
+      res.type('application/manifest+json').json({
+        name: 'Rexperts MCS Compliance', short_name: 'REX MCS', description: 'MCS job files and company records for Rexperts',
+        start_url: '/', scope: '/', display: 'standalone', background_color: '#00281f', theme_color: '#00281f',
+        icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }],
+      });
+    });
+    app.get(['/', '/index.html'], (_req, res) => { res.type('html').send(mcsPage()); });
+  }
   app.use(express.static(DIST_DIR, {
     index: false,
     maxAge: '1h',
@@ -315,6 +339,6 @@ if (process.env.NODE_ENV === 'production' || existsSync(DIST_DIR)) {
       if (file.endsWith('sw.js')) res.setHeader('Cache-Control', 'no-cache');
     },
   }));
-  app.get(/^(?!\/api).*/, (_req, res) => res.sendFile('index.html', { root: DIST_DIR }));
+  app.get(/^(?!\/api).*/, (_req, res) => (APP_MODE === 'mcs' ? res.type('html').send(mcsPage()) : res.sendFile('index.html', { root: DIST_DIR })));
 }
 
