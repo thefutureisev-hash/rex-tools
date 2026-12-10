@@ -88,6 +88,8 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
 
   const savingsDefaults = { ...RESIDENTIAL_SAVINGS, ...(settings?.residential.savings ?? {}) };
   const set = <K extends keyof ResidentialInput>(k: K, v: ResidentialInput[K]) => setQ((x) => ({ ...x, [k]: v }));
+  const setExtra = (id: string, v: Partial<ResidentialInput['extras'][number]>) =>
+    setQ((x) => ({ ...x, extras: x.extras.map((e) => (e.id === id ? { ...e, ...v } : e)) }));
   const setClient = (k: keyof ResidentialInput['client'], v: string) => setQ((x) => ({ ...x, client: { ...x.client, [k]: v } }));
   const quoteNo = useQuoteNumber(q, setQ, (x) => x.reference, (x, reference) => ({ ...x, reference }));
   const pdfQuote = useRef(q);
@@ -250,24 +252,33 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
 
         <section className="card">
           <h2>Extras</h2>
-          <p className="muted small">Enter the price to the customer. Use these for non-standard works.</p>
-          {q.extras.map((x, i) => (
+          <p className="muted small">
+            Non-standard works. <b>Cost</b> is what it costs us (added to the internal cost); <b>price</b> is what the client pays (added to the total).
+            Choose whether the extra shows as its own priced line, or is listed as included with its price built into the solar line.
+          </p>
+          {q.extras.length > 0 && (
+            <div className="extra res extra-head small muted"><span>Description</span><span>Our cost £</span><span>Price £</span><span>On the quote</span><span /></div>
+          )}
+          {q.extras.map((x) => (
             <div className="extra res" key={x.id}>
-              <input placeholder="Description" value={x.description}
-                onChange={(e) => set('extras', q.extras.map((y, j) => (j === i ? { ...y, description: e.target.value } : y)))} />
-              <input type="number" min={0} placeholder="Price £" value={x.price || ''}
-                onChange={(e) => set('extras', q.extras.map((y, j) => (j === i ? { ...y, price: +e.target.value } : y)))} />
+              <input placeholder="Description" value={x.description} onChange={(e) => setExtra(x.id, { description: e.target.value })} />
+              <input type="number" min={0} placeholder="Cost £" title="Our cost, ex VAT" value={x.cost || ''} onChange={(e) => setExtra(x.id, { cost: +e.target.value })} />
+              <input type="number" min={0} placeholder="Price £" title="Price to the client, ex VAT" value={x.price || ''} onChange={(e) => setExtra(x.id, { price: +e.target.value })} />
+              <div className="seg" title="How this extra appears on the costing page">
+                <button type="button" className={!x.included ? 'on' : ''} onClick={() => setExtra(x.id, { included: false })}>Own line</button>
+                <button type="button" className={x.included ? 'on' : ''} onClick={() => setExtra(x.id, { included: true })}>Included</button>
+              </div>
               <button className="link danger" onClick={() => set('extras', q.extras.filter((y) => y.id !== x.id))}>✕</button>
             </div>
           ))}
           <div className="chips">
             {(rs?.extrasPresets ?? []).map((x) => (
               <button key={x.description} className="chip"
-                onClick={() => set('extras', [...q.extras, { id: uid(), description: x.description, price: x.price }])}>
+                onClick={() => set('extras', [...q.extras, { id: uid(), description: x.description, price: x.price, cost: 0 }])}>
                 + {x.description}{x.price ? ` (£${num(x.price)})` : ''}
               </button>
             ))}
-            <button className="chip" onClick={() => set('extras', [...q.extras, { id: uid(), description: '', price: 0 }])}>+ Custom</button>
+            <button className="chip" onClick={() => set('extras', [...q.extras, { id: uid(), description: '', price: 0, cost: 0 }])}>+ Custom</button>
           </div>
         </section>
 
@@ -372,7 +383,10 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
             <table className="lines">
               <tbody>
                 {result.lines.map((l, i) => (
-                  <tr key={i}><td>{l.description}</td><td className="n">{money(l.amount)}</td></tr>
+                  <tr key={i} className={l.included ? 'included-line' : undefined}>
+                    <td>{l.included ? `↳ ${l.description}` : l.description}</td>
+                    <td className="n">{l.included ? 'Included' : money(l.amount)}</td>
+                  </tr>
                 ))}
               </tbody>
             </table>
@@ -388,7 +402,9 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
                     <div key={c.key ?? c.description} className="small muted cost-row">
                       <span>{c.description}</span>
                       <CostInput value={c.amount} overridden={c.overridden} standard={c.standard}
-                        onSet={(v) => (c.key?.startsWith('ev:') && q.ev
+                        onSet={(v) => (c.key?.startsWith('extra:')
+                          ? setExtra(c.key.slice(6), { cost: v ?? 0 })
+                          : c.key?.startsWith('ev:') && q.ev
                           ? set('ev', evOverride(q.ev, c.key, v))
                           : set('costOverrides', withOverride(q.costOverrides, c.key ?? c.description, v)))} />
                     </div>

@@ -45,9 +45,29 @@ describe('priceResidential', () => {
     expect(r.net).toBe(r.lines[0].amount);
   });
 
-  it('adds battery at £1,500 per 5 kWh', () => {
+  it('adds the battery at £1,500 per 5 kWh into the solar line, listed underneath without a price', () => {
     const r = priceResidential(input({ batteryKwh: 10 }), catalog, settings);
-    expect(r.lines.find((l) => l.description.includes('battery'))?.amount).toBe(3000);
+    const plain = priceResidential(input(), catalog, settings);
+    expect(r.lines[0].amount).toBe(plain.lines[0].amount + 3000);
+    expect(r.lines[1]).toMatchObject({ description: '10 kWh battery storage', amount: 0, included: true });
+    expect(r.net).toBe(plain.net + 3000);
+  });
+
+  it('extras: own priced line or included in the solar line, with our cost in the internal cost', () => {
+    const plain = priceResidential(input(), catalog, settings);
+    const r = priceResidential(input({ extras: [
+      { id: 'a', description: 'Bird protection', price: 400, cost: 150 },
+      { id: 'b', description: 'EPS / backup', price: 600, cost: 350, included: true },
+    ] }), catalog, settings);
+    expect(r.lines[0].amount).toBe(plain.lines[0].amount + 600);
+    expect(r.lines.find((l) => l.description === 'EPS / backup')).toMatchObject({ amount: 0, included: true });
+    expect(r.lines.find((l) => l.description === 'Bird protection')).toMatchObject({ amount: 400 });
+    expect(r.net).toBe(plain.net + 1000);
+    expect(r.cost!.total).toBe(plain.cost!.total + 500);
+    expect(r.cost!.breakdown.find((l) => l.key === 'extra:b')?.amount).toBe(350);
+    expect(r.warnings.some((w) => /no cost/.test(w))).toBe(false);
+    const noCost = priceResidential(input({ extras: [{ id: 'a', description: 'Bird protection', price: 400 }] }), catalog, settings);
+    expect(noCost.warnings.some((w) => /no cost entered/.test(w))).toBe(true);
   });
 
   it('takes scaffolding off the solar price when not needed, without a line for the client', () => {
@@ -151,7 +171,9 @@ describe('battery options', () => {
     const r = priceResidential(input({ batteryOptions: [{ id: 'b', name: 'Big battery', batteryKwh: 10 }] }), catalog, settings);
     const o = r.options[0];
     expect(o.name).toBe('Big battery');
-    expect(o.lines[0]).toEqual(r.lines[0]);
+    // The battery is in the solar line, so only that line changes
+    expect(o.lines[0].amount - r.lines[0].amount).toBe(3000);
+    expect(o.lines[1]).toMatchObject({ description: '10 kWh battery storage', included: true });
     expect(o.net - r.net).toBe(3000);
     expect(r.inverter).toBeNull();
     expect(o.inverter?.acKw).toBe(5);

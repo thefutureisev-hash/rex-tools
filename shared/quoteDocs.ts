@@ -320,7 +320,7 @@ export function residentialPdfData(
         basis: generationBasis(settings),
       };
     })(),
-    rows: r.lines.map((l) => ({ description: l.description, detail: l.detail, qty: l.qty ?? 1, unit: l.unit ?? l.amount, amount: l.amount })),
+    rows: r.lines.map((l) => ({ description: l.description, detail: l.detail, qty: l.qty ?? 1, unit: l.unit ?? l.amount, amount: l.amount, included: l.included })),
     vatLines: r.vatLines.length > 1 ? r.vatLines : undefined,
     optional: r.optional,
     subtotal: r.subtotal,

@@ -91,8 +91,8 @@ export interface ResidentialInput {
   batteryKwh: number;
   /** false = scaffolding not needed / provided by the builder */
   scaffoldNeeded: boolean;
-  /** Extras at selling price */
-  extras: { id: string; description: string; price: number }[];
+  /** Extras: the price to the client, our cost (optional), and whether it shows as its own priced line */
+  extras: ResidentialExtra[];
   discount: { type: 'percent' | 'amount'; value: number };
   /** Build the discount into the line prices on the PDF instead of showing it */
   hideDiscount?: boolean;
@@ -130,6 +130,17 @@ export interface ResidentialInput {
   selfConsumptionPct?: number | null;
 }
 
+export interface ResidentialExtra {
+  id: string;
+  description: string;
+  /** Price to the client, ex VAT */
+  price: number;
+  /** Our cost, ex VAT (added to the internal cost) */
+  cost?: number;
+  /** true: listed without a price, its price built into the solar line; false/unset: its own priced line */
+  included?: boolean;
+}
+
 export interface BatteryOption { id: string; name?: string; batteryKwh: number }
 
 export const OPTION_LETTERS = 'ABCDEFGH';
@@ -158,6 +169,8 @@ export interface ResidentialLine {
   detail?: string;
   /** EV charging line (charged at the EV VAT rate) */
   ev?: boolean;
+  /** Listed without a price: its price is in the solar line above */
+  included?: boolean;
   /** Cost lines: key for a manual override, and the standard cost when overridden */
   key?: string;
   overridden?: boolean;
@@ -240,23 +253,31 @@ export function priceResidential(
   if (system.unconfirmed) warnings.push(`${system.label} prices are placeholders until confirmed.`);
   warnings.push(...customWarnings(rawInput.custom));
 
+  // The solar line always comes first and carries the battery and any extras marked "included":
+  // those are listed underneath without a price.
   let lines: ResidentialLine[] = [];
+  const bundled: ResidentialLine[] = [];
+  let bundledPrice = 0;
+  if (input.batteryKwh > 0) {
+    bundledPrice += round2((input.batteryKwh / 5) * system.batteryPer5kWh);
+    bundled.push({ description: `${input.batteryKwh} kWh battery storage${system.id !== s.systemTypes[0].id ? ` (${system.label})` : ''}`, amount: 0, included: true });
+  }
+  const extras = input.extras.filter((x) => x.description || x.price || x.cost);
+  for (const x of extras.filter((e) => e.included)) {
+    bundledPrice += round2(x.price || 0);
+    bundled.push({ description: x.description || 'Extra', amount: 0, included: true });
+  }
   if (kWp > 0) {
     lines.push({
       description: `${kWp} kWp solar PV, ${input.panelCount} × ${panel?.watts ?? ''}W panels, ${input.roof} roof${system.solarUplift ? `, ${system.label}` : ''}`,
       // Scaffolding not needed: taken off the solar price itself, not shown to the client as a deduction
-      amount: solarPrice(kWp, input.roof, s, system.solarUplift) - (input.scaffoldNeeded ? 0 : s.scaffoldDeduction),
+      amount: round2(solarPrice(kWp, input.roof, s, system.solarUplift) - (input.scaffoldNeeded ? 0 : s.scaffoldDeduction) + bundledPrice),
     });
+    lines.push(...bundled);
+  } else if (bundledPrice) {
+    lines.push({ description: bundled.map((b) => b.description).join(', '), amount: round2(bundledPrice) });
   }
-  if (input.batteryKwh > 0) {
-    lines.push({
-      description: `${input.batteryKwh} kWh battery storage${system.id !== s.systemTypes[0].id ? ` (${system.label})` : ''}`,
-      amount: round2((input.batteryKwh / 5) * system.batteryPer5kWh),
-    });
-  }
-  for (const x of input.extras) {
-    if (x.description || x.price) lines.push({ description: x.description || 'Extra', amount: round2(x.price) });
-  }
+  for (const x of extras.filter((e) => !e.included)) lines.push({ description: x.description || 'Extra', amount: round2(x.price || 0) });
   const solarSubtotal = round2(lines.reduce((t, l) => t + l.amount, 0));
   const ev = priceEvAddOn(input.ev, settings.ev);
   if (ev) warnings.push(...ev.warnings);
@@ -329,11 +350,15 @@ export function priceResidential(
       const v = input.costOverrides?.[l.key ?? l.description];
       if (v != null && Number.isFinite(v)) { l.standard = l.amount; l.amount = round2(v); l.overridden = true; }
     }
+    // Extras with a cost typed in
+    for (const x of extras) {
+      if (x.cost) breakdown.push({ key: `extra:${x.id}`, description: `Extra: ${x.description || 'extra'}`, amount: round2(x.cost) });
+    }
     // EV charging costs (overrides are kept on the EV add-on itself)
     if (ev?.mode === 'included') {
       for (const l of ev.costLines) breakdown.push({ key: `ev:${l.key}`, description: `EV: ${l.description}`, amount: l.amount, overridden: l.overridden, standard: l.standard });
     }
-    const extrasNote = input.extras.some((x) => x.price) ? ' Extras are not costed.' : '';
+    const extrasNote = extras.some((x) => x.price && !x.cost) ? ' Some extras have no cost entered.' : '';
     if (dev.houseTypes[0].inverter && (dev.houseTypes[0].inverter.acKw ?? 0) > kWp * 1.6) {
       warnings.push(`Cost estimate uses a ${dev.houseTypes[0].inverter.acKw} kW inverter (the smallest in the price list), so it is overstated.${extrasNote}`);
     } else if (extrasNote) warnings.push(extrasNote.trim());

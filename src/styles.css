@@ -133,7 +133,10 @@ optgroup { font-weight: 600; }
 .seg button { flex: 1; border: 0; background: var(--field); padding: 7px 8px; color: var(--ink); font-size: 13px; }
 .seg button + button { border-left: 1px solid var(--field-border); }
 .seg button.on { background: var(--brand); color: var(--on-brand); }
-.extra.res { grid-template-columns: 1fr 120px 24px; }
+.extra.res { grid-template-columns: 1fr 100px 100px 170px 24px; }
+@media (max-width: 600px) { .extra.res { grid-template-columns: 1fr 1fr; } .extra.res.extra-head { display: none; } }
+.extra-head { margin-bottom: 2px; }
+.included-line td { color: var(--muted); font-size: 13px; }
 .kpis.two { grid-template-columns: repeat(2, 1fr); }
 .guide tr.hl td { background: var(--tint); font-weight: 600; }
 .internal .small { font-size: 12px; }
