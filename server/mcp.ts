@@ -105,6 +105,7 @@ const commercial = z.object({
   phase: z.union([z.literal(1), z.literal(3)]).default(3),
   options: z.array(commercialOption).min(1).max(6),
   accessNotes: z.string().max(300).optional().describe('Scaffolding / access needs, for the reviewer to price'),
+  ibg: z.boolean().optional().describe('Domestic client (a large home system priced as commercial): add an insurance-backed guarantee. Leave out for business clients'),
   annualUsageKwh: z.number().min(0).max(100_000_000).optional(),
   importRate: z.number().min(0).max(2).optional(),
   exportRate: z.number().min(0).max(2).optional(),
@@ -310,6 +311,7 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
       importRate: c.importRate ?? settings.commercial.importRate, exportRate: c.exportRate ?? settings.commercial.exportRate,
       annualUsageKwh: c.annualUsageKwh ?? null, ev: buildEvAddOn(settings, c.ev),
       discount: { type: 'percent', value: 0 }, vatRate: 20, estimate: est(c.estimate), scopeNotes: c.scopeNotes ?? '',
+      ...(c.ibg ? { ibg: true } : {}),
     };
     return { kind: 'commercial', input };
   }

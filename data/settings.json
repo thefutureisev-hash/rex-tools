@@ -531,6 +531,12 @@
         "All solar equipment (panels, inverters, batteries and mounting) is supplied as stated or an equivalent of equal or greater specification.",
         "Generation and savings are estimates, based on the stated assumptions; they are not guaranteed."
       ]
+    },
+    "ibg": {
+      "pct": 1.1,
+      "min": 110,
+      "poaOver": 50000,
+      "poaPct": 1.5
     }
   },
   "ev": {

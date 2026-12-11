@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   commercialRate, commercialSolarPrice,
   type CommercialInput, type CommercialOptionInput, type CommercialOptionResult, type CommercialResult,
+  IBG_DEFAULT,
 } from '../../shared/commercial';
 import { ORIENTATION_LABELS, ROOF_LABELS } from '../../shared/pricing';
 import { commercialPdfData } from '../../shared/quoteDocs';
@@ -88,6 +89,7 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
 
   const products = catalog?.products ?? [];
   const cs = settings?.commercial;
+  const ibgSet = cs?.ibg ?? IBG_DEFAULT;
 
   // Default or repair the panel when the catalogue loads
   useEffect(() => {
@@ -160,6 +162,12 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
               <label className="toggle span2 site-visit">
                 <input type="checkbox" checked={!!q.estimate} onChange={(e) => set('estimate', e.target.checked)} />
                 {q.estimate ? 'Estimate, no site visit yet: the quote says assumptions were made and the price may vary slightly' : 'Estimate, no site visit yet (tick to add this note; otherwise the quote is final, subject to DNO approval)'}
+              </label>
+              <label className="toggle span2">
+                <input type="checkbox" checked={!!q.ibg} onChange={(e) => set('ibg', e.target.checked)} />
+                {q.ibg
+                  ? `Domestic client: insurance-backed guarantee (IBG) added to each option at cost, ${ibgSet.pct}% of the contract value incl. VAT, minimum £${ibgSet.min}${ibgSet.poaOver ? `; over £${ibgSet.poaOver.toLocaleString('en-GB')} it's price on application (budgeted at ${ibgSet.poaPct}%)` : ''}`
+                  : 'Domestic client: add an insurance-backed guarantee (IBG). Leave off for business clients unless their contract asks for one'}
               </label>
           </div>
         </section>

@@ -323,3 +323,56 @@ describe('battery stacks: a master module, then cheaper slave modules', () => {
     expect(pdf.getPageCount()).toBe(9);
   });
 });
+
+describe('insurance-backed guarantee (domestic clients)', () => {
+  it('follows the budget table: MAX(£110, 1.1%), over £50k price on application at 1.5%', async () => {
+    const { ibgFor } = await import('../shared/commercial');
+    expect(ibgFor(5000)).toEqual({ amount: 110, poa: false });
+    expect(ibgFor(10000)).toEqual({ amount: 110, poa: false });
+    expect(ibgFor(20000)).toEqual({ amount: 220, poa: false });
+    expect(ibgFor(35000)).toEqual({ amount: 385, poa: false });
+    expect(ibgFor(50000)).toEqual({ amount: 550, poa: false });
+    expect(ibgFor(60000)).toEqual({ amount: 900, poa: true });
+  });
+
+  it('is off unless asked for', () => {
+    const r = priceCommercial(quote([option()]), catalog, settings).options[0];
+    expect(r.ibg).toBeNull();
+    expect(r.rows.some((x) => x.ibg)).toBe(false);
+  });
+
+  it('adds a line at cost on each option, on the contract value incl. VAT, without cutting profit', () => {
+    const plain = priceCommercial(quote([option(), option({ id: 'b', name: 'Option B', panelCount: 30 })], { vatRate: 0 }), catalog, settings);
+    const r = priceCommercial(quote([option(), option({ id: 'b', name: 'Option B', panelCount: 30 })], { vatRate: 0, ibg: true }), catalog, settings);
+    r.options.forEach((o, i) => {
+      const before = plain.options[i];
+      expect(o.ibg!.contractValue).toBe(before.net);
+      expect(o.ibg!.amount).toBe(Math.round(Math.max(110, before.net * 0.011)));
+      const row = o.rows.find((x) => x.ibg)!;
+      expect(row.amount).toBe(o.ibg!.amount);
+      expect(o.costLines.find((l) => l.key === 'ibg')!.cost).toBe(o.ibg!.amount);
+      expect(o.net).toBe(before.net + o.ibg!.amount);
+      expect(o.profit).toBeCloseTo(before.profit - (o.ibg!.amount * cs.contingencyPct) / 100, 1);
+    });
+    const vat = priceCommercial(quote([option()], { vatRate: 20, ibg: true }), catalog, settings).options[0];
+    expect(vat.ibg!.contractValue).toBeCloseTo((vat.net - vat.ibg!.amount) * 1.2, 1);
+  });
+
+  it('flags contracts over £50k as price on application, and uses a cost entered for it', () => {
+    const big = option({ panelCount: Math.ceil(45000 / panel.watts!), priceOverride: 60000 });
+    const r = priceCommercial(quote([big], { vatRate: 0, ibg: true }), catalog, settings).options[0];
+    expect(r.ibg!.poa).toBe(true);
+    expect(r.ibg!.amount).toBe(Math.round(r.ibg!.contractValue * 0.015));
+    expect(r.warnings.some((w) => /price on application/.test(w) && /provider/.test(w))).toBe(true);
+    const quoted = priceCommercial(quote([{ ...big, costOverrides: { ibg: 640 } }], { vatRate: 0, ibg: true }), catalog, settings).options[0];
+    expect(quoted.ibg!.amount).toBe(640);
+    expect(quoted.rows.find((x) => x.ibg)!.amount).toBe(640);
+  });
+
+  it('keeps the guarantee at cost inside a typed-in final price', () => {
+    const r = priceCommercial(quote([option({ priceOverride: 30000 })], { vatRate: 0, ibg: true }), catalog, settings).options[0];
+    expect(r.net).toBe(30000);
+    expect(r.ibg!.amount).toBe(330);
+    expect(r.rows.find((x) => x.ibg)!.amount).toBe(330);
+  });
+});
