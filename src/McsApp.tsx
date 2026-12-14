@@ -24,7 +24,14 @@ export function McsApp({ user, onSignOut, hubUrl = '' }: { user: User; onSignOut
         </div>
       </header>
       {page === 'mcs' && <Compliance isAdmin={isAdmin} me={user.name || user.email} />}
-      {page === 'team' && <AdminPage me={user} teamOnly onDataChanged={() => {}} />}
+      {page === 'team' && (
+        <AdminPage me={user} teamOnly onDataChanged={() => {}} aiText={<>
+          ChatGPT or Claude can organise the MCS records for you: read the job files and company records, file the documents you give it
+          against the right checklist items, write procedures, and keep the registers up to date. It works with your permissions and
+          everything it does is logged under its name. It can't delete jobs or files, or close job files.
+          To connect, add a custom connector (in ChatGPT: Settings → Apps &amp; Connectors) with this address, then sign in:
+        </>} />
+      )}
     </div>
   );
 }

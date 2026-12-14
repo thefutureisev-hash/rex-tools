@@ -16,7 +16,7 @@ import { deleteQuote, getQuote, listQuotes, saveQuote } from './quotes';
 import { compliance } from './compliance';
 import { APP_MODE, HUB_URL, MODE_API } from './mode';
 import { hub } from './hub';
-import { readPass, type SsoApp } from './sso';
+import { readPass, safeNext, type SsoApp } from './sso';
 import { listConnections, oauthRouter, revokeConnection } from './oauth';
 import { mcpHandler, mcpNotAllowed, mcpPreflight } from './mcp';
 import { allocateReference, peekReference } from './references';
@@ -46,7 +46,7 @@ app.use((_req, res, next) => {
 for (const dir of WELL_KNOWN_DIRS) app.use('/.well-known', express.static(dir, { dotfiles: 'allow', index: false }));
 
 // ---------- AI assistants (Claude, ChatGPT): OAuth sign-in and the MCP endpoint ----------
-if (APP_MODE === 'quotes') {
+if (APP_MODE === 'quotes' || APP_MODE === 'mcs') {
   app.use(oauthRouter);
   app.options('/mcp', mcpPreflight);
   app.post('/mcp', mcpHandler);
@@ -69,7 +69,7 @@ if (APP_MODE !== 'hub') {
       return;
     }
     await ssoSignIn(req, res, c);
-    res.redirect(303, '/');
+    res.redirect(303, safeNext(req.query.next));
   });
 }
 

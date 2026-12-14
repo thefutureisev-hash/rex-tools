@@ -38,7 +38,7 @@ describe('the MCS app', () => {
     expect((await call('/api/auth/me')).body.app).toBe('mcs');
     expect((await call('/api/catalog', { cookie: admin })).status).toBe(404);
     expect((await call('/api/quotes', { cookie: admin })).status).toBe(404);
-    expect((await call('/mcp', { json: {} })).status).toBe(404);
+    expect((await call('/mcp', { json: {} })).status).toBe(401); // the AI connector needs its own sign-in
     expect((await call('/api/users', { cookie: admin })).status).toBe(200);
   });
 });

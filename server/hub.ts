@@ -1,6 +1,6 @@
 import express, { type Request } from 'express';
 import { findUser } from './auth';
-import { makePass, SSO_APPS, ssoSecret, type SsoApp, type SsoClaims } from './sso';
+import { makePass, safeNext, SSO_APPS, ssoSecret, type SsoApp, type SsoClaims } from './sso';
 
 /**
  * The hub: one sign-in, then a tile for each app the person may open. Opening an app asks the hub
@@ -46,7 +46,8 @@ hub.post('/api/hub/go/:app', async (req: Request, res) => {
   else claims.role = access === 'admin' ? 'admin' : 'staff';
   try {
     const pass = makePass(claims);
-    res.json({ url: `${APPS[app].url}${APPS[app].ssoPath}?t=${encodeURIComponent(pass)}` });
+    const next = safeNext(req.body?.next);
+    res.json({ url: `${APPS[app].url}${APPS[app].ssoPath}?t=${encodeURIComponent(pass)}${next !== '/' ? `&next=${encodeURIComponent(next)}` : ''}` });
   } catch (e) {
     res.status(503).json({ error: (e as Error).message });
   }

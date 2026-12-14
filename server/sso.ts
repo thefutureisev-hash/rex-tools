@@ -66,3 +66,9 @@ export function readPass(pass: string, app: SsoApp, secret = ssoSecret(), now = 
   used.set(c.nonce, c.exp);
   return c;
 }
+
+/** A path on the same site to go to after signing in ("/oauth/authorize?…"), or "/" if it isn't one */
+export const safeNext = (v: unknown) => {
+  const s = typeof v === 'string' ? v : '';
+  return s.length <= 4000 && s.startsWith('/') && !s.startsWith('//') && !s.includes('\\') && !/[\r\n]/.test(s) ? s : '/';
+};

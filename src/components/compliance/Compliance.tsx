@@ -13,7 +13,9 @@ const techLabel = (t: Tech[]) => t.map((x) => (x === 'pv' ? 'Solar PV' : 'Batter
 /** MCS compliance: every job's file, the company registers, and how ready we are for an assessment. */
 export function Compliance({ isAdmin, me }: { isAdmin: boolean; me: string }) {
   const [view, setView] = useState<View>('jobs');
-  const [openId, setOpenId] = useState<string | null>(null);
+  // ?job=… opens that job file (links from AI assistants)
+  const [openId, setOpenId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('job'));
+  useEffect(() => { if (window.location.search) window.history.replaceState(null, '', window.location.pathname); }, []);
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [company, setCompany] = useState<CompanyRecords | null>(null);
   const [error, setError] = useState('');

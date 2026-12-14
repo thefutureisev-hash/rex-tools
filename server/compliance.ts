@@ -33,7 +33,7 @@ function locked<T>(key: string, fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
-class HttpError extends Error {
+export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 const send = (res: Response, fn: () => Promise<unknown>) => fn().then((r) => res.json(r)).catch((e) => {
@@ -51,7 +51,7 @@ const text = (max = 300) => z.string().max(max).default('');
 const date = z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).optional();
 const num = z.number().nonnegative().max(100000).optional();
 
-const factsSchema = z.object({
+export const factsSchema = z.object({
   title: text(), client: text(), address: text(500), postcode: text(12), reference: text(80),
   quoteId: z.string().max(40).optional(),
   tech: z.array(z.enum(['pv', 'battery'])).min(1).max(2),
@@ -68,7 +68,7 @@ const factsSchema = z.object({
 const itemSchema = z.object({ status: z.enum(['open', 'done', 'na']), note: text(2000).optional() });
 
 const row = <T extends z.ZodRawShape>(shape: T) => z.array(z.object({ id: z.string().min(1).max(40), ...shape })).max(2000);
-const sectionSchemas: Record<CompanySection, z.ZodType> = {
+export const sectionSchemas: Record<CompanySection, z.ZodType> = {
   certification: z.object({
     scheme: z.enum(['current', 'redeveloped']), certificationBody: text(), mcsNumber: text(80), operatingScenario: text(20),
     assessmentFrequency: z.enum(['reduced', 'standard', 'enhanced', '']), nextAssessment: z.string().max(10),
@@ -92,11 +92,11 @@ const sectionSchemas: Record<CompanySection, z.ZodType> = {
   }),
 };
 /** Anyone on the team can log complaints and non-conformities; the rest of the company records are for admins */
-const STAFF_SECTIONS: CompanySection[] = ['complaints', 'nonConformities'];
+export const STAFF_SECTIONS: CompanySection[] = ['complaints', 'nonConformities'];
 
 // ---------- storage ----------
 
-async function loadProject(id: string): Promise<Project> {
+export async function loadProject(id: string): Promise<Project> {
   const p = validId(id) ? await readPrivateJson<Project>(projectFile(id)) : null;
   if (!p) throw new HttpError(404, 'That project was not found.');
   return p;
@@ -110,7 +110,7 @@ export async function loadCompany(): Promise<CompanyRecords> {
   return { ...blank, ...c, certification: { ...blank.certification, ...c.certification }, rules: { ...DEFAULT_RULES, ...c.rules }, files: c.files ?? [] };
 }
 
-async function listProjects(): Promise<Project[]> {
+export async function listProjects(): Promise<Project[]> {
   let names: string[] = [];
   try {
     names = await readdir(path.join(PRIVATE_DIR, 'projects'));
@@ -119,7 +119,7 @@ async function listProjects(): Promise<Project[]> {
   return all.filter((p): p is Project => !!p);
 }
 
-function editProject(id: string, by: string, fn: (p: Project) => string | void) {
+export function editProject(id: string, by: string, fn: (p: Project) => string | void) {
   return locked(`project:${id}`, async () => {
     const p = await loadProject(id);
     const logText = fn(p);
@@ -133,7 +133,7 @@ function editProject(id: string, by: string, fn: (p: Project) => string | void) 
 
 // ---------- evidence files ----------
 
-const MIME: Record<string, string> = {
+export const MIME: Record<string, string> = {
   pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', heic: 'image/heic', webp: 'image/webp',
   doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -141,15 +141,89 @@ const MIME: Record<string, string> = {
 };
 const INLINE = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/webp']);
 
-function fileMeta(req: Request, ref: string): EvidenceFile {
-  const body = req.body as Buffer;
-  if (!Buffer.isBuffer(body) || !body.length) throw new HttpError(400, 'The file is empty.');
-  if (body.length > MAX_FILE) throw new HttpError(413, 'Files can be up to 25 MB.');
-  const name = String(req.query.name ?? 'file').replace(/[\\/\r\n"]/g, '_').slice(0, 150) || 'file';
+/** Checks a file and describes it; name and size rules are the same for people and AI assistants */
+export function describeFile(data: Buffer, rawName: string, ref: string, by: string): EvidenceFile {
+  if (!Buffer.isBuffer(data) || !data.length) throw new HttpError(400, 'The file is empty.');
+  if (data.length > MAX_FILE) throw new HttpError(413, 'Files can be up to 25 MB.');
+  const name = String(rawName || 'file').replace(/[\\/\r\n"]/g, '_').slice(0, 150) || 'file';
   const ext = name.split('.').pop()?.toLowerCase() ?? '';
   const mime = MIME[ext];
   if (!mime) throw new HttpError(400, `Files of type .${ext} can't be attached. Use PDF, photos, Word, Excel, CSV or email files.`);
-  return { id: randomUUID(), ref, name, mime, bytes: body.length, at: new Date().toISOString(), by: who(req) };
+  return { id: randomUUID(), ref, name, mime, bytes: data.length, at: new Date().toISOString(), by };
+}
+
+/** Saves an evidence file against a checklist item of a job */
+export async function addProjectFile(id: string, ref: string, data: Buffer, name: string, by: string): Promise<EvidenceFile> {
+  if (!ITEM_BY_ID.has(ref)) throw new HttpError(400, 'Attach files to a checklist item.');
+  const meta = describeFile(data, name, ref, by);
+  const p = await loadProject(id);
+  if (p.closedAt) throw new HttpError(409, 'This job is closed. Reopen it to make changes.');
+  await writePrivateFile(`projects/${id}/${meta.id}`, data);
+  await editProject(id, by, (q) => {
+    q.files.push(meta);
+    return `Attached ${meta.name} to "${ITEM_BY_ID.get(ref)!.title}"`;
+  });
+  return meta;
+}
+
+/** Ticks, marks N/A or reopens a checklist item, with the same evidence rules as the website */
+export async function setItem(id: string, itemId: string, status: 'open' | 'done' | 'na', note: string | undefined, by: string) {
+  const def = ITEM_BY_ID.get(itemId);
+  if (!def) throw new HttpError(404, 'Unknown checklist item.');
+  return editProject(id, by, (p) => {
+    if (p.closedAt) throw new HttpError(409, 'This job is closed. Reopen it to make changes.');
+    const n = note?.trim() ?? '';
+    if (status === 'na' && !n) throw new HttpError(400, 'Give the reason it doesn\'t apply.');
+    if (status === 'done' && def.evidence === 'file' && !p.files.some((f) => f.ref === itemId)) {
+      throw new HttpError(400, 'Attach the evidence file first: the assessor will ask to see it.');
+    }
+    if (status === 'done' && def.evidence === 'note' && !n) throw new HttpError(400, 'Add a note recording what was done (the assessor will ask).');
+    p.items[itemId] = status === 'open' ? { status, note: n } : { status, note: n, by, at: new Date().toISOString() };
+    return `${status === 'done' ? 'Ticked' : status === 'na' ? 'Marked N/A' : 'Reopened'}: ${def.title}${n ? ` (${n.slice(0, 120)})` : ''}`;
+  });
+}
+
+/** Changes the job's details, logging date and technology changes */
+export function setFacts(id: string, facts: z.infer<typeof factsSchema>, by: string) {
+  return editProject(id, by, (p) => {
+    const changes: string[] = [];
+    for (const [k, v] of Object.entries(facts.dates)) {
+      const was = p.facts.dates[k as keyof typeof facts.dates] ?? '';
+      if ((v ?? '') !== was) changes.push(`${k} date ${v || 'cleared'}`);
+    }
+    if (facts.tech.join() !== p.facts.tech.join()) changes.push(`technologies: ${facts.tech.join(' + ')}`);
+    p.facts = facts;
+    return changes.length ? `Updated ${changes.join(', ')}` : 'Updated job details';
+  });
+}
+
+/** Replaces one section of the company records (checked against its schema) */
+export async function setCompanySection(section: CompanySection, value: unknown, role: 'admin' | 'staff') {
+  if (!COMPANY_SECTIONS.includes(section)) throw new HttpError(404, 'Unknown section.');
+  if (role !== 'admin' && !STAFF_SECTIONS.includes(section)) throw new HttpError(403, 'Only an admin can change this section.');
+  const parsed = sectionSchemas[section].parse(value);
+  return locked('company', async () => {
+    const c = await loadCompany();
+    (c as unknown as Record<string, unknown>)[section] = parsed;
+    c.updatedAt = new Date().toISOString();
+    await writePrivateJson(COMPANY, c);
+    return c;
+  });
+}
+
+/** Saves a file against a company record ("section:rowId", or just the section) */
+export async function addCompanyFile(ref: string, data: Buffer, name: string, by: string, role: 'admin' | 'staff'): Promise<EvidenceFile> {
+  const [section] = ref.split(':');
+  if (!COMPANY_SECTIONS.includes(section as CompanySection)) throw new HttpError(400, 'Attach files to a company record.');
+  if (role !== 'admin' && !STAFF_SECTIONS.includes(section as CompanySection)) throw new HttpError(403, 'Only an admin can attach files here.');
+  const meta = describeFile(data, name, ref, by);
+  await writePrivateFile(`compliance/files/${meta.id}`, data);
+  await locked('company', async () => {
+    const c = await loadCompany();
+    c.files.push(meta);
+    await writePrivateJson(COMPANY, c);
+  });
+  return meta;
 }
 
 async function sendFile(res: Response, stored: string, meta: EvidenceFile | undefined) {
@@ -188,36 +262,12 @@ compliance.post('/api/projects', (req, res) => send(res, async () => {
 
 compliance.get('/api/projects/:id', (req, res) => send(res, () => loadProject(String(req.params.id))));
 
-compliance.put('/api/projects/:id/facts', (req, res) => send(res, async () => {
-  const facts = factsSchema.parse(req.body?.facts ?? {});
-  return editProject(String(req.params.id), who(req), (p) => {
-    const changes: string[] = [];
-    for (const [k, v] of Object.entries(facts.dates)) {
-      const was = p.facts.dates[k as keyof typeof facts.dates] ?? '';
-      if ((v ?? '') !== was) changes.push(`${k} date ${v || 'cleared'}`);
-    }
-    if (facts.tech.join() !== p.facts.tech.join()) changes.push(`technologies: ${facts.tech.join(' + ')}`);
-    p.facts = facts;
-    return changes.length ? `Updated ${changes.join(', ')}` : 'Updated job details';
-  });
-}));
+compliance.put('/api/projects/:id/facts', (req, res) => send(res, () => setFacts(String(req.params.id), factsSchema.parse(req.body?.facts ?? {}), who(req))));
 
 compliance.post('/api/projects/:id/items/:itemId', (req, res) => send(res, async () => {
-  const itemId = String(req.params.itemId);
-  const def = ITEM_BY_ID.get(itemId);
-  if (!def) throw new HttpError(404, 'Unknown checklist item.');
+  if (!ITEM_BY_ID.has(String(req.params.itemId))) throw new HttpError(404, 'Unknown checklist item.');
   const { status, note } = itemSchema.parse(req.body ?? {});
-  return editProject(String(req.params.id), who(req), (p) => {
-    if (p.closedAt) throw new HttpError(409, 'This job is closed. Reopen it to make changes.');
-    const n = note?.trim() ?? '';
-    if (status === 'na' && !n) throw new HttpError(400, 'Give the reason it doesn\'t apply.');
-    if (status === 'done' && def.evidence === 'file' && !p.files.some((f) => f.ref === itemId)) {
-      throw new HttpError(400, 'Attach the evidence file first: the assessor will ask to see it.');
-    }
-    if (status === 'done' && def.evidence === 'note' && !n) throw new HttpError(400, 'Add a note recording what was done (the assessor will ask).');
-    p.items[itemId] = status === 'open' ? { status, note: n } : { status, note: n, by: who(req), at: new Date().toISOString() };
-    return `${status === 'done' ? 'Ticked' : status === 'na' ? 'Marked N/A' : 'Reopened'}: ${def.title}${n ? ` (${n.slice(0, 120)})` : ''}`;
-  });
+  return setItem(String(req.params.id), String(req.params.itemId), status, note, who(req));
 }));
 
 compliance.post('/api/projects/:id/close', (req, res) => send(res, async () => {
@@ -243,19 +293,8 @@ compliance.delete('/api/projects/:id', requireAdmin, (req, res) => send(res, asy
   return { ok: true };
 }));
 
-compliance.post('/api/projects/:id/files', raw, (req, res) => send(res, async () => {
-  const id = String(req.params.id);
-  const ref = String(req.query.ref ?? '');
-  if (!ITEM_BY_ID.has(ref)) throw new HttpError(400, 'Attach files to a checklist item.');
-  const meta = fileMeta(req, ref);
-  await loadProject(id);
-  await writePrivateFile(`projects/${id}/${meta.id}`, req.body as Buffer);
-  await editProject(id, who(req), (p) => {
-    p.files.push(meta);
-    return `Attached ${meta.name} to "${ITEM_BY_ID.get(ref)!.title}"`;
-  });
-  return meta;
-}));
+compliance.post('/api/projects/:id/files', raw, (req, res) => send(res, () =>
+  addProjectFile(String(req.params.id), String(req.query.ref ?? ''), req.body as Buffer, String(req.query.name ?? 'file'), who(req))));
 
 compliance.get('/api/projects/:id/files/:fileId', async (req, res) => {
   try {
@@ -291,34 +330,11 @@ compliance.delete('/api/projects/:id/files/:fileId', (req, res) => send(res, asy
 
 compliance.get('/api/compliance/company', (_req, res) => send(res, loadCompany));
 
-compliance.put('/api/compliance/company/:section', (req, res) => send(res, async () => {
-  const section = String(req.params.section) as CompanySection;
-  if (!COMPANY_SECTIONS.includes(section)) throw new HttpError(404, 'Unknown section.');
-  if (req.user!.role !== 'admin' && !STAFF_SECTIONS.includes(section)) throw new HttpError(403, 'Only an admin can change this section.');
-  const value = sectionSchemas[section].parse(req.body?.value);
-  return locked('company', async () => {
-    const c = await loadCompany();
-    (c as unknown as Record<string, unknown>)[section] = value;
-    c.updatedAt = new Date().toISOString();
-    await writePrivateJson(COMPANY, c);
-    return c;
-  });
-}));
+compliance.put('/api/compliance/company/:section', (req, res) => send(res, () =>
+  setCompanySection(String(req.params.section) as CompanySection, req.body?.value, req.user!.role)));
 
-compliance.post('/api/compliance/files', raw, (req, res) => send(res, async () => {
-  const ref = String(req.query.ref ?? '');
-  const [section] = ref.split(':');
-  if (!COMPANY_SECTIONS.includes(section as CompanySection)) throw new HttpError(400, 'Attach files to a company record.');
-  if (req.user!.role !== 'admin' && !STAFF_SECTIONS.includes(section as CompanySection)) throw new HttpError(403, 'Only an admin can attach files here.');
-  const meta = fileMeta(req, ref);
-  await writePrivateFile(`compliance/files/${meta.id}`, req.body as Buffer);
-  await locked('company', async () => {
-    const c = await loadCompany();
-    c.files.push(meta);
-    await writePrivateJson(COMPANY, c);
-  });
-  return meta;
-}));
+compliance.post('/api/compliance/files', raw, (req, res) => send(res, () =>
+  addCompanyFile(String(req.query.ref ?? ''), req.body as Buffer, String(req.query.name ?? 'file'), who(req), req.user!.role)));
 
 compliance.get('/api/compliance/files/:fileId', async (req, res) => {
   const c = await loadCompany();

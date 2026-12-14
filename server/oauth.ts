@@ -1,10 +1,22 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { checkLogin, currentUser, findUser, signValue, startSession, type PublicUser } from './auth';
+import { APP_MODE, HUB_URL } from './mode';
 import { readPrivateJson, writePrivateJson } from './storage';
 
+/** Which app this sign-in is for: the quote builder, or the MCS compliance app */
+const MCS = APP_MODE === 'mcs';
+const APP_NAME = MCS ? 'Rexperts MCS Compliance' : 'Rexperts Quote Builder';
+const THE_APP = MCS ? 'the MCS app' : 'the quote builder';
+const SCOPE = MCS ? 'mcs' : 'quotes';
+const CAN = MCS
+  ? `<ul><li>read job files, checklists and company records</li><li>start job files and update their details</li><li>file documents against checklist items and company records, and write procedures</li><li>tick checklist items and update the registers, with the same permissions as you</li></ul>
+It cannot delete jobs or files, close job files, or change the team. Everything it does is logged under its name.`
+  : `<ul><li>read your product list (models and specifications, not cost prices)</li><li>work out quote prices for checking</li><li>save quotes as <b>drafts for your review</b>, and update its own drafts until you review them</li></ul>
+It cannot issue quotes, make PDFs, see costs or margins, or change prices and settings.`;
+
 /**
- * Sign-in for AI assistants (Claude, ChatGPT) connecting to the quote builder's MCP endpoint.
+ * Sign-in for AI assistants (Claude, ChatGPT) connecting to the quote builder's or MCS app's MCP endpoint.
  *
  * A small OAuth 2.1 authorisation server, as the MCP specification asks for:
  * - discovery documents under /.well-known (protected resource + authorisation server metadata)
@@ -85,7 +97,7 @@ function page(res: Response, title: string, body: string, status = 200) {
   res.status(status).setHeader('Cache-Control', 'no-store');
   res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https: http://localhost:* http://127.0.0.1:*; frame-ancestors 'none'");
   res.type('html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(title)} · Rexperts Quote Builder</title>
+<title>${esc(title)} · ${APP_NAME}</title>
 <style>
 :root{--g:#1f5e3b;--ink:#17221c;--mut:#5f6f66;--bd:#d6e8da;--tint:#f1f8f2}
 *{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:#f4f7f5}
@@ -99,7 +111,8 @@ input{width:100%;padding:10px 12px;border:1px solid #c8d6cc;border-radius:8px;fo
 .go{background:var(--g);color:#fff}.no{background:#fff;color:var(--g)}
 ul{padding-left:20px;margin:8px 0}.box{background:var(--tint);border:1px solid var(--bd);border-radius:8px;padding:10px 12px;margin:12px 0}
 .err{color:#a33;font-size:14px}
-</style></head><body><header>Rexperts Quote Builder</header><main><div class="card">${body}</div></main></body></html>`);
+a.hub{display:block;text-align:center;background:var(--g);color:#fff;padding:11px;border-radius:8px;font-weight:600;text-decoration:none;margin-top:14px}
+</style></head><body><header>${APP_NAME}</header><main><div class="card">${body}</div></main></body></html>`);
 }
 
 type AuthParams = Record<'client_id' | 'redirect_uri' | 'state' | 'code_challenge' | 'code_challenge_method' | 'response_type' | 'scope' | 'resource', string>;
@@ -112,7 +125,7 @@ async function readRequest(q: Record<string, unknown>) {
     code_challenge_method: v('code_challenge_method') || 'plain', response_type: v('response_type'), scope: v('scope'), resource: v('resource'),
   };
   const client = (await load()).clients.find((c) => c.id === p.client_id);
-  if (!client) return { error: 'This connection is not registered with the quote builder. Remove the connector in your AI app and add it again.' } as const;
+  if (!client) return { error: `This connection is not registered with ${THE_APP}. Remove the connector in your AI app and add it again.` } as const;
   if (!client.redirectUris.includes(p.redirect_uri)) return { error: 'The return address does not match the registered connector.' } as const;
   return { p, client } as const;
 }
@@ -132,12 +145,16 @@ function consentToken(userId: string, p: { client_id: string; redirect_uri: stri
 
 function authorizePage(res: Response, user: PublicUser | null, client: Client, p: AuthParams, error = '') {
   const host = new URL(p.redirect_uri).host;
-  const what = `<div class="box"><b>${esc(client.name)}</b> wants to connect to the quote builder${user ? ` as <b>${esc(user.name || user.email)}</b>` : ''}. It will be able to:
-<ul><li>read your product list (models and specifications, not cost prices)</li><li>work out quote prices for checking</li><li>save quotes as <b>drafts for your review</b>, and update its own drafts until you review them</li></ul>
-It cannot issue quotes, make PDFs, see costs or margins, or change prices and settings.</div>
-<p class="mut">You will be sent back to <b>${esc(host)}</b>. Only allow this if you have just added the quote builder as a connector there.</p>`;
+  const what = `<div class="box"><b>${esc(client.name)}</b> wants to connect to ${THE_APP}${user ? ` as <b>${esc(user.name || user.email)}</b>` : ''}. It will be able to:
+${CAN}</div>
+<p class="mut">You will be sent back to <b>${esc(host)}</b>. Only allow this if you have just added ${THE_APP} as a connector there.</p>`;
+  // People who sign in through the hub have no password here: let them sign in there and come straight back
+  const here = `/oauth/authorize?${new URLSearchParams(p).toString()}`;
+  const viaHub = HUB_URL
+    ? `<p><a class="hub" href="${esc(`${HUB_URL}/?open=${APP_MODE}&next=${encodeURIComponent(here)}`)}">Sign in with your REX account</a></p><p class="mut" style="text-align:center">or with a password for ${THE_APP}:</p>`
+    : '';
   if (!user) {
-    page(res, 'Sign in', `<h1>Sign in to connect</h1>${what}${error ? `<p class="err">${esc(error)}</p>` : ''}
+    page(res, 'Sign in', `<h1>Sign in to connect</h1>${what}${error ? `<p class="err">${esc(error)}</p>` : ''}${viaHub}
 <form method="post" action="/oauth/authorize">${hidden({ ...p, step: 'login' })}
 <label>Email<input name="email" type="email" autocomplete="username" required></label>
 <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
@@ -147,7 +164,7 @@ It cannot issue quotes, make PDFs, see costs or margins, or change prices and se
   page(res, 'Allow connection', `<h1>Allow this connection?</h1>${what}${error ? `<p class="err">${esc(error)}</p>` : ''}
 <form method="post" action="/oauth/authorize">${hidden({ ...p, step: 'consent', csrf: consentToken(user.id, p) })}
 <div class="row"><button class="no" type="submit" name="decision" value="deny">Cancel</button><button class="go" type="submit" name="decision" value="allow">Allow</button></div></form>
-<p class="mut">You can remove the connection at any time on Team &amp; data.</p>`);
+<p class="mut">You can remove the connection at any time on ${MCS ? "the Team page" : "Team &amp; data"}.</p>`);
 }
 
 function cors(_req: Request, res: Response, next: NextFunction) {
@@ -174,7 +191,7 @@ const protectedResource = (req: Request, res: Response) => {
     resource: resourceUrl(req),
     authorization_servers: [baseUrl(req)],
     bearer_methods_supported: ['header'],
-    resource_name: 'Rexperts Quote Builder',
+    resource_name: APP_NAME,
   });
 };
 oauthRouter.get('/.well-known/oauth-protected-resource', cors, protectedResource);
@@ -190,7 +207,7 @@ const serverMetadata = (req: Request, res: Response) => {
     grant_types_supported: ['authorization_code', 'refresh_token'],
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: ['none'],
-    scopes_supported: ['quotes'],
+    scopes_supported: [SCOPE],
   });
 };
 oauthRouter.get('/.well-known/oauth-authorization-server', cors, serverMetadata);
@@ -289,7 +306,7 @@ async function issueTokens(grant: Grant) {
   grant.accessExp = Date.now() + ACCESS_TTL_S * 1000;
   grant.refreshHash = hash(refresh);
   grant.refreshExp = Date.now() + REFRESH_TTL_MS;
-  return { access_token: access, token_type: 'Bearer', expires_in: ACCESS_TTL_S, refresh_token: refresh, scope: 'quotes' };
+  return { access_token: access, token_type: 'Bearer', expires_in: ACCESS_TTL_S, refresh_token: refresh, scope: SCOPE };
 }
 
 oauthRouter.options('/oauth/token', cors);

@@ -15,6 +15,8 @@ import type { PublicUser } from './auth';
 import { baseUrl, bearerUser, resourceMetadataUrl, type Grant } from './oauth';
 import type { SavedQuote } from './quotes';
 import { getSettings } from './settings';
+import { APP_MODE } from './mode';
+import { buildMcsServer } from './mcsMcp';
 import { PRIVATE_DIR, readPrivateJson, writePrivateJson } from './storage';
 import { getCatalog } from './suppliers';
 
@@ -596,10 +598,10 @@ export async function mcpHandler(req: Request, res: Response) {
   const auth = await bearerUser(req);
   if (!auth) {
     res.setHeader('WWW-Authenticate', `Bearer resource_metadata="${resourceMetadataUrl(req)}"`);
-    res.status(401).json({ error: 'invalid_token', error_description: 'Sign in to the quote builder to use this connector.' });
+    res.status(401).json({ error: 'invalid_token', error_description: `Sign in to the ${APP_MODE === 'mcs' ? 'MCS app' : 'quote builder'} to use this connector.` });
     return;
   }
-  const server = buildServer(req, auth.user, auth.grant);
+  const server = APP_MODE === 'mcs' ? buildMcsServer(req, auth.user, auth.grant) : buildServer(req, auth.user, auth.grant);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on('close', () => {
     transport.close().catch(() => undefined);

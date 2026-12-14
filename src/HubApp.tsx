@@ -35,6 +35,14 @@ function Apps({ user }: { user: User }) {
   const [error, setError] = useState('');
   const [opening, setOpening] = useState('');
   useEffect(() => { listHubApps().then((r) => { setApps(r.apps); setReady(r.ready); }).catch((e) => setError(e.message)); }, []);
+  // Sent here to sign in for an app (e.g. connecting ChatGPT to MCS): go straight back once signed in
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const app = q.get('open');
+    if (!app) return;
+    window.history.replaceState(null, '', window.location.pathname);
+    void open(app, q.get('next') ?? undefined);
+  }, []);
   // Coming back with the browser's Back button restores this page as it was left ("Opening…"): unlock the tiles
   useEffect(() => {
     const reset = () => setOpening('');
@@ -42,11 +50,11 @@ function Apps({ user }: { user: User }) {
     return () => window.removeEventListener('pageshow', reset);
   }, []);
 
-  const open = async (id: string) => {
+  const open = async (id: string, next?: string) => {
     setError('');
     setOpening(id);
     try {
-      const { url } = await openHubApp(id);
+      const { url } = await openHubApp(id, next);
       window.location.assign(url);
     } catch (e) {
       setError((e as Error).message);

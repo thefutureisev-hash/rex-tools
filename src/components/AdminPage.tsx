@@ -6,8 +6,10 @@ import {
 import { ConfirmButton } from './ConfirmButton';
 
 /** Team logins and the private data files (admins); own password (everyone). The MCS app shows the team and password only. */
-export function AdminPage({ me, onDataChanged, teamOnly = false, roleLabels, onUsersChanged, children }: {
+export function AdminPage({ me, onDataChanged, teamOnly = false, roleLabels, onUsersChanged, children, aiText }: {
   me: User; onDataChanged: () => void; teamOnly?: boolean; roleLabels?: [string, string]; onUsersChanged?: (u: User[]) => void; children?: ReactNode;
+  /** Show the AI assistants card with this explanation (the quote builder has its own) */
+  aiText?: ReactNode;
 }) {
   const isAdmin = me.role === 'admin';
   const [users, setUsers] = useState<User[]>([]);
@@ -126,7 +128,7 @@ export function AdminPage({ me, onDataChanged, teamOnly = false, roleLabels, onU
         </section>
       )}
 
-      {!teamOnly && <AiConnections me={me} users={users} />}
+      {(!teamOnly || aiText) && <AiConnections me={me} users={users} text={aiText} />}
 
       <section className="card">
         <h2>Change your password</h2>
@@ -144,7 +146,7 @@ export function AdminPage({ me, onDataChanged, teamOnly = false, roleLabels, onU
 }
 
 /** AI assistants connected to the quote builder (admins see everyone's) */
-function AiConnections({ me, users }: { me: User; users: User[] }) {
+function AiConnections({ me, users, text }: { me: User; users: User[]; text?: ReactNode }) {
   const [list, setList] = useState<AiConnection[] | null>(null);
   const [error, setError] = useState('');
   const load = () => listConnections().then(setList).catch((e) => setError((e as Error).message));
@@ -155,9 +157,11 @@ function AiConnections({ me, users }: { me: User; users: User[] }) {
     <section className="card">
       <h2>AI assistants</h2>
       <p className="muted small">
-        Claude or ChatGPT can read a project (drawings, design reports, emails) and save it here as a draft quote for review.
-        They can look up products and check prices, but never see costs or margins, and can't issue quotes or make PDFs.
-        To connect, add a custom connector in Claude or ChatGPT with this address, then sign in with your quote builder login:
+        {text ?? <>
+          Claude or ChatGPT can read a project (drawings, design reports, emails) and save it here as a draft quote for review.
+          They can look up products and check prices, but never see costs or margins, and can't issue quotes or make PDFs.
+          To connect, add a custom connector in Claude or ChatGPT with this address, then sign in with your quote builder login:
+        </>}
       </p>
       <p><code className="mcp-url">{url}</code> <button type="button" className="link" onClick={() => navigator.clipboard?.writeText(url)}>Copy</button></p>
       {error && <p className="error">{error}</p>}

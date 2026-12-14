@@ -68,6 +68,13 @@ describe('signing in to an app with a pass', () => {
     expect(users.filter((u: { email: string }) => u.email === 'jo@example.com')).toHaveLength(1);
   });
 
+  it('goes on to the page it was asked for, only on this site', async () => {
+    const ok = await get(`/sso?t=${encodeURIComponent(makePass(claims, SECRET))}&next=${encodeURIComponent('/oauth/authorize?a=1')}`);
+    expect(ok.headers.get('location')).toBe('/oauth/authorize?a=1');
+    const bad = await get(`/sso?t=${encodeURIComponent(makePass(claims, SECRET))}&next=${encodeURIComponent('//evil.example/x')}`);
+    expect(bad.headers.get('location')).toBe('/');
+  });
+
   it('refuses a bad pass with a page that links back to the hub', async () => {
     const r = await get(`/sso?t=${encodeURIComponent(makePass({ ...claims, app: 'quotes' }, SECRET))}`);
     expect(r.status).toBe(403);

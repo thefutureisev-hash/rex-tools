@@ -79,4 +79,13 @@ describe('the hub', () => {
     expect(readPass(passOf(o.body.url), 'outreach', SECRET)).toMatchObject({ outreach: { kind: 'team', username: 'mo.smith' } });
     expect((await call('/api/hub/go/mcs', { cookie: member, json: {} })).status).toBe(403);
   });
+
+  it('can send the person on to a page of the app after signing in, but only on that site', async () => {
+    const r = await call('/api/hub/go/mcs', { cookie: admin, json: { next: '/oauth/authorize?client_id=x' } });
+    expect(new URL(r.body.url).searchParams.get('next')).toBe('/oauth/authorize?client_id=x');
+    for (const next of ['https://evil.example', '//evil.example', '/\\evil.example']) {
+      const bad = await call('/api/hub/go/mcs', { cookie: admin, json: { next } });
+      expect(new URL(bad.body.url).searchParams.get('next')).toBeNull();
+    }
+  });
 });
