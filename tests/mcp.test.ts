@@ -61,7 +61,7 @@ describe('AI connector drafts', () => {
       },
     }, catalog, settings);
     const s = summarise(kind, input, catalog, settings);
-    expect(s.summary.plots).toBe(12);
+    expect((s.summary as { plots: number }).plots).toBe(12);
     expect(s.total).toBeGreaterThan(0);
     noInternals(s);
   });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import catalogProducts from '../data/sample-catalog.json';
 import settingsJson from '../data/settings.json';
 import { arrayYield, labourFor, multiPlotDiscount, priceQuote, selectInverter, splitLabel } from '../shared/pricing';
-import { generationBasis } from '../shared/quoteDocs';
+import { developerPdfData, developerTextSummary, generationBasis } from '../shared/quoteDocs';
 import type { Catalog, HouseTypeInput, Product, QuoteInput, Settings } from '../shared/types';
 
 const settings = settingsJson as unknown as Settings;
@@ -467,5 +467,44 @@ describe('generation calculation basis', () => {
     expect(b).toContain('south 980');
     expect(b).toContain('This system: 768 kWh/kWp');
     expect(generationBasis(settings, true)).toContain('design software');
+  });
+});
+
+describe('developer options (alternatives)', () => {
+  it('prices each option on its own instead of adding them together', () => {
+    const a = house({ id: 'a', name: 'With battery', plots: 10 });
+    const b = house({ id: 'b', name: 'Solar only', plots: 10, option: 'B' });
+    const both = priceQuote(quote([a, b]), catalog, settings);
+    const onlyA = priceQuote(quote([a]), catalog, settings);
+    const onlyB = priceQuote(quote([{ ...b, option: undefined }]), catalog, settings);
+    expect(both.options?.map((o) => o.name)).toEqual(['Option A', 'Option B']);
+    expect(both.options![0].result.totals.gross).toBe(onlyA.totals.gross);
+    expect(both.options![1].result.totals.gross).toBe(onlyB.totals.gross);
+    expect(both.options![1].result.totals.profit).toBe(onlyB.totals.profit);
+    // The headline totals are Option A's, not the sum
+    expect(both.totals.gross).toBe(onlyA.totals.gross);
+    expect(both.houseTypes.map((h) => h.id)).toEqual(['a', 'b']);
+  });
+
+  it('adds house types together within an option', () => {
+    const r = priceQuote(quote([house({ id: 'a', plots: 4 }), house({ id: 'c', plots: 6 }), house({ id: 'b', plots: 3, option: 'B' })]), catalog, settings);
+    expect(r.options![0].result.totals.plots).toBe(10);
+    expect(r.options![1].result.totals.plots).toBe(3);
+  });
+
+  it('has no options when every house type is in Option A', () => {
+    expect(priceQuote(quote([house({ id: 'a' }), house({ id: 'b' })]), catalog, settings).options).toBeUndefined();
+  });
+
+  it('gives each option its own costing in the PDF, with a comparison', () => {
+    const q = quote([house({ id: 'a', name: 'Type 1', plots: 5 }), house({ id: 'b', name: 'Type 1 + battery', plots: 5, option: 'B' })]);
+    const r = priceQuote(q, catalog, settings);
+    const d = developerPdfData(q, r, settings, catalog);
+    expect(d.sections.map((s) => s.title)).toEqual(['Option A', 'Option B']);
+    expect(d.sections[1].total).toBe(r.options![1].result.totals.gross);
+    expect(d.comparison!.columns).toEqual(['Option A', 'Option B']);
+    const text = developerTextSummary(q, r, settings, catalog);
+    expect(text).toMatch(/2 ALTERNATIVE OPTIONS/);
+    expect(text).toMatch(/OPTION B – SOLAR PV PROPOSAL/);
   });
 });

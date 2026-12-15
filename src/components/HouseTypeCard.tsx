@@ -44,6 +44,12 @@ export function HouseTypeCard({ value, products, result, onChange, onRemove, onD
           onChange={(e) => set('name', e.target.value)}
         />
         <div className="card-actions">
+          <label className="inline option-pick" title="House types in the same option are added together; different options are alternatives, each with its own total">
+            Option
+            <select value={value.option?.trim().toUpperCase() || 'A'} onChange={(e) => set('option', e.target.value)}>
+              {'ABCDEF'.split('').map((l) => <option key={l} value={l}>{l}</option>)}
+            </select>
+          </label>
           <button type="button" className="link" onClick={onDuplicate}>Duplicate</button>
           {onRemove && <button type="button" className="link danger" onClick={onRemove}>Remove</button>}
         </div>

@@ -75,6 +75,11 @@ export interface HouseTypeInput {
   costOverrides?: Record<string, number>;
   /** Panel / inverter / battery typed in by hand (used when the SKU is custom:<id>:<kind>) */
   custom?: import('./custom').CustomProducts;
+  /**
+   * Which option this house type belongs to ("A", "B"…; default "A"). House types in the same option
+   * are added together; different options are alternatives, each priced and totalled on its own.
+   */
+  option?: string;
 }
 
 export type AcConnection = 'contractor' | 'existing_board' | 'new_board';
@@ -274,7 +279,15 @@ export interface AvailabilityRow {
   status: 'in_stock' | 'partial' | 'out_of_stock' | 'unknown';
 }
 
+/** One alternative on a developer quote: its house types priced as a quote of their own */
+export interface DeveloperOptionResult { key: string; name: string; result: QuoteResult }
+
 export interface QuoteResult {
+  /**
+   * Set when the house types are split into alternative options (A, B…): each is priced on its own.
+   * The totals, payments and project lines above are then Option A's.
+   */
+  options?: DeveloperOptionResult[];
   houseTypes: HouseTypeResult[];
   projectLines: Line[];
   totals: {

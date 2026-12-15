@@ -310,3 +310,13 @@ select.add-material { width: auto; max-width: 100%; }
 /* Heat pump preview */
 .soon { font-size: 10px; padding: 1px 6px; margin-left: 4px; border-radius: 999px; background: rgba(255,255,255,.2); vertical-align: middle; }
 .preview-note { margin: 0 0 12px; }
+
+/* Developer options (alternatives) */
+.card-actions .option-pick { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; font-size: 13px; color: var(--muted); }
+.option-pick select { width: auto; padding: 4px 8px; }
+.dev-options tr { cursor: pointer; }
+.dev-options tr.picked td { background: var(--tint); }
+.dev-options th { font-size: 12px; text-align: left; }
+.dev-options th.n { text-align: right; }
+.option-tabs { margin: 10px 0; }
+.bad { color: #b42318; }

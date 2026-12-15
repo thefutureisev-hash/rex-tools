@@ -123,6 +123,8 @@ const houseType = z.object({
   phase: z.union([z.literal(1), z.literal(3)]).default(1),
   batterySku: z.string().max(120).optional(),
   inverterSku: z.string().max(120).optional(),
+  option: z.enum(['A', 'B', 'C', 'D', 'E', 'F']).optional()
+    .describe('Option letter (default A). House types with the same letter are added together; different letters are alternatives the client chooses between, each with its own total.'),
 });
 
 const developer = z.object({
@@ -351,7 +353,7 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
     panelCount: h.panelCount, roofType: h.roofType, orientation: h.orientation, arrays: h.arrays, phase: h.phase,
     batterySku: checkSku(products, h.batterySku, ['battery', 'bundle'], 'Battery'),
     inverterSku: checkSku(products, h.inverterSku, ['inverter'], 'Inverter'),
-    dcCableMetres: 100, scaffoldPerPlot: 0,
+    dcCableMetres: 100, scaffoldPerPlot: 0, ...(h.option ? { option: h.option } : {}),
   }));
   const input: QuoteInput = {
     projectType: 'developer', project: { ...d.project, reference: '' }, referenceAuto: true, houseTypes, extras: [],
@@ -444,6 +446,10 @@ export function summarise(kind: Kind, input: unknown, catalog: Catalog, settings
         annualKwhPerPlot: r0(h.annualKwhPerPlot), pricePerPlot: h.sellPerPlot, price: h.sellTotal, warnings: clean(h.warnings),
       })),
       plots: r.totals.plots, kWp: r.totals.kWp, net: r.totals.net, vat: r.totals.vat, total: r.totals.gross,
+      ...(r.options ? {
+        note: 'The house types are split into alternative options; the totals above are Option A\'s.',
+        options: r.options.map((o) => ({ name: o.name, houseTypes: o.result.houseTypes.map((h) => h.name), plots: o.result.totals.plots, net: o.result.totals.net, total: o.result.totals.gross })),
+      } : {}),
     },
   };
 }

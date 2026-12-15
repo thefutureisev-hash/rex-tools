@@ -383,7 +383,35 @@ export function priceHouseType(
 export const MIN_PANELS = 2;
 export const effectivePanels = (n: number) => Math.max(MIN_PANELS, Math.round(n || 0));
 
+export const optionKey = (h: { option?: string }) => (h.option?.trim().toUpperCase() || 'A');
+
+/**
+ * Prices a developer quote. When its house types are split into options (A, B…), each option is
+ * priced as a quote of its own (its own multi-plot discount, minimum profit, totals and payments),
+ * project extras and the discount applying to each; a final price typed in applies to Option A.
+ */
 export function priceQuote(rawInput: QuoteInput, rawCatalog: Catalog, settings: Settings): QuoteResult {
+  const keys = [...new Set(rawInput.houseTypes.map(optionKey))].sort();
+  if (keys.length < 2) return priceOne(rawInput, rawCatalog, settings);
+  const options = keys.map((key, i) => ({
+    key,
+    name: `Option ${key}`,
+    result: priceOne({ ...rawInput, houseTypes: rawInput.houseTypes.filter((h) => optionKey(h) === key), priceOverride: i === 0 ? rawInput.priceOverride : null }, rawCatalog, settings),
+  }));
+  const first = options[0].result;
+  const warnings = [...new Set(options.flatMap((o) => o.result.warnings.map((w) => (/^(Prices|The supplier)/.test(w) ? w : `${o.name}: ${w}`))))];
+  if (rawInput.priceOverride) warnings.push(`The final price typed in applies to ${options[0].name} only.`);
+  return {
+    ...first,
+    options,
+    // Every house type, each priced within its own option
+    houseTypes: rawInput.houseTypes.map((h) => options.flatMap((o) => o.result.houseTypes).find((r) => r.id === h.id)!).filter(Boolean),
+    g99Required: options.some((o) => o.result.g99Required),
+    warnings,
+  };
+}
+
+function priceOne(rawInput: QuoteInput, rawCatalog: Catalog, settings: Settings): QuoteResult {
   const catalog = withCustom(rawCatalog, rawInput.houseTypes.map((h) => ({ id: h.id, custom: h.custom, phase: h.phase })));
   const input: QuoteInput = { ...rawInput, houseTypes: rawInput.houseTypes.map((h) => ({ ...h, panelCount: effectivePanels(h.panelCount) })) };
   const plots = input.houseTypes.reduce((s, h) => s + Math.max(0, h.plots), 0);

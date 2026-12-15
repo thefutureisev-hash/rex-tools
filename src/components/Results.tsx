@@ -48,10 +48,15 @@ interface Props {
   onOverride?: (houseTypeId: string, key: string, v: number | null) => void;
 }
 
-export function Results({ result, catalog, onRefresh, onUpload, uploading, canUpload, pdfButton, onOverride }: Props) {
+export function Results({ result: full, catalog, onRefresh, onUpload, uploading, canUpload, pdfButton, onOverride }: Props) {
   const [internal, setInternal] = useState(true);
   const [open, setOpen] = useState<string | null>(null);
-  if (!result) return <aside className="results"><p className="muted">Calculating…</p></aside>;
+  const [picked, setPicked] = useState<string | null>(null);
+  if (!full) return <aside className="results"><p className="muted">Calculating…</p></aside>;
+  // With alternative options, the figures below are for the option picked
+  const options = full.options ?? [];
+  const current = options.find((o) => o.key === picked) ?? options[0];
+  const result = current?.result ?? full;
   const t = result.totals;
 
   return (
@@ -62,6 +67,43 @@ export function Results({ result, catalog, onRefresh, onUpload, uploading, canUp
           <input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Show costs &amp; margin
         </label>
       </div>
+
+      {options.length > 1 && (
+        <>
+          <p className="small muted">These options are alternatives: each has its own total. Pick one to see its breakdown.</p>
+          <div className="scroll-x">
+            <table className="lines dev-options">
+              <thead>
+                <tr>
+                  <th>Option</th><th className="n">Units</th><th className="n">Total inc. VAT</th>
+                  {internal && <><th className="n">Cost</th><th className="n">Safety net</th><th className="n">Profit</th></>}
+                </tr>
+              </thead>
+              <tbody>
+                {options.map((o) => {
+                  const ot = o.result.totals;
+                  return (
+                    <tr key={o.key} className={o === current ? 'picked' : undefined} onClick={() => setPicked(o.key)}>
+                      <td><button type="button" className="link strong">{o.name}</button>
+                        <div className="small muted">{o.result.houseTypes.map((h) => h.name || 'Untitled').join(', ')}</div></td>
+                      <td className="n">{num(ot.plots)}</td>
+                      <td className="n">{money(ot.gross)}</td>
+                      {internal && <>
+                        <td className="n">{money(ot.cost)}</td>
+                        <td className="n">{money(ot.contingency)}</td>
+                        <td className={`n${ot.profit < 0 ? ' bad' : ''}`}>{money(ot.profit)}<div className="small muted">{num(ot.profitPct, 1)}%</div></td>
+                      </>}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="seg option-tabs">
+            {options.map((o) => <button key={o.key} type="button" className={o === current ? 'on' : ''} onClick={() => setPicked(o.key)}>{o.name}</button>)}
+          </div>
+        </>
+      )}
 
       <div className="kpis">
         <div><b>{num(t.plots)}</b><span>Plots</span></div>
@@ -170,7 +212,7 @@ export function Results({ result, catalog, onRefresh, onUpload, uploading, canUp
           </div>
         </div>
       )}
-      {result.warnings.map((w) => <p key={w} className="warn">{w}</p>)}
+      {full.warnings.map((w) => <p key={w} className="warn">{w}</p>)}
     </aside>
   );
 }

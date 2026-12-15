@@ -1,6 +1,6 @@
 import { stackLabel } from './batteries';
 import { productName, withCustom } from './custom';
-import { arrayYield, effectivePanels, ORIENTATION_LABELS, ROOF_LABELS, splitLabel, type DirectionSplit } from './pricing';
+import { arrayYield, effectivePanels, optionKey, ORIENTATION_LABELS, ROOF_LABELS, splitLabel, type DirectionSplit } from './pricing';
 import type { QuotePdfData, QuoteSection, ScopeRow } from './quotePdf';
 import type { CommercialInput, CommercialResult } from './commercial';
 import { isThreePhase, priceEvOptions, type EvAddOnResult, type EvInput, type EvResult } from './ev';
@@ -133,6 +133,40 @@ function finish(raw: QuotePdfData, o: { hideDiscount?: boolean; estimate?: boole
 }
 
 export function developerPdfData(
+  rawInput: QuoteInput, result: QuoteResult, settings: Settings, catalog: Catalog, layoutImage?: Image, date = new Date(),
+): QuotePdfData {
+  const options = result.options ?? [];
+  if (options.length < 2) return developerOne(rawInput, result, settings, catalog, layoutImage, date);
+  // Alternative options: a scope and costing for each (each with its own total), then a comparison
+  const parts = options.map((o) => ({
+    o,
+    d: developerOne({ ...rawInput, houseTypes: rawInput.houseTypes.filter((h) => optionKey(h) === o.key) }, o.result, settings, catalog, layoutImage, date),
+  }));
+  const sections = parts.map(({ o, d }) => ({
+    ...d.sections[0], title: o.name,
+    scope: { ...d.sections[0].scope, heading: `${o.name}: ${d.sections[0].scope.heading}` },
+  }));
+  const col = <T,>(f: (x: (typeof parts)[number], i: number) => T) => parts.map(f);
+  return {
+    ...parts[0].d,
+    sections,
+    comparison: {
+      columns: col(({ o }) => o.name),
+      rows: [
+        { label: 'House types', values: col(({ o }) => o.result.houseTypes.map((h) => h.name || 'House type').join(', ')) },
+        { label: 'Units', values: col(({ o }) => num(o.result.totals.plots)) },
+        { label: 'Total system size', values: col(({ o }) => `${num(o.result.totals.kWp, 2)} kWp`) },
+        { label: 'Battery', values: col((_x, i) => sections[i].scope.rows.battery[0].replace(/ or equivalent$/, '')) },
+        { label: 'Annual generation', values: col(({ o }) => `${num(o.result.totals.annualKwh)} kWh`) },
+        { label: 'Price ex VAT', values: col((_x, i) => gbp0(sections[i].subtotal - sections[i].discount)) },
+        { label: `Total inc. VAT (${rawInput.vatRate}%)`, values: col((_x, i) => gbp0(sections[i].total)), strong: true },
+      ],
+      notes: ['The options are alternatives: the client chooses one. Each option is priced on its own, as shown on its cost summary.'],
+    },
+  };
+}
+
+function developerOne(
   rawInput: QuoteInput, result: QuoteResult, settings: Settings, catalog: Catalog, layoutImage?: Image, date = new Date(),
 ): QuotePdfData {
   const input: QuoteInput = { ...rawInput, houseTypes: rawInput.houseTypes.map((h) => ({ ...h, panelCount: effectivePanels(h.panelCount) })) };
@@ -811,6 +845,21 @@ const SCOPE_LABELS: Record<ScopeRow, string> = {
  * and the final price only (no line or unit prices).
  */
 export function developerTextSummary(input: QuoteInput, result: QuoteResult, settings: Settings, catalog: Catalog, date = new Date()): string {
+  const options = result.options ?? [];
+  if (options.length > 1) {
+    const gbp = (n: number) => `£${n.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const parts = options.map((o) => developerTextOne({ ...input, houseTypes: input.houseTypes.filter((h) => optionKey(h) === o.key) }, o.result, settings, catalog, date)
+      .replace(/^SOLAR PV PROPOSAL/, `${o.name.toUpperCase()} – SOLAR PV PROPOSAL`));
+    return [
+      `${options.length} ALTERNATIVE OPTIONS (the client chooses one):`,
+      ...options.map((o) => `- ${o.name}: ${o.result.houseTypes.map((h) => h.name || 'House type').join(', ')}, ${gbp(o.result.totals.gross)} inc. VAT`),
+      '', ...parts.flatMap((p) => [p, '', '----------------------------------------', '']),
+    ].join('\n').trim();
+  }
+  return developerTextOne(input, result, settings, catalog, date);
+}
+
+function developerTextOne(input: QuoteInput, result: QuoteResult, settings: Settings, catalog: Catalog, date = new Date()): string {
   const d = developerPdfData(input, result, settings, catalog, undefined, date);
   const s = d.sections[0];
   const t = result.totals;
