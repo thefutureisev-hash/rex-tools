@@ -225,6 +225,8 @@ export interface Settings {
     volumeDiscount: [number, number][];
     /** Added to perPanel for these roof types (e.g. in-roof) */
     roofAdjustmentPerPanel: Partial<Record<RoofType, number>>;
+    /** Flat roofs: added to perPanel for east/west (back-to-back) and for every other direction (south-facing frames) */
+    flatAdjustmentPerPanel?: { eastWest: number; south: number };
   };
   electrical: {
     /** DC isolator, generation meter, AC isolator and cabling, per plot */

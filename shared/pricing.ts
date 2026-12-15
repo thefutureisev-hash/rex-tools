@@ -335,7 +335,10 @@ export function priceHouseType(
   if (dp && ht.panelCount > 0) {
     const packaged = new Set<LineCategory>(['panel', 'inverter', 'mounting', 'electrical', 'labour']);
     for (const l of lines) if (packaged.has(l.category) && l.description !== 'Battery installation') l.sell = 0;
-    const perPanel = dp.perPanel + (dp.roofAdjustmentPerPanel[ht.roofType] ?? 0);
+    const flatAdj = ht.roofType === 'flat' && dp.flatAdjustmentPerPanel
+      ? (ht.orientation === 'E_W' ? dp.flatAdjustmentPerPanel.eastWest : dp.flatAdjustmentPerPanel.south)
+      : 0;
+    const perPanel = dp.perPanel + (dp.roofAdjustmentPerPanel[ht.roofType] ?? 0) + (flatAdj || 0);
     volumeDiscount = siteVolumeDiscount(totalPlots, settings);
     lines.unshift({
       description: `Solar PV system – ${ht.panelCount} panels`,

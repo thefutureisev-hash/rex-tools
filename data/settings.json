@@ -273,6 +273,10 @@
   "developerPricing": {
     "perUnit": 1500,
     "perPanel": 450,
+    "flatAdjustmentPerPanel": {
+      "eastWest": 25,
+      "south": 50
+    },
     "roofAdjustmentPerPanel": {
       "in_roof": 90
     },

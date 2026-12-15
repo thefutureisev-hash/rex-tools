@@ -85,11 +85,11 @@ describe('priceQuote', () => {
     }
   });
 
-  it('prices pitched and flat roofs the same, and adds the in-roof uplift', () => {
+  it('adds the flat-roof and in-roof uplifts to the pitched price', () => {
     const sell = (roofType: HouseTypeInput['roofType']) =>
-      priceQuote(quote([house({ roofType })]), catalog, settings).houseTypes[0].sellPerPlot;
-    expect(sell('pitched_tile')).toBe(sell('flat'));
-    expect(sell('in_roof')).toBe(sell('flat') + 8 * (settings.developerPricing.roofAdjustmentPerPanel.in_roof ?? 0));
+      priceQuote(quote([house({ roofType, orientation: 'S' })]), catalog, settings).houseTypes[0].sellPerPlot;
+    expect(sell('flat')).toBe(sell('pitched_tile') + 8 * settings.developerPricing.flatAdjustmentPerPanel!.south);
+    expect(sell('in_roof')).toBe(sell('pitched_tile') + 8 * (settings.developerPricing.roofAdjustmentPerPanel.in_roof ?? 0));
   });
 
   it('prices battery and scaffolding on top of the package', () => {
@@ -573,5 +573,11 @@ describe('flat-roof mounting', () => {
     const s = lines('S');
     expect(s.find((l) => /south-facing mounting/.test(l.description))!.cost).toBe(750);
     for (const ls of [ew, s]) expect(ls.find((l) => l.description === 'Ballast blocks')!.cost).toBeCloseTo(40 * settings.ballast.blockCost, 2);
+  });
+  it('adds £25 a panel to the price east/west and £50 south', () => {
+    const pkg = (roofType: HouseTypeInput['roofType'], orientation: HouseTypeInput['orientation']) =>
+      priceQuote(quote([house({ roofType, orientation, panelCount: 10, plots: 1 })]), catalog, plain).houseTypes[0].lines.find((l) => l.category === 'package')!.sell;
+    expect(pkg('flat', 'E_W') - pkg('pitched_tile', 'E_W')).toBe(250);
+    expect(pkg('flat', 'S') - pkg('pitched_tile', 'S')).toBe(500);
   });
 });

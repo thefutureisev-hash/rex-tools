@@ -39,7 +39,7 @@ describe('quote PDF', () => {
     const r = priceQuote(q, catalog, settings);
     expect(r.payments.map((p) => p.pct)).toEqual([60, 30, 10]);
     const data = developerPdfData(q, r, settings, catalog);
-    expect(data.sections[0].rows[0]).toMatchObject({ qty: 8, unit: 3350, amount: 26800 });
+    expect(data.sections[0].rows[0]).toMatchObject({ qty: 8, unit: 3500, amount: 28000 });
     expect(data.sections[0].scope.heading).toBe(`${r.houseTypes[0].kWp.toFixed(2)} kWp Solar PV system × 8`);
     expect(data.terms.payment).toContain('60/30/10%');
     expect(data.sections[0].scope.rows.modules[0]).toMatch(/or equivalent$/);
