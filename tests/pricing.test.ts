@@ -563,3 +563,15 @@ describe('EV charging on developer quotes', () => {
     expect(d.sections[0].vat).toBeCloseTo(r.options![0].result.ev!.result.vat, 2);
   });
 });
+
+describe('flat-roof mounting', () => {
+  const lines = (orientation: HouseTypeInput['orientation']) =>
+    priceQuote(quote([house({ roofType: 'flat', orientation, panelCount: 10 })]), catalog, settings).houseTypes[0].lines;
+  it('costs £50 a panel east/west and £75 south, with ballast on top', () => {
+    const ew = lines('E_W');
+    expect(ew.find((l) => /east\/west mounting/.test(l.description))!.cost).toBe(500);
+    const s = lines('S');
+    expect(s.find((l) => /south-facing mounting/.test(l.description))!.cost).toBe(750);
+    for (const ls of [ew, s]) expect(ls.find((l) => l.description === 'Ballast blocks')!.cost).toBeCloseTo(40 * settings.ballast.blockCost, 2);
+  });
+});

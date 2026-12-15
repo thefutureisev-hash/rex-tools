@@ -351,11 +351,14 @@ export function priceCommercialOption(
   // Insurance-backed guarantee: on the solar contract (EV charging aside), passed on at cost.
   // Its cost can be changed in the cost list (e.g. the provider's quote when over the limit).
   let ibg: CommercialOptionResult['ibg'] = null;
+  let ibgLine: Line | null = null;
+  let ibgExNet = 0;
   if (input.ibg && kWp > 0) {
     const ex = solarPrice + batteryPrice + (access?.price ?? 0) + extras.reduce((t, x) => t + (x.price || 0), 0);
     const exNet = o.priceOverride && o.priceOverride > 0
       ? o.priceOverride - (evIncluded?.subtotal ?? 0)
       : ex - (input.discount.type === 'percent' ? (ex * input.discount.value) / 100 : input.discount.value);
+    ibgExNet = exNet;
     const contractValue = round2(Math.max(0, exNet) * (1 + input.vatRate / 100));
     const ibgSettings = s.ibg ?? IBG_DEFAULT;
     const b = ibgFor(contractValue, ibgSettings);
@@ -363,6 +366,7 @@ export function priceCommercialOption(
     applyCostOverrides([line], o.costOverrides, settings);
     line.sell = 0;
     costLines.push(line);
+    ibgLine = line;
     ibg = { amount: round2(line.cost), contractValue, poa: b.poa };
     if (b.poa) {
       warnings.push(line.overridden
@@ -370,12 +374,12 @@ export function priceCommercialOption(
         : `IBG: the contract is over £${ibgSettings.poaOver.toLocaleString('en-GB')}, so the guarantee is price on application. Budgeted at ${ibgSettings.poaPct}% (£${ibg.amount.toLocaleString('en-GB')}); get the provider's quote and enter it in the cost list.`);
     }
   }
-  const ibgPrice = ibg?.amount ?? 0;
+  let ibgPrice = ibg?.amount ?? 0;
 
-  const cost = round2(
+  let cost = round2(
     costLines.reduce((t, l) => t + l.cost, 0) + extras.reduce((t, x) => t + (x.cost || 0), 0),
   );
-  const contingency = round2((cost * s.contingencyPct) / 100);
+  let contingency = round2((cost * s.contingencyPct) / 100);
 
   const solarSum = () => solarPrice + batteryPrice + (access?.price ?? 0) + extras.reduce((t, x) => t + (x.price || 0), 0) + ibgPrice;
   const sum = () => solarSum() + (evIncluded?.subtotal ?? 0);
@@ -396,6 +400,17 @@ export function priceCommercialOption(
       topUp = roundUp((needNet - netNow) / (1 - pct), s.rounding);
       solarPrice += topUp;
       warnings.push(`Internal: below the minimum profit (£${s.minProfit.toLocaleString('en-GB')} or ${s.minProfitPct}% of the price) at the standard rate, so £${topUp.toLocaleString('en-GB')} has been added to the solar price.`);
+      // The guarantee covers the contract as quoted, so it is worked out again with the top-up in it
+      if (ibg && ibgLine && !ibgLine.overridden) {
+        const contractValue = round2(Math.max(0, ibgExNet + topUp * (1 - pct)) * (1 + input.vatRate / 100));
+        const b = ibgFor(contractValue, s.ibg ?? IBG_DEFAULT);
+        const delta = round2(b.amount - ibg.amount);
+        ibg = { amount: b.amount, contractValue, poa: b.poa };
+        ibgLine.unitCost = ibgLine.cost = b.amount;
+        ibgPrice = b.amount;
+        cost = round2(cost + delta);
+        contingency = round2((cost * s.contingencyPct) / 100);
+      }
     }
   }
 

@@ -25,7 +25,7 @@
       "perArray": 70
     },
     "flat": {
-      "perPanel": 42.0,
+      "perPanel": 75,
       "perArray": 15
     },
     "metal": {
@@ -33,7 +33,7 @@
       "perArray": 10
     }
   },
-  "flatEastWestPerPanel": 24.75,
+  "flatEastWestPerPanel": 50,
   "ballast": {
     "blockCost": 2.57,
     "blocksPerPanelSouth": 4,

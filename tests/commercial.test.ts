@@ -342,8 +342,10 @@ describe('insurance-backed guarantee (domestic clients)', () => {
   });
 
   it('adds a line at cost on each option, on the contract value incl. VAT, without cutting profit', () => {
-    const plain = priceCommercial(quote([option(), option({ id: 'b', name: 'Option B', panelCount: 30 })], { vatRate: 0 }), catalog, settings);
-    const r = priceCommercial(quote([option(), option({ id: 'b', name: 'Option B', panelCount: 30 })], { vatRate: 0, ibg: true }), catalog, settings);
+    // No minimum-profit top-up here, so the price with and without the guarantee can be compared directly
+    const noFloor: Settings = { ...settings, commercial: { ...cs, minProfit: 0, minProfitPct: 0 } };
+    const plain = priceCommercial(quote([option(), option({ id: 'b', name: 'Option B', panelCount: 30 })], { vatRate: 0 }), catalog, noFloor);
+    const r = priceCommercial(quote([option(), option({ id: 'b', name: 'Option B', panelCount: 30 })], { vatRate: 0, ibg: true }), catalog, noFloor);
     r.options.forEach((o, i) => {
       const before = plain.options[i];
       expect(o.ibg!.contractValue).toBe(before.net);
@@ -356,6 +358,14 @@ describe('insurance-backed guarantee (domestic clients)', () => {
     });
     const vat = priceCommercial(quote([option()], { vatRate: 20, ibg: true }), catalog, settings).options[0];
     expect(vat.ibg!.contractValue).toBeCloseTo((vat.net - vat.ibg!.amount) * 1.2, 1);
+  });
+
+  it('includes a minimum-profit top-up in the contract value it covers', () => {
+    const tight: Settings = { ...settings, commercial: { ...cs, minProfit: 20000 } };
+    const o = priceCommercial(quote([option()], { vatRate: 0, ibg: true }), catalog, tight).options[0];
+    expect(o.topUp).toBeGreaterThan(0);
+    expect(o.ibg!.contractValue).toBeCloseTo(o.net - o.ibg!.amount, 2);
+    expect(o.costLines.find((l) => l.key === 'ibg')!.cost).toBe(o.ibg!.amount);
   });
 
   it('flags contracts over £50k as price on application, and uses a cost entered for it', () => {
