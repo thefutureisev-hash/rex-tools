@@ -78,6 +78,14 @@ export const splitLabel = (parts: { orientation: Orientation; panels: number }[]
   `${parts.map((x) => `${x.panels} ${ORIENTATION_LABELS[x.orientation].toLowerCase()}`).join(', ')} facing`;
 
 
+/** 100 m reels of DC cable for one system: one per panelsPerDcReel panels, or enough for the run typed in, whichever is more */
+export function dcCableReels(panels: number, metres: number | undefined, settings: Settings): number {
+  const per = settings.electrical.panelsPerDcReel ?? 0;
+  const byPanels = per > 0 ? Math.ceil(Math.max(0, panels) / per) : 0;
+  const byRun = Math.ceil(Math.max(settings.electrical.minDcCableMetres ?? 0, metres || 0) / 100);
+  return Math.max(byPanels, byRun);
+}
+
 function line(
   settings: Settings,
   category: LineCategory,
@@ -276,10 +284,9 @@ export function priceHouseType(
 
   // Electrical (to the AC isolator; anything further is entered as an extra)
   if (ht.panelCount > 0) {
-    // DC cable: never less than the minimum run (default 100 m per unit)
-    const minCable = settings.electrical.minDcCableMetres ?? 0;
-    const cable = Math.max(minCable, ht.dcCableMetres || 0);
-    if (cable > 0) lines.push(line(settings, 'electrical', 'DC solar cable (m)', cable, settings.electrical.dcCablePer100m / 100, undefined, 'dc-cable'));
+    // DC cable, bought in whole 100 m reels: one reel per so many panels, or the run typed in if longer
+    const reels = dcCableReels(ht.panelCount, ht.dcCableMetres, settings);
+    if (reels > 0) lines.push(line(settings, 'electrical', `DC solar cable – ${reels} × 100 m reel${reels === 1 ? '' : 's'}`, reels, settings.electrical.dcCablePer100m, undefined, 'dc-cable'));
     lines.push(line(settings, 'electrical', 'DC isolator, generation meter, AC isolator & cabling', 1, settings.electrical.fixedPerPlot, undefined, 'electrical'));
   }
 

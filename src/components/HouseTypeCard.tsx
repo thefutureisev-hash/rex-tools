@@ -95,8 +95,8 @@ export function HouseTypeCard({ value, products, result, onChange, onRemove, onD
         </label>
         <DirectionSplitEditor className="span2" orientation={value.orientation} panels={value.panelCount} value={value.split} onChange={(v) => set('split', v)} settings={settings ?? null} />
 
-        <label>DC cable per plot (m, min 100)
-          <input type="number" min={100} value={value.dcCableMetres || ''} placeholder="100 (minimum)" onChange={(e) => set('dcCableMetres', +e.target.value)}
+        <label title="Bought in 100 m reels: one reel per 10 panels, or enough for a longer run typed here">DC cable per plot (m, longer runs only)
+          <input type="number" min={100} value={value.dcCableMetres || ''} placeholder="auto" onChange={(e) => set('dcCableMetres', +e.target.value)}
             onBlur={() => { if ((value.dcCableMetres || 0) < 100) set('dcCableMetres', 100); }} />
         </label>
         <label>Scaffolding per plot (£ cost)

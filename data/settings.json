@@ -100,7 +100,8 @@
   },
   "electrical": {
     "fixedPerPlot": 100,
-    "dcCablePer100m": 84.15,
+    "dcCablePer100m": 120,
+    "panelsPerDcReel": 10,
     "minDcCableMetres": 100
   },
   "perPlotCosts": [],

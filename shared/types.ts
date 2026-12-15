@@ -231,7 +231,10 @@ export interface Settings {
   electrical: {
     /** DC isolator, generation meter, AC isolator and cabling, per plot */
     fixedPerPlot: number;
+    /** Price of a 100 m reel of DC cable */
     dcCablePer100m: number;
+    /** One reel for every this many panels (0 = by the metres typed in only) */
+    panelsPerDcReel?: number;
     /** Every unit is costed with at least this much DC cable */
     minDcCableMetres: number;
   };

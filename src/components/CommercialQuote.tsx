@@ -487,8 +487,8 @@ function OptionCard({ value, first, products, used, result, image, onImage, onCh
         <label>Arrays (roof areas)
           <input type="number" min={1} value={value.arrays} onChange={(e) => set('arrays', Math.max(1, +e.target.value))} />
         </label>
-        <label>DC cable (m, min 100)
-          <input type="number" min={100} value={value.dcCableMetres || ''} placeholder="100 (minimum)" onChange={(e) => set('dcCableMetres', +e.target.value)}
+        <label title="Bought in 100 m reels: one reel per 10 panels, or enough for a longer run typed here">DC cable (m, longer runs only)
+          <input type="number" min={100} value={value.dcCableMetres || ''} placeholder="auto" onChange={(e) => set('dcCableMetres', +e.target.value)}
             onBlur={() => { if ((value.dcCableMetres || 0) < 100) set('dcCableMetres', 100); }} />
         </label>
         <label className="span2">Battery

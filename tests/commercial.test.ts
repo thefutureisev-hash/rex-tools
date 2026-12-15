@@ -159,8 +159,10 @@ describe('EV charging on solar quotes, and options in addition', () => {
   const evOn = { pricing: 'standard' as const, mode: 'included' as const, chargerId: 'easee-7', qty: 1, lines: [] };
 
   it('adds EV charging to the total with its own 20% VAT, the solar keeping its rate', () => {
-    const r0 = priceCommercial(quote([option()], { vatRate: 0 }), catalog, settings).options[0];
-    const r = priceCommercial(quote([option()], { vatRate: 0, ev: evOn }), catalog, settings).options[0];
+    // No minimum-profit top-up, so the solar price is the same with and without EV
+    const noFloor: Settings = { ...settings, commercial: { ...cs, minProfit: 0, minProfitPct: 0 } };
+    const r0 = priceCommercial(quote([option()], { vatRate: 0 }), catalog, noFloor).options[0];
+    const r = priceCommercial(quote([option()], { vatRate: 0, ev: evOn }), catalog, noFloor).options[0];
     expect(r.net).toBeCloseTo(r0.net + 955, 2);
     expect(r.vat).toBeCloseTo(955 * 0.2, 2);
     expect(r.vatLines.map((v) => v.label)).toEqual(['VAT 0% (solar)', 'VAT 20% (EV charging)']);
