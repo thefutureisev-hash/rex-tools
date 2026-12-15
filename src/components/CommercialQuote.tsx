@@ -7,7 +7,7 @@ import { PriceOverrideField } from './PriceOverrideField';
 import { makePriceLock } from '../../shared/types';
 import { PriceLockBanner } from './PriceLockBanner';
 import { customSku, isCustomSku } from '../../shared/custom';
-import { choose, MANUAL, ManualFields, ProductOptions, selectValue } from './ManualProduct';
+import { choose, InverterOptions, MANUAL, ManualFields, ProductOptions, selectValue } from './ManualProduct';
 import { useQuoteNumber } from '../reference';
 import { makeQuotePdf } from '../pdf';
 import { ScopeNotes } from './ScopeNotes';
@@ -180,6 +180,7 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
             value={o}
             used={used}
             settings={settings}
+            phase={q.phase}
             first={i === 0}
             products={products}
             result={result?.options.find((r) => r.id === o.id)}
@@ -412,8 +413,10 @@ function OptionResult({ r, internal, onOverride }: { r: CommercialOptionResult; 
   );
 }
 
-function OptionCard({ value, first, products, used, result, image, onImage, onChange, onRemove, onDuplicate, settings }: {
+function OptionCard({ value, first, products, used, result, image, onImage, onChange, onRemove, onDuplicate, settings, phase }: {
   settings: Settings | null;
+  /** The site's supply */
+  phase: 1 | 3;
   /** Products picked in this quote's options, listed first */
   used: { panel: Set<string>; inverter: Set<string>; battery: Set<string> };
   value: CommercialOptionInput;
@@ -526,7 +529,9 @@ function OptionCard({ value, first, products, used, result, image, onImage, onCh
           <SearchSelect value={selectValue(value.inverterSku)} disabled={battery?.category === 'bundle'} onChange={(e) => onChange(choose(value, value.id, 'inverter', e.target.value, 'inverterSku'))}>
             <option value="">Auto-select</option>
             <option value={MANUAL}>Enter manually…</option>
-            <ProductOptions items={inverters} used={used.inverter} label="All inverters" render={(p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>} />
+            <InverterOptions items={inverters} used={used.inverter} kWp={kWp} phase={phase} hybrid={battery?.category === 'battery'}
+              maxRatio={value.orientation === 'E_W' ? settings?.maxDcAcRatio.E_W ?? 1.5 : settings?.maxDcAcRatio.default ?? 1.3}
+              render={(p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>} />
           </SearchSelect>
         </label>
         {isCustomSku(value.inverterSku) && <ManualFields kind="inverter" custom={value.custom} onChange={(c) => set('custom', c)} />}

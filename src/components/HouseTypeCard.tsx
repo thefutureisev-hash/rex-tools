@@ -1,7 +1,7 @@
 import { SearchSelect } from './SearchSelect';
 import { DirectionSplitEditor } from './DirectionSplit';
 import { isCustomSku } from '../../shared/custom';
-import { choose, MANUAL, ManualFields, ProductOptions, selectValue } from './ManualProduct';
+import { choose, InverterOptions, MANUAL, ManualFields, ProductOptions, selectValue } from './ManualProduct';
 import { optionKey, ORIENTATION_LABELS, ROOF_LABELS } from '../../shared/pricing';
 import type { AcConnection, HouseTypeInput, HouseTypeResult, Orientation, Product, RoofType, Settings } from '../../shared/types';
 import { num, supplierLabel } from '../api';
@@ -15,7 +15,7 @@ interface Props {
   onDuplicate: () => void;
   /** Products picked in this quote's house types, listed first */
   used: { panel: Set<string>; inverter: Set<string>; battery: Set<string> };
-  settings?: Pick<Settings, 'specificYield'> | null;
+  settings?: Pick<Settings, 'specificYield' | 'maxDcAcRatio'> | null;
 }
 
 const gbp = (n: number) => `£${n.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -33,6 +33,12 @@ export function HouseTypeCard({ value, products, result, onChange, onRemove, onD
   const bundles = products
     .filter((p) => p.category === 'bundle' && (p.phase === value.phase || p.sku === value.batterySku))
     .sort(by((p) => (p.acKw ?? 0) * 1e4 + (p.capacityKwh ?? 0)));
+
+  const panel = products.find((p) => p.sku === value.panelSku);
+  const watts = isCustomSku(value.panelSku) ? value.custom?.panel?.watts ?? 0 : panel?.watts ?? 0;
+  const kWp = (watts * value.panelCount) / 1000;
+  const maxRatio = value.orientation === 'E_W' ? settings?.maxDcAcRatio?.E_W ?? 1.5 : settings?.maxDcAcRatio?.default ?? 1.3;
+  const needsHybrid = products.find((p) => p.sku === value.batterySku)?.category === 'battery';
 
   return (
     <section className="card">
@@ -140,7 +146,8 @@ export function HouseTypeCard({ value, products, result, onChange, onRemove, onD
           >
             <option value="">Auto-select</option>
             <option value={MANUAL}>Enter manually…</option>
-            <ProductOptions items={inverters} used={used.inverter} label="All inverters" render={(p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>} />
+            <InverterOptions items={inverters} used={used.inverter} kWp={kWp} phase={value.phase} maxRatio={maxRatio} hybrid={needsHybrid}
+              render={(p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({gbp(p.costPrice)}){sup(p)}</option>} />
           </SearchSelect>
         </label>
         {isCustomSku(value.inverterSku) && <ManualFields kind="inverter" custom={value.custom} onChange={(c) => set('custom', c)} />}

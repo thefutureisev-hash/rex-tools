@@ -69,3 +69,42 @@ export function ProductOptions<P extends { sku: string }>({ items, used, label, 
     </>
   );
 }
+
+/**
+ * Inverters grouped for picking: the ones that fit the array on the right phase first
+ * (smallest that fits at the top), then any already used in the quote, then the same
+ * phase in other sizes and the other phase, each by how close the size is.
+ */
+export function InverterOptions<P extends { sku: string; acKw?: number | null; maxDcKw?: number | null; phase?: number | null; hybrid?: boolean | null; costPrice: number }>({
+  items, used, kWp, phase, maxRatio, hybrid, render,
+}: {
+  items: P[];
+  used: Set<string>;
+  kWp: number;
+  phase: 1 | 3;
+  /** Max DC:AC ratio allowed for this array */
+  maxRatio: number;
+  /** A battery is fitted, so a hybrid is needed */
+  hybrid?: boolean;
+  render: (p: P) => React.ReactNode;
+}) {
+  const ac = (p: P) => p.acKw ?? 0;
+  const fits = (p: P) => p.phase === phase && ac(p) * maxRatio >= kWp && (p.maxDcKw ?? 0) >= kWp && (!hybrid || !!p.hybrid);
+  const target = kWp / maxRatio;
+  const near = (a: P, b: P) => Math.abs(ac(a) - kWp) - Math.abs(ac(b) - kWp) || a.costPrice - b.costPrice;
+  const best = kWp > 0 ? items.filter(fits).sort((a, b) => ac(a) - ac(b) || a.costPrice - b.costPrice) : [];
+  const taken = new Set(best.map((p) => p.sku));
+  const usedRest = items.filter((p) => used.has(p.sku) && !taken.has(p.sku));
+  for (const p of usedRest) taken.add(p.sku);
+  const samePhase = items.filter((p) => !taken.has(p.sku) && p.phase === phase).sort(near);
+  const other = items.filter((p) => !taken.has(p.sku) && p.phase !== phase).sort(near);
+  const kw = kWp.toFixed(2);
+  return (
+    <>
+      {best.length > 0 && <optgroup label={`Best match: ${phase === 3 ? 'three' : 'single'}-phase${hybrid ? ' hybrid' : ''}, fits ${kw} kWp (from ${target.toFixed(1)} kW AC)`}>{best.map(render)}</optgroup>}
+      {usedRest.length > 0 && <optgroup label="Used in this quote">{usedRest.map(render)}</optgroup>}
+      {samePhase.length > 0 && <optgroup label={`${phase === 3 ? 'Three' : 'Single'}-phase, other sizes (closest first)`}>{samePhase.map(render)}</optgroup>}
+      {other.length > 0 && <optgroup label={`${phase === 3 ? 'Single' : 'Three'}-phase (closest first)`}>{other.map(render)}</optgroup>}
+    </>
+  );
+}
