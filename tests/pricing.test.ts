@@ -581,3 +581,17 @@ describe('flat-roof mounting', () => {
     expect(pkg('flat', 'S') - pkg('pitched_tile', 'S')).toBe(500);
   });
 });
+
+describe('developer options from house type names', () => {
+  it('reads the option letter from a name like "Option B – …" unless one is chosen', () => {
+    const r = priceQuote(quote([house({ id: 'a', name: 'Option A – 6 kWp base', plots: 1 }), house({ id: 'b', name: 'Option B – 13 kWp alternative', plots: 1, panelCount: 28 })]), catalog, settings);
+    expect(r.options?.map((o) => o.name)).toEqual(['Option A', 'Option B']);
+    expect(r.options![1].result.totals.plots).toBe(1);
+    const chosen = priceQuote(quote([house({ id: 'a', plots: 1 }), house({ id: 'b', name: 'Option B', plots: 1, option: 'A' })]), catalog, settings);
+    expect(chosen.options).toBeUndefined();
+  });
+  it('warns when an option has no plots', () => {
+    const r = priceQuote(quote([house({ id: 'a', plots: 1 }), house({ id: 'b', name: 'Option B', plots: 0 })]), catalog, settings);
+    expect(r.warnings).toContain('Option B has no plots, so it is priced at £0: set its number of plots.');
+  });
+});

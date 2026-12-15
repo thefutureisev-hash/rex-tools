@@ -2,7 +2,7 @@ import { SearchSelect } from './SearchSelect';
 import { DirectionSplitEditor } from './DirectionSplit';
 import { isCustomSku } from '../../shared/custom';
 import { choose, MANUAL, ManualFields, ProductOptions, selectValue } from './ManualProduct';
-import { ORIENTATION_LABELS, ROOF_LABELS } from '../../shared/pricing';
+import { optionKey, ORIENTATION_LABELS, ROOF_LABELS } from '../../shared/pricing';
 import type { AcConnection, HouseTypeInput, HouseTypeResult, Orientation, Product, RoofType, Settings } from '../../shared/types';
 import { num, supplierLabel } from '../api';
 
@@ -46,7 +46,7 @@ export function HouseTypeCard({ value, products, result, onChange, onRemove, onD
         <div className="card-actions">
           <label className="inline option-pick" title="House types in the same option are added together; different options are alternatives, each with its own total">
             Option
-            <select value={value.option?.trim().toUpperCase() || 'A'} onChange={(e) => set('option', e.target.value)}>
+            <select value={optionKey(value)} onChange={(e) => set('option', e.target.value)}>
               {'ABCDEF'.split('').map((l) => <option key={l} value={l}>{l}</option>)}
             </select>
           </label>

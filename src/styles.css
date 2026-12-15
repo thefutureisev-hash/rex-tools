@@ -84,6 +84,7 @@ label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color:
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
 .warn { background: var(--warn-bg); color: var(--warn); font-size: 12px; padding: 6px 10px; border-radius: 6px; margin: 8px 0 0; }
+.warn-inline { color: var(--warn); margin: 4px 0 0; }
 .error { background: var(--bad-bg); color: var(--bad); padding: 10px 24px; margin: 0; }
 
 .results { position: sticky; top: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; max-height: calc(100vh - 32px); overflow: auto; }

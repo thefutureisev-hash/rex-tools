@@ -354,6 +354,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
         </div>
 
         <Results
+          onSetPlots={(id, plots) => setQuote((q) => ({ ...q, houseTypes: q.houseTypes.map((h) => (h.id === id ? { ...h, plots } : h)) }))}
           pdfButton={
             <>
             <SaveBar saving={devSaving} watch={quote} disabled={!result} content={async () => {

@@ -388,7 +388,9 @@ export function priceHouseType(
 export const MIN_PANELS = 2;
 export const effectivePanels = (n: number) => Math.max(MIN_PANELS, Math.round(n || 0));
 
-export const optionKey = (h: { option?: string }) => (h.option?.trim().toUpperCase() || 'A');
+/** The option a house type is in: as chosen, else from a name like "Option B – …", else A */
+export const optionKey = (h: { option?: string; name?: string }) =>
+  h.option?.trim().toUpperCase() || /^\s*option\s+([a-f])\b/i.exec(h.name ?? '')?.[1].toUpperCase() || 'A';
 
 /**
  * Prices a developer quote. When its house types are split into options (A, B…), each option is
@@ -406,6 +408,7 @@ export function priceQuote(rawInput: QuoteInput, rawCatalog: Catalog, settings: 
   const first = options[0].result;
   const warnings = [...new Set(options.flatMap((o) => o.result.warnings.map((w) => (/^(Prices|The supplier|EV charging)/.test(w) ? w : `${o.name}: ${w}`))))];
   if (rawInput.priceOverride) warnings.push(`The final price typed in applies to ${options[0].name} only.`);
+  for (const o of options) if (!o.result.totals.plots) warnings.push(`${o.name} has no plots, so it is priced at £0: set its number of plots.`);
   return {
     ...first,
     options,

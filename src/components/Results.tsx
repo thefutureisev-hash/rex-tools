@@ -46,9 +46,11 @@ interface Props {
   pdfButton?: ReactNode;
   /** Override a cost line of a house type (per plot) */
   onOverride?: (houseTypeId: string, key: string, v: number | null) => void;
+  /** Set a house type's number of plots (e.g. an alternative left at 0) */
+  onSetPlots?: (houseTypeId: string, plots: number) => void;
 }
 
-export function Results({ result: full, catalog, onRefresh, onUpload, uploading, canUpload, pdfButton, onOverride }: Props) {
+export function Results({ result: full, catalog, onRefresh, onUpload, uploading, canUpload, pdfButton, onOverride, onSetPlots }: Props) {
   const [internal, setInternal] = useState(true);
   const [open, setOpen] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
@@ -125,6 +127,12 @@ export function Results({ result: full, catalog, onRefresh, onUpload, uploading,
             </>
           )}
           <div className="ht-total"><span>{h.plots} plots</span><span>{money(h.sellTotal)}</span></div>
+          {h.plots === 0 && (
+            <p className="small warn-inline">
+              No plots, so it isn't priced{options.length < 2 ? ' or in the total. For an alternative, set its Option letter on the house type' : ''}.
+              {onSetPlots && <> <button type="button" className="link" onClick={() => onSetPlots(h.id, 1)}>Set to 1 plot</button></>}
+            </p>
+          )}
         </div>
       ))}
 
