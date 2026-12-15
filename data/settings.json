@@ -278,6 +278,8 @@
       "south": 50
     },
     "roofAdjustmentPerPanel": {
+      "pitched_tile": 14,
+      "metal": 28,
       "in_roof": 90
     },
     "contingencyPct": 10,
