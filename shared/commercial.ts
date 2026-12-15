@@ -53,7 +53,25 @@ export interface CommercialSettings {
   paymentSchedule: PaymentStage[];
   extrasPresets: { description: string; cost: number; price: number }[];
   pdf: { notes: string[] };
+  /** Insurance-backed guarantee for domestic clients (see ibgFor); defaults to IBG_DEFAULT */
+  ibg?: IbgSettings;
 }
+
+/**
+ * Insurance-backed guarantee (IBG), domestic solar PV (incl. battery): about 1.1% of the contract value,
+ * insurance premium tax included, one-off per install, with a minimum. Over the MCS-size contract limit
+ * it's price on application: budgeted at a higher rate until the provider quotes.
+ */
+export interface IbgSettings { pct: number; min: number; poaOver: number; poaPct: number }
+export const IBG_DEFAULT: IbgSettings = { pct: 1.1, min: 110, poaOver: 50000, poaPct: 1.5 };
+
+/** IBG for a contract value (what the client pays, incl. VAT): MAX(minimum, value × rate); over the limit, a budget at the higher rate */
+export function ibgFor(contractValue: number, s: IbgSettings = IBG_DEFAULT): { amount: number; poa: boolean } {
+  const poa = contractValue > s.poaOver;
+  return { amount: Math.round(Math.max(s.min, (Math.max(0, contractValue) * (poa ? s.poaPct : s.pct)) / 100)), poa };
+}
+
+export const IBG_ROW = 'Insurance-backed guarantee (IBG)';
 
 export interface CommercialExtra { id: string; description: string; cost: number; price: number }
 
@@ -150,9 +168,14 @@ export interface CommercialInput {
   paymentSchedule?: PaymentStage[] | null;
   /** EV charging on the quote: added to every main option, included or as an optional extra */
   ev?: EvAddOn | null;
+  /**
+   * Domestic client (large residential priced here): add an insurance-backed guarantee to every option,
+   * at cost, as its own line. Off for business clients unless their contract asks for one.
+   */
+  ibg?: boolean;
 }
 
-export interface CommercialRow { description: string; detail?: string; amount: number; qty?: number; unit?: number; ev?: boolean }
+export interface CommercialRow { description: string; detail?: string; amount: number; qty?: number; unit?: number; ev?: boolean; ibg?: boolean }
 
 export interface CommercialOptionResult {
   id: string;
@@ -169,6 +192,8 @@ export interface CommercialOptionResult {
   batteryKwh: number;
   /** £ per kWp the solar was priced at (before any top-up) */
   ratePerKwp: number;
+  /** The insurance-backed guarantee on this option, if added; poa = over the limit, budget only */
+  ibg: { amount: number; contractValue: number; poa: boolean } | null;
   /** Customer-facing lines */
   rows: CommercialRow[];
   subtotal: number;
@@ -323,12 +348,36 @@ export function priceCommercialOption(
     }
   }
 
+  // Insurance-backed guarantee: on the solar contract (EV charging aside), passed on at cost.
+  // Its cost can be changed in the cost list (e.g. the provider's quote when over the limit).
+  let ibg: CommercialOptionResult['ibg'] = null;
+  if (input.ibg && kWp > 0) {
+    const ex = solarPrice + batteryPrice + (access?.price ?? 0) + extras.reduce((t, x) => t + (x.price || 0), 0);
+    const exNet = o.priceOverride && o.priceOverride > 0
+      ? o.priceOverride - (evIncluded?.subtotal ?? 0)
+      : ex - (input.discount.type === 'percent' ? (ex * input.discount.value) / 100 : input.discount.value);
+    const contractValue = round2(Math.max(0, exNet) * (1 + input.vatRate / 100));
+    const ibgSettings = s.ibg ?? IBG_DEFAULT;
+    const b = ibgFor(contractValue, ibgSettings);
+    const line: Line = { description: IBG_ROW, category: 'extras', qty: 1, unitCost: b.amount, cost: b.amount, sell: 0, key: 'ibg' };
+    applyCostOverrides([line], o.costOverrides, settings);
+    line.sell = 0;
+    costLines.push(line);
+    ibg = { amount: round2(line.cost), contractValue, poa: b.poa };
+    if (b.poa) {
+      warnings.push(line.overridden
+        ? `IBG: the contract is over £${ibgSettings.poaOver.toLocaleString('en-GB')}, price on application; the cost entered (£${ibg.amount.toLocaleString('en-GB')}) is used.`
+        : `IBG: the contract is over £${ibgSettings.poaOver.toLocaleString('en-GB')}, so the guarantee is price on application. Budgeted at ${ibgSettings.poaPct}% (£${ibg.amount.toLocaleString('en-GB')}); get the provider's quote and enter it in the cost list.`);
+    }
+  }
+  const ibgPrice = ibg?.amount ?? 0;
+
   const cost = round2(
     costLines.reduce((t, l) => t + l.cost, 0) + extras.reduce((t, x) => t + (x.cost || 0), 0),
   );
   const contingency = round2((cost * s.contingencyPct) / 100);
 
-  const solarSum = () => solarPrice + batteryPrice + (access?.price ?? 0) + extras.reduce((t, x) => t + (x.price || 0), 0);
+  const solarSum = () => solarPrice + batteryPrice + (access?.price ?? 0) + extras.reduce((t, x) => t + (x.price || 0), 0) + ibgPrice;
   const sum = () => solarSum() + (evIncluded?.subtotal ?? 0);
   const discountOf = (sub: number) =>
     round2(Math.min(sub, input.discount.type === 'percent' ? (sub * input.discount.value) / 100 : input.discount.value));
@@ -367,13 +416,23 @@ export function priceCommercialOption(
   }
   if (access) rows.push({ description: input.access.description || 'Scaffolding / access', amount: access.price });
   for (const x of extras) rows.push({ description: x.description || 'Additional works', amount: round2(x.price || 0) });
+  if (ibg) {
+    rows.push({
+      description: IBG_ROW, ibg: true, amount: ibgPrice,
+      detail: 'Insures the deposit and the workmanship warranty if the installer can no longer honour them; insurance premium tax included',
+    });
+  }
   for (const r of evIncluded?.rows ?? []) rows.push({ ...r, ev: true });
 
   // A final price typed in replaces the calculated one (and any discount)
   let mainSub = round2(solarSum());
   let evSub = evIncluded?.subtotal ?? 0;
   if (override) {
-    rows = scaleLinesTo(rows, override);
+    // The guarantee stays at its cost; the other lines make up the rest
+    const fixed = rows.filter((r) => r.ibg);
+    const at = rows.findIndex((r) => r.ibg);
+    const scaled = scaleLinesTo(rows.filter((r) => !r.ibg), round2(override - ibgPrice));
+    rows = at < 0 ? scaled : [...scaled.slice(0, at), ...fixed, ...scaled.slice(at)];
     evSub = round2(rows.filter((r) => r.ev).reduce((t, r) => t + r.amount, 0));
     mainSub = round2(rows.filter((r) => !r.ev).reduce((t, r) => t + r.amount, 0));
   }
@@ -455,7 +514,7 @@ export function priceCommercialOption(
 
   return {
     id: o.id, name: o.name, relation: isAddition ? 'addition' : 'alternative', kWp, panelCount: o.panelCount, panel, inverter, battery, batteryQty,
-    batteryExtension, batteryKwh, ratePerKwp,
+    batteryExtension, batteryKwh, ratePerKwp, ibg,
     rows, subtotal, discount, net, vat, vatLines, gross, payments, ev, optional,
     costLines, cost, contingency, profit, profitPct: net > 0 ? round2((profit / net) * 100) : 0, topUp,
     savings, upgrade,
