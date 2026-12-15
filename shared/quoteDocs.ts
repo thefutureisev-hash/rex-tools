@@ -166,6 +166,22 @@ export function developerPdfData(
   };
 }
 
+/** EV charging on a developer quote: its rows on the cost summary and a one-line summary for the scope */
+function developerEv(result: QuoteResult) {
+  const ev = result.ev;
+  if (!ev || !ev.result.chargers) return null;
+  const r = ev.result;
+  const chargers = r.chargerLines.filter((l) => l.charger);
+  const short = `${chargers.map((l) => `${l.qty} × ${l.charger!.brand} ${l.charger!.power} kW`).join(', ') || r.chargers} smart charger${r.chargers === 1 ? '' : 's'}`;
+  const summary = `${short}, supplied and installed`;
+  const nChargerRows = chargers.length;
+  const rows: QuoteSection['rows'] = r.lines.map((l, i) => ({
+    ...l,
+    description: i < nChargerRows ? `EV charger: ${l.description}` : /^(Installation|Groundworks)/.test(l.description) ? `EV ${l.description.charAt(0).toLowerCase()}${l.description.slice(1)}` : `EV charging: ${l.description}`,
+  }));
+  return { ev, rows, summary, short };
+}
+
 function developerOne(
   rawInput: QuoteInput, result: QuoteResult, settings: Settings, catalog: Catalog, layoutImage?: Image, date = new Date(),
 ): QuotePdfData {
@@ -193,6 +209,16 @@ function developerOne(
   for (const l of result.projectLines) {
     rows.push({ description: l.description, qty: l.qty, unit: l.qty ? Math.round((l.sell / l.qty) * 100) / 100 : l.sell, amount: l.sell });
   }
+  const ev = developerEv(result);
+  const evIncluded = ev?.ev.mode === 'included' ? ev : null;
+  if (evIncluded) rows.push(...evIncluded.rows);
+  const solarVat = round2(t.vat - (evIncluded?.ev.result.vat ?? 0));
+  const vatLines = evIncluded && evIncluded.ev.vatRate !== input.vatRate
+    ? [{ label: `VAT ${input.vatRate}% (solar)`, amount: solarVat }, { label: `VAT ${evIncluded.ev.vatRate}% (EV charging)`, amount: evIncluded.ev.result.vat }]
+    : undefined;
+  const optional = ev?.ev.mode === 'optional'
+    ? [{ description: `Optional: EV charging, ${ev.short}`, amount: ev.ev.result.net, vat: ev.ev.result.vat, total: ev.ev.result.gross, ev: true }]
+    : undefined;
 
   const panels = inputs.map((ht) => bySku.get(ht.panelSku));
   const watts = uniq(panels.map((p) => p?.watts ?? 0));
@@ -224,7 +250,7 @@ function developerOne(
       : ['Not included', ''],
     included: [
       'PV equipment, mounting, DC cabling, isolators and generation meter',
-      `Installation, testing, commissioning and handover${mcs ? ', MCS certification' : ''}`,
+      `Installation, testing, commissioning and handover${mcs ? ', MCS certification' : ''}${ev ? (ev.ev.mode === 'included' ? `; EV charging: ${ev.summary}` : `; optional extra: EV charging (${ev.summary}), priced separately`) : ''}`,
     ],
     electrical: (() => {
       const kinds = uniq(inputs.map((ht) => ht.acConnection ?? 'contractor'));
@@ -249,8 +275,8 @@ function developerOne(
     sections: [{
     scope: {
       heading: single
-        ? `${num(houseTypes[0]?.kWp ?? 0, 2)} kWp Solar PV system × ${houseTypes[0]?.plots ?? 0}`
-        : `Solar PV for ${t.plots} units (${num(t.kWp, 2)} kWp in total)`,
+        ? `${num(houseTypes[0]?.kWp ?? 0, 2)} kWp Solar PV system × ${houseTypes[0]?.plots ?? 0}${evIncluded ? ' with EV charging' : ''}`
+        : `Solar PV for ${t.plots} units (${num(t.kWp, 2)} kWp in total)${evIncluded ? ' with EV charging' : ''}`,
       rows: scopeRows,
       footnote: 'subject to site survey, roof condition, final layout and DNO acceptance.',
     },
@@ -266,8 +292,10 @@ function developerOne(
     discount: t.discount,
     vatRate: input.vatRate,
     vat: t.vat,
+    vatLines,
     total: t.gross,
     payments: result.payments,
+    optional,
     }],
     notes: commonNotes(input.vatRate, settings, date, settings.pdf.developer.notes),
     terms: {
@@ -882,7 +910,11 @@ function developerTextOne(input: QuoteInput, result: QuoteResult, settings: Sett
     out.push(`- ${h.name || 'House type'} × ${h.plots} ${h.plots === 1 ? 'unit' : 'units'}: ${row?.detail ?? ''}`);
   });
   out.push(`Total: ${num(t.plots)} ${t.plots === 1 ? "unit" : "units"}, ${num(t.kWp, 2)} kWp`);
-  const project = result.projectLines.map((l) => l.description).filter(Boolean);
+  const ev = developerEv(result);
+  const project = [
+    ...result.projectLines.map((l) => l.description).filter(Boolean),
+    ...(ev?.ev.mode === 'included' ? [`EV charging: ${ev.summary}`] : []),
+  ];
   if (project.length) {
     out.push('', 'ALSO INCLUDED');
     for (const p of project) out.push(`- ${p}`);
@@ -898,8 +930,14 @@ function developerTextOne(input: QuoteInput, result: QuoteResult, settings: Sett
 
   out.push('', 'PRICE');
   out.push(`Total ex VAT: ${gbp(t.subtotal - t.discount)}`);
-  out.push(`VAT (${input.vatRate}%): ${gbp(t.vat)}`);
+  if (s.vatLines) for (const v of s.vatLines) out.push(`${v.label}: ${gbp(v.amount)}`);
+  else out.push(`VAT (${input.vatRate}%): ${gbp(t.vat)}`);
   out.push(`Total inc. VAT: ${gbp(t.gross)}`);
+  if (ev?.ev.mode === 'optional') {
+    out.push('', 'OPTIONAL EXTRA (not included in the price above)');
+    out.push(`- EV charging: ${ev.summary}`);
+    out.push(`  ${gbp(ev.ev.result.net)} ex VAT, ${gbp(ev.ev.result.gross)} inc. VAT (${ev.ev.vatRate}%)`);
+  }
   out.push('', 'PAYMENT');
   for (const p of result.payments) out.push(`- ${num(p.pct)}%: ${p.label}`);
   out.push('', `VAT: ${d.terms.vat}`);

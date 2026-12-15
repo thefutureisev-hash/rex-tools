@@ -508,3 +508,58 @@ describe('developer options (alternatives)', () => {
     expect(text).toMatch(/OPTION B – SOLAR PV PROPOSAL/);
   });
 });
+
+describe('EV charging on developer quotes', () => {
+  const chargerId = settings.ev.chargers[0].id;
+  const ev = (o: Partial<NonNullable<QuoteInput['ev']>> = {}): NonNullable<QuoteInput['ev']> => ({
+    mode: 'included', phase: 1, mounting: 'wall',
+    chargers: [{ id: 'c1', chargerId, qty: 10 }],
+    materials: [{ id: 'm1', materialId: '', name: 'Cable', unit: 'm', cost: 5, qty: 200 }],
+    labour: [{ id: 'l1', description: 'Electrician', unit: 'day', qty: 5, rate: 250 }],
+    other: [], groundworks: [],
+    profit: { mode: 'perCharger', value: 100 }, priceOverride: null, ...o,
+  });
+
+  it('adds included EV charging to the totals, cost and profit', () => {
+    const q = quote([house({ plots: 10 })]);
+    const solar = priceQuote(q, catalog, settings);
+    const r = priceQuote({ ...q, ev: ev() }, catalog, settings);
+    const e = r.ev!.result;
+    expect(e.chargers).toBe(10);
+    expect(e.cost).toBe(settings.ev.chargers[0].cost * 10 + 1000 + 1250);
+    expect(e.net).toBeCloseTo(e.cost + 1000, 2);
+    expect(r.totals.net).toBeCloseTo(solar.totals.net + e.net, 2);
+    expect(r.totals.cost).toBeCloseTo(solar.totals.cost + e.cost, 2);
+    expect(r.totals.profit).toBeCloseTo(solar.totals.profit + e.profit, 2);
+    expect(r.totals.solarNet).toBe(solar.totals.net);
+    // VAT at the standard EV rate unless set
+    expect(r.ev!.vatRate).toBe(settings.evCommercial.vatRate);
+    const d = developerPdfData({ ...q, ev: ev() }, r, settings, catalog);
+    const rows = d.sections[0].rows;
+    expect(rows.some((x) => /^EV charger:/.test(x.description))).toBe(true);
+    expect(rows.reduce((t, x) => t + x.amount, 0)).toBeCloseTo(d.sections[0].subtotal, 2);
+    expect(d.sections[0].scope.rows.included[1]).toMatch(/EV charging/);
+  });
+
+  it('shows optional EV charging separately, outside the total', () => {
+    const q = quote([house({ plots: 10 })]);
+    const solar = priceQuote(q, catalog, settings);
+    const r = priceQuote({ ...q, ev: ev({ mode: 'optional', vatRate: 20 }) }, catalog, settings);
+    expect(r.totals.gross).toBe(solar.totals.gross);
+    const d = developerPdfData({ ...q, ev: ev({ mode: 'optional', vatRate: 20 }) }, r, settings, catalog);
+    expect(d.sections[0].optional?.[0].total).toBe(r.ev!.result.gross);
+    expect(r.ev!.result.vat).toBeCloseTo(r.ev!.result.net * 0.2, 2);
+    const text = developerTextSummary({ ...q, ev: ev({ mode: 'optional' }) }, r, settings, catalog);
+    expect(text).toMatch(/OPTIONAL EXTRA/);
+  });
+
+  it('splits the VAT when EV is at a different rate, and applies to each option', () => {
+    const q = quote([house({ id: 'a', plots: 4 }), house({ id: 'b', plots: 4, option: 'B' })], { vatRate: 0, ev: ev({ vatRate: 20 }) });
+    const r = priceQuote(q, catalog, settings);
+    expect(r.options).toHaveLength(2);
+    for (const o of r.options!) expect(o.result.ev?.result.net).toBe(r.options![0].result.ev?.result.net);
+    const d = developerPdfData(q, r, settings, catalog);
+    expect(d.sections[0].vatLines?.map((v) => v.label)).toEqual(['VAT 0% (solar)', 'VAT 20% (EV charging)']);
+    expect(d.sections[0].vat).toBeCloseTo(r.options![0].result.ev!.result.vat, 2);
+  });
+});

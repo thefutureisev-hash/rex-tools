@@ -1,8 +1,8 @@
-import { SearchSelect } from './SearchSelect';
+import { EvJobEditor } from './EvJobEditor';
 import { useDraftImages } from '../useDraftImages';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { chargerBand } from '../../shared/ev';
-import { groundworksCost, partsOf, priceEvCommercial, priceEvCommercialOptions, type EvChargerLine, type EvCommercialInput, type EvCommercialOption, type EvCommercialParts, type EvGroundworks, type EvLabourLine } from '../../shared/evCommercial';
+import { partsOf, priceEvCommercial, priceEvCommercialOptions, type EvCommercialInput, type EvCommercialOption, type EvCommercialParts } from '../../shared/evCommercial';
 import { evCommercialPdfData } from '../../shared/quoteDocs';
 import { makePriceLock, type Settings } from '../../shared/types';
 import { money, num, uid } from '../api';
@@ -10,7 +10,6 @@ import { makeEvPdf } from '../pdf';
 import { useQuoteNumber } from '../reference';
 import { ConfirmButton } from './ConfirmButton';
 import { GeneratePdfButton } from './GeneratePdfButton';
-import { MaterialLines } from './MaterialsEditor';
 import { PaymentScheduleEditor } from './PaymentScheduleEditor';
 import { PriceLockBanner } from './PriceLockBanner';
 import { PriceOverrideField } from './PriceOverrideField';
@@ -92,15 +91,6 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
   const mainName = q.name || 'Option A';
   const activeName = activeOption ? activeOption.name : mainName;
   const setClient = (k: keyof EvCommercialInput['client'], v: string) => setQ((x) => ({ ...x, client: { ...x.client, [k]: v } }));
-  const setCharger = (id: string, c: Partial<EvChargerLine>) => setPart('chargers', cur.chargers.map((x) => (x.id === id ? { ...x, ...c } : x)));
-  const setLabour = (id: string, c: Partial<EvLabourLine>) => setPart('labour', cur.labour.map((x) => (x.id === id ? { ...x, ...c } : x)));
-  const ground = cur.groundworks ?? [];
-  const setGround = (id: string, c: Partial<EvGroundworks>) => setPart('groundworks', ground.map((x) => (x.id === id ? { ...x, ...c } : x)));
-  const addGround = () => {
-    const sf = s?.surfaces[0];
-    setPart('groundworks', [...ground, { id: uid(), surface: sf?.id ?? 'grass', method: 'perMetre', metres: 0, rate: sf?.ratePerMetre ?? 0, cost: 0 }]);
-  };
-  const setOther = (id: string, c: { description?: string; cost?: number }) => setPart('other', cur.other.map((x) => (x.id === id ? { ...x, ...c } : x)));
   const quoteNo = useQuoteNumber(q, setQ, (x) => x.reference, (x, reference) => ({ ...x, reference }));
   const pdfQuote = useRef(q);
   const lockPrices = (qq: EvCommercialInput): EvCommercialInput => (qq.priceLock || !settings ? qq : { ...qq, priceLock: makePriceLock(settings) });
@@ -207,161 +197,7 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
           )}
         </section>
 
-        <section className="card">
-          <h2>Chargers{options.length > 0 ? ` – ${activeName}` : ''}</h2>
-          {cur.chargers.map((l) => {
-            const c = ev.chargers.find((x) => x.id === l.chargerId);
-            return (
-              <div key={l.id} className="charger-line">
-                <SearchSelect value={l.chargerId} onChange={(e) => setCharger(l.id, { chargerId: e.target.value })}>
-                  {[7, 22].map((p) => (
-                    <optgroup key={p} label={p === 22 ? 'Three-phase (above 7.4 kW)' : 'Single-phase (up to 7.4 kW)'}>
-                      {ev.chargers.filter((c) => chargerBand(c) === String(p)).map((c) => (
-                        <option key={c.id} value={c.id}>{c.brand} {c.name} (cost £{num(c.cost)}){c.supplier ? ` · ${c.supplier}` : ''}</option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </SearchSelect>
-                <input type="number" min={1} title="Number of chargers" value={l.qty || ''} onChange={(e) => setCharger(l.id, { qty: Math.max(0, Math.round(+e.target.value)) })} />
-                <span className="small n">{money((c?.cost ?? 0) * (l.qty || 0))}</span>
-                <button className="link danger" disabled={cur.chargers.length < 2} onClick={() => setPart('chargers', cur.chargers.filter((x) => x.id !== l.id))}>✕</button>
-              </div>
-            );
-          })}
-          <div className="chips">
-            <button className="chip" onClick={() => setPart('chargers', [...cur.chargers, { id: uid(), chargerId: cur.chargers[cur.chargers.length - 1]?.chargerId ?? '', qty: 1 }])}>+ Another charger type</button>
-            {view && <span className="small"><b>{view.chargers}</b> charger{view.chargers === 1 ? '' : 's'} · cost {money(view.costs.chargers)}</span>}
-          </div>
-        </section>
-
-        <section className="card">
-          <h2>Materials</h2>
-          <p className="muted small">Cable, containment, protection, boards, posts… from the materials list on the EV price list, or typed in. One "Installation materials" line on the PDF.</p>
-          <MaterialLines lines={cur.materials} onChange={(v) => setPart('materials', v)} catalogue={ev.materials ?? []} />
-          {view && <p className="small"><b>Materials cost {money(view.costs.materials)}</b></p>}
-        </section>
-
-        <section className="card">
-          <h2>Labour</h2>
-          {cur.labour.length > 0 && (
-            <div className="scroll-x">
-              <table className="lines materials-table">
-                <thead><tr><th>Labour</th><th>Unit</th><th className="n">Qty</th><th className="n">Rate £</th><th className="n">Total</th><th /></tr></thead>
-                <tbody>
-                  {cur.labour.map((l) => (
-                    <tr key={l.id}>
-                      <td><input value={l.description} placeholder="e.g. Electrician" onChange={(e) => setLabour(l.id, { description: e.target.value })} /></td>
-                      <td><input className="unit" value={l.unit} onChange={(e) => setLabour(l.id, { unit: e.target.value })} /></td>
-                      <td className="n"><input type="number" min={0} step="any" value={l.qty || ''} onChange={(e) => setLabour(l.id, { qty: +e.target.value })} /></td>
-                      <td className="n"><input type="number" min={0} step="any" value={l.rate || ''} placeholder="£" onChange={(e) => setLabour(l.id, { rate: +e.target.value })} /></td>
-                      <td className="n">{money((l.qty || 0) * (l.rate || 0))}</td>
-                      <td><button className="link danger" onClick={() => setPart('labour', cur.labour.filter((x) => x.id !== l.id))}>✕</button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <div className="chips">
-            {s.labourPresets.map((p) => (
-              <button key={p.description} className="chip" onClick={() => setPart('labour', [...cur.labour, { id: uid(), description: p.description, unit: p.unit, qty: 1, rate: p.rate }])}>+ {p.description} ({p.unit}{p.rate ? ` £${num(p.rate)}` : ''})</button>
-            ))}
-            <button className="chip" onClick={() => setPart('labour', [...cur.labour, { id: uid(), description: '', unit: 'day', qty: 1, rate: 0 }])}>+ Labour</button>
-            {view && <span className="small"><b>Labour cost {money(view.costs.labour)}</b></span>}
-          </div>
-        </section>
-
-        <section className="card">
-          <div className="card-head">
-            <h2>Groundworks</h2>
-            <label className="toggle">
-              <input type="checkbox" checked={ground.length > 0} onChange={(e) => (e.target.checked ? addGround() : setPart('groundworks', []))} /> Groundworks needed
-            </label>
-          </div>
-          {ground.length > 0 && (
-            <>
-              <p className="muted small">One row per run: the surface, then either metres × rate or a fixed price (e.g. a subcontractor's quote). Shows on the PDF as one "Groundworks" line.</p>
-              {ground.map((g) => {
-                const sf = s.surfaces.find((x) => x.id === g.surface);
-                return (
-                  <div key={g.id} className="ground">
-                    <select value={g.surface} onChange={(e) => {
-                      const next = s.surfaces.find((x) => x.id === e.target.value);
-                      setGround(g.id, { surface: e.target.value, ...(next?.ratePerMetre && !g.rate ? { rate: next.ratePerMetre } : {}) });
-                    }}>
-                      {s.surfaces.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
-                    </select>
-                    <div className="seg">
-                      <button type="button" className={g.method === 'perMetre' ? 'on' : ''} onClick={() => setGround(g.id, { method: 'perMetre' })}>Per metre</button>
-                      <button type="button" className={g.method === 'fixed' ? 'on' : ''} onClick={() => setGround(g.id, { method: 'fixed' })}>Fixed price</button>
-                    </div>
-                    {g.method === 'perMetre' ? (
-                      <>
-                        <label className="inline">m<input type="number" min={0} step="any" value={g.metres || ''} onChange={(e) => setGround(g.id, { metres: +e.target.value })} /></label>
-                        <label className="inline">£/m<input type="number" min={0} step="any" value={g.rate || ''} placeholder={sf?.ratePerMetre ? String(sf.ratePerMetre) : '£'} onChange={(e) => setGround(g.id, { rate: +e.target.value })} /></label>
-                      </>
-                    ) : (
-                      <label className="inline">Cost £<input type="number" min={0} step="any" value={g.cost || ''} onChange={(e) => setGround(g.id, { cost: +e.target.value })} /></label>
-                    )}
-                    <span className="small n">{money(groundworksCost(g))}</span>
-                    <button className="link danger" onClick={() => setPart('groundworks', ground.filter((x) => x.id !== g.id))}>✕</button>
-                    <input className="span-all" placeholder="Note (optional, internal): e.g. car park to bay 3, 600 mm deep" value={g.description ?? ''} onChange={(e) => setGround(g.id, { description: e.target.value })} />
-                  </div>
-                );
-              })}
-              <div className="chips">
-                <button className="chip" onClick={addGround}>+ Another run</button>
-                {view && <span className="small"><b>Groundworks cost {money(view.costs.groundworks)}</b></span>}
-              </div>
-            </>
-          )}
-        </section>
-
-        <section className="card">
-          <h2>Other costs</h2>
-          <p className="muted small">Subcontractors, hire, supply upgrade, bay markings, signage… Each shows as its own line on the PDF.</p>
-          {cur.other.map((o) => (
-            <div className="extra other" key={o.id}>
-              <input placeholder="Description" value={o.description} onChange={(e) => setOther(o.id, { description: e.target.value })} />
-              <input type="number" min={0} placeholder="Cost £" title="Our cost" value={o.cost || ''} onChange={(e) => setOther(o.id, { cost: +e.target.value })} />
-              <button className="link danger" onClick={() => setPart('other', cur.other.filter((y) => y.id !== o.id))}>✕</button>
-            </div>
-          ))}
-          <div className="chips">
-            <button className="chip" onClick={() => setPart('other', [...cur.other, { id: uid(), description: '', cost: 0 }])}>+ Other cost</button>
-          </div>
-        </section>
-
-        <section className="card">
-          <h2>Profit</h2>
-          <div className="grid">
-            <label className="span2">Add profit as
-              <div className="seg">
-                <button type="button" className={cur.profit.mode === 'perCharger' ? 'on' : ''} onClick={() => setPart('profit', { mode: 'perCharger', value: s.profitPerCharger, worksPct: s.worksUpliftPct })}>£ per charger + % on groundworks &amp; other costs</button>
-                <button type="button" className={cur.profit.mode === 'margin' ? 'on' : ''} onClick={() => setPart('profit', { mode: 'margin', value: s.marginPct })}>% uplift on the whole job</button>
-              </div>
-            </label>
-            <label>{cur.profit.mode === 'margin' ? 'Uplift on cost %' : 'Profit per charger £'}
-              <input type="number" min={0} step="any" value={cur.profit.value} onChange={(e) => setPart('profit', { ...cur.profit, value: +e.target.value })} />
-            </label>
-            {cur.profit.mode === 'perCharger' && (
-              <label>Uplift on groundworks &amp; other costs %
-                <input type="number" min={0} step="any" value={cur.profit.worksPct ?? s.worksUpliftPct} onChange={(e) => setPart('profit', { ...cur.profit, worksPct: +e.target.value })} />
-              </label>
-            )}
-          </div>
-          <p className="muted small">
-            {cur.profit.mode === 'perCharger'
-              ? 'Simple installs: the £ per charger covers the standard work, and digging or other extra works get their own uplift on top.'
-              : 'Complex jobs: the same % is added to every cost, chargers, materials, labour, groundworks and the rest.'}
-          </p>
-          {view && view.cost > 0 && (
-            <p className="small">
-              Profit {money(view.plannedProfit)} on cost {money(view.cost)}
-              {' '}= {view.chargers ? `${money(view.plannedProfit / view.chargers)} per charger, ` : ''}{num(view.cost ? (view.plannedProfit / view.cost) * 100 : 0, 1)}% uplift. Minimum £{s.profitPerCharger} per charger.
-            </p>
-          )}
-        </section>
+        <EvJobEditor value={cur} set={setPart} ev={ev} s={s} view={view} label={options.length > 0 ? activeName : undefined} />
 
         <ScopeNotes value={q.scopeNotes} onChange={(v) => set('scopeNotes', v)} />
 

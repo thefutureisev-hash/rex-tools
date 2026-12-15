@@ -6,6 +6,7 @@ import { customSku, isCustomSku } from '../shared/custom';
 import { useQuoteNumber } from './reference';
 import { makeQuotePdf } from './pdf';
 import { ScopeNotes } from './components/ScopeNotes';
+import { DeveloperEv } from './components/DeveloperEv';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Catalog, ExtraInput, Product, Settings, HouseTypeInput, QuoteInput, QuoteResult } from '../shared/types';
 import { calculate, fetchCatalog, fetchSettings, IS_STATIC, uid, uploadPriceList, type User } from './api';
@@ -301,6 +302,9 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
               <button className="chip" onClick={() => setQuote((q) => ({ ...q, extras: [...q.extras, { id: uid(), description: '', unitCost: 0, qty: 1, per: 'plot' }] }))}>+ Custom</button>
             </div>
           </section>
+
+          <DeveloperEv value={quote.ev} onChange={(v) => setQuote((q) => ({ ...q, ev: v }))} settings={quote.priceLock?.settings ?? settings}
+            result={result?.ev} quoteVat={quote.vatRate} />
 
           <ScopeNotes value={quote.scopeNotes} onChange={(v) => setQuote((q) => ({ ...q, scopeNotes: v }))} />
 

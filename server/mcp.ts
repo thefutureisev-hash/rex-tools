@@ -35,7 +35,7 @@ Use it to turn project information (drawings, roof plans, design reports such as
 - Quote types:
   - "residential": solar (and battery) for a home owner; can include an EV charger ("ev" field)
   - "commercial": solar for a business site, up to several options A/B/C; can include EV chargers
-  - "developer": solar for new-build plots for a housebuilder, by house type
+  - "developer": solar for new-build plots for a housebuilder, by house type; can include EV chargers for the site ("ev" field, costed like ev-commercial, included in the total or as an optional extra)
   - "ev": EV charger(s) only, for a home owner (standard installation pricing)
   - "ev-commercial": EV chargers only, for a business site. Give the chargers and the quantities of materials, labour days and groundworks; REX's reviewer sets any costs not in the price list, so the price is provisional.
 - Use search_products to find SKUs: panels, inverters, batteries, bundles, EV chargers (category "ev_charger") and EV installation materials (category "ev_material"). Leave a SKU out to let the quote builder choose (it picks a sensible panel and inverter).
@@ -128,17 +128,6 @@ const houseType = z.object({
     .describe('Option letter (default A). House types with the same letter are added together; different letters are alternatives the client chooses between, each with its own total.'),
 });
 
-const developer = z.object({
-  project: z.object({
-    clientName: z.string().max(120).default(''),
-    contactName: z.string().max(120).default(''),
-    siteName: z.string().max(200).default(''),
-    siteAddress: z.string().max(300).default(''),
-  }),
-  houseTypes: z.array(houseType).min(1).max(30),
-  estimate, scopeNotes,
-});
-
 const ev = z.object({
   client: z.object({
     name: z.string().max(120).default(''),
@@ -186,6 +175,24 @@ const evCommercial = z.object({
     relation: z.enum(['alternative', 'addition']).default('alternative'),
     ...evCommercialJob,
   })).max(4).optional().describe('Further options: instead of the main job (alternative) or on top of it (addition)'),
+  estimate, scopeNotes,
+});
+
+const developer = z.object({
+  project: z.object({
+    clientName: z.string().max(120).default(''),
+    contactName: z.string().max(120).default(''),
+    siteName: z.string().max(200).default(''),
+    siteAddress: z.string().max(300).default(''),
+  }),
+  houseTypes: z.array(houseType).min(1).max(30),
+  ev: z.object({
+    mode: z.enum(['included', 'optional']).default('included').describe('included: in the quote total; optional: priced separately as an optional extra'),
+    phase: z.union([z.literal(1), z.literal(3)]).default(1),
+    mounting: z.enum(['wall', 'post', 'mixed']).default('wall'),
+    newBoard: z.boolean().default(false),
+    ...evCommercialJob,
+  }).optional().describe('EV chargers for the site, costed like a commercial EV job (applies to every option)'),
   estimate, scopeNotes,
 });
 
@@ -360,6 +367,7 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
   const input: QuoteInput = {
     projectType: 'developer', project: { ...d.project, reference: '' }, referenceAuto: true, houseTypes, extras: [],
     discount: { type: 'percent', value: 0 }, vatRate: 0, estimate: est(d.estimate), scopeNotes: d.scopeNotes ?? '',
+    ev: d.ev ? { mode: d.ev.mode, phase: d.ev.phase, mounting: d.ev.mounting, newBoard: d.ev.newBoard, vatRate: null, ...buildEvJob(settings, d.ev) } : null,
   };
   return { kind: 'developer', input };
 }
@@ -448,6 +456,14 @@ export function summarise(kind: Kind, input: unknown, catalog: Catalog, settings
         annualKwhPerPlot: r0(h.annualKwhPerPlot), pricePerPlot: h.sellPerPlot, price: h.sellTotal, warnings: clean(h.warnings),
       })),
       plots: r.totals.plots, kWp: r.totals.kWp, net: r.totals.net, vat: r.totals.vat, total: r.totals.gross,
+      ...(r.ev ? {
+        evCharging: {
+          mode: r.ev.mode, chargers: r.ev.result.chargers, net: r.ev.result.net, total: r.ev.result.gross,
+          lines: r.ev.result.lines.map((l) => ({ description: l.description, amount: l.amount })),
+          note: r.ev.mode === 'included' ? 'Included in the totals above. Provisional: REX adds labour and groundworks rates on review.' : 'Optional extra, not in the totals above. Provisional: REX adds labour and groundworks rates on review.',
+        },
+      } : {}),
+      warnings: clean(r.warnings),
       ...(r.options ? {
         note: 'The house types are split into alternative options; the totals above are Option A\'s.',
         options: r.options.map((o) => ({ name: o.name, houseTypes: o.result.houseTypes.map((h) => h.name), plots: o.result.totals.plots, net: o.result.totals.net, total: o.result.totals.gross })),

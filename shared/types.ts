@@ -126,6 +126,24 @@ export interface QuoteInput {
   labourDiscountPct?: number | null;
   /** Payment stages for this quote; null = the default developer schedule */
   paymentSchedule?: PaymentStage[] | null;
+  /** EV charging for the site, costed like a commercial EV job (null = none) */
+  ev?: DeveloperEv | null;
+}
+
+/** EV chargers on a developer quote: the commercial EV costing, included in the total or offered as an optional extra */
+export type DeveloperEv = import('./evCommercial').EvCommercialParts & {
+  mode: 'included' | 'optional';
+  phase: 1 | 3;
+  mounting: 'wall' | 'post' | 'mixed';
+  newBoard?: boolean;
+  /** VAT rate on the EV works; blank = the standard EV rate (settings) */
+  vatRate?: number | null;
+};
+
+export interface DeveloperEvResult {
+  mode: 'included' | 'optional';
+  vatRate: number;
+  result: import('./evCommercial').EvCommercialResult;
 }
 
 export interface PaymentStage {
@@ -290,6 +308,8 @@ export interface QuoteResult {
   options?: DeveloperOptionResult[];
   houseTypes: HouseTypeResult[];
   projectLines: Line[];
+  /** EV charging, priced on its own (in the totals below when included) */
+  ev?: DeveloperEvResult | null;
   totals: {
     plots: number;
     kWp: number;
@@ -314,6 +334,8 @@ export interface QuoteResult {
     /** Total volume discount given across units */
     volumeDiscount: number;
     labourDiscountPct: number;
+    /** Solar alone, ex VAT (the net above includes EV charging when it is included) */
+    solarNet?: number;
   };
   /** A site needs a G99 application (done by REX at no charge) */
   g99Required: boolean;

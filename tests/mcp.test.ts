@@ -66,6 +66,23 @@ describe('AI connector drafts', () => {
     noInternals(s);
   });
 
+  it('adds EV chargers to a developer draft', () => {
+    const { kind, input } = buildInput({
+      kind: 'developer',
+      developer: {
+        project: { clientName: 'Homes Ltd', contactName: '', siteName: 'Example Park', siteAddress: '' },
+        houseTypes: [{ name: 'Type A', plots: 12, panelCount: 8, roofType: 'pitched_tile', orientation: 'S', arrays: 1, phase: 1 }],
+        ev: { mode: 'optional', phase: 1, mounting: 'wall', newBoard: false, chargers: [{ chargerId: settings.ev.chargers[0].id, qty: 12 }], labour: [{ description: 'Electrician', unit: 'day', qty: 6 }] },
+      },
+    }, catalog, settings);
+    const s = summarise(kind, input, catalog, settings);
+    const ev = (s.summary as { evCharging: { mode: string; chargers: number; total: number } }).evCharging;
+    expect(ev.mode).toBe('optional');
+    expect(ev.chargers).toBe(12);
+    expect(ev.total).toBeGreaterThan(0);
+    noInternals(s);
+  });
+
   it('rejects SKUs that are not in the price list, or of the wrong kind', () => {
     const base = { client: { name: '', address: '', phone: '', email: '' }, panelCount: 8, roof: 'pitched' as const, batteryKwh: 0, scaffoldNeeded: true };
     expect(() => buildInput({ kind: 'residential', residential: { ...base, panelSku: 'NOPE' } }, catalog, settings)).toThrow(/search_products/);

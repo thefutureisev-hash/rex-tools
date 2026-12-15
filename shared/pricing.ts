@@ -1,6 +1,8 @@
 import { customWarnings, productName, withCustom } from './custom';
+import { priceEvCommercial } from './evCommercial';
 import type {
   AvailabilityRow,
+  DeveloperEvResult,
   RoofType,
   Catalog,
   HouseTypeInput,
@@ -399,7 +401,7 @@ export function priceQuote(rawInput: QuoteInput, rawCatalog: Catalog, settings: 
     result: priceOne({ ...rawInput, houseTypes: rawInput.houseTypes.filter((h) => optionKey(h) === key), priceOverride: i === 0 ? rawInput.priceOverride : null }, rawCatalog, settings),
   }));
   const first = options[0].result;
-  const warnings = [...new Set(options.flatMap((o) => o.result.warnings.map((w) => (/^(Prices|The supplier)/.test(w) ? w : `${o.name}: ${w}`))))];
+  const warnings = [...new Set(options.flatMap((o) => o.result.warnings.map((w) => (/^(Prices|The supplier|EV charging)/.test(w) ? w : `${o.name}: ${w}`))))];
   if (rawInput.priceOverride) warnings.push(`The final price typed in applies to ${options[0].name} only.`);
   return {
     ...first,
@@ -409,6 +411,22 @@ export function priceQuote(rawInput: QuoteInput, rawCatalog: Catalog, settings: 
     g99Required: options.some((o) => o.result.g99Required),
     warnings,
   };
+}
+
+/** The EV charging on a developer quote, priced with the commercial EV rules (no discount: that is on the solar) */
+export function priceDeveloperEv(input: QuoteInput, settings: Settings): DeveloperEvResult | null {
+  const e = input.ev;
+  if (!e || !settings.ev || !settings.evCommercial) return null;
+  const vatRate = e.vatRate ?? settings.evCommercial.vatRate;
+  const result = priceEvCommercial({
+    client: { company: '', contact: '', address: '', phone: '', email: '' }, reference: '',
+    phase: e.phase, mounting: e.mounting, newBoard: e.newBoard,
+    chargers: e.chargers ?? [], materials: e.materials ?? [], labour: e.labour ?? [], other: e.other ?? [], groundworks: e.groundworks ?? [],
+    profit: e.profit ?? { mode: 'perCharger', value: settings.evCommercial.profitPerCharger, worksPct: settings.evCommercial.worksUpliftPct },
+    priceOverride: e.priceOverride, discount: { type: 'amount', value: 0 }, vatRate,
+    paymentSchedule: [{ pct: 100, label: 'EV charging' }],
+  }, settings.ev, settings.evCommercial);
+  return { mode: e.mode, vatRate, result };
 }
 
 function priceOne(rawInput: QuoteInput, rawCatalog: Catalog, settings: Settings): QuoteResult {
@@ -491,9 +509,9 @@ function priceOne(rawInput: QuoteInput, rawCatalog: Catalog, settings: Settings)
     net = subtotal;
   }
 
-  const vat = round2((net * input.vatRate) / 100);
-  const margin = round2(net - cost);
-  const profit = round2(net - cost - contingency);
+  let vat = round2((net * input.vatRate) / 100);
+  let margin = round2(net - cost);
+  let profit = round2(net - cost - contingency);
 
   // Stock check across all plots
   const need = new Map<string, number>();
@@ -534,6 +552,22 @@ function priceOne(rawInput: QuoteInput, rawCatalog: Catalog, settings: Settings)
     warnings.push(`Internal: minimum profit of £${minProfit.toLocaleString('en-GB')} not reached at the standard rate, so £${topUp.toLocaleString('en-GB')} has been added to the unit price.`);
   }
 
+  // EV charging: costed like a commercial EV job, then added to the totals when included
+  const ev = priceDeveloperEv(input, settings);
+  const solarNet = net;
+  let totalCost = cost;
+  if (ev) {
+    warnings.push(...ev.result.warnings.map((w) => `EV charging: ${w}`));
+    if (ev.mode === 'included') {
+      totalCost = round2(cost + ev.result.cost);
+      subtotal = round2(subtotal + ev.result.net);
+      net = round2(net + ev.result.net);
+      vat = round2(vat + ev.result.vat);
+      margin = round2(margin + ev.result.profit);
+      profit = round2(profit + ev.result.profit);
+    }
+  }
+
   const gross = round2(net + vat);
   const schedule = input.paymentSchedule?.length ? input.paymentSchedule : settings.developerPaymentSchedule ?? [];
   const payments = schedule.map((p) => ({ ...p, amount: round2((gross * p.pct) / 100) }));
@@ -544,12 +578,13 @@ function priceOne(rawInput: QuoteInput, rawCatalog: Catalog, settings: Settings)
   return {
     houseTypes,
     projectLines,
+    ev,
     payments,
     totals: {
       plots,
       kWp: round2(houseTypes.reduce((s, h) => s + h.kWp * h.plots, 0)),
       annualKwh: houseTypes.reduce((s, h) => s + h.annualKwhPerPlot * h.plots, 0),
-      cost,
+      cost: totalCost,
       subtotal,
       discount,
       net,
@@ -564,6 +599,7 @@ function priceOne(rawInput: QuoteInput, rawCatalog: Catalog, settings: Settings)
       unitTopUp: round2(houseTypes.reduce((t, h) => t + h.unitTopUp * h.plots, 0)),
       volumeDiscount: round2(houseTypes.reduce((t, h) => t + h.volumeDiscount * h.plots, 0)),
       labourDiscountPct,
+      solarNet,
     },
     g99Required,
     availability,

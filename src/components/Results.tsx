@@ -135,7 +135,32 @@ export function Results({ result: full, catalog, onRefresh, onUpload, uploading,
         </div>
       )}
 
+      {result.ev && (
+        <div className="ht">
+          <div className="ht-row static">
+            <span>EV charging{result.ev.mode === 'optional' ? <span className="muted"> · optional extra, not in the total</span> : ''}</span>
+            <span>{money(result.ev.result.net)}</span>
+          </div>
+          <table className="lines">
+            <tbody>
+              {result.ev.result.lines.map((l, i) => (
+                <tr key={i}><td>{l.description}{l.qty > 1 ? ` × ${l.qty}` : ''}</td><td className="n">{money(l.amount)}</td></tr>
+              ))}
+              {result.ev.mode === 'optional' && <>
+                <tr className="muted"><td>VAT ({result.ev.vatRate}%)</td><td className="n">{money(result.ev.result.vat)}</td></tr>
+                <tr><td><b>Optional EV total</b></td><td className="n"><b>{money(result.ev.result.gross)}</b></td></tr>
+              </>}
+            </tbody>
+          </table>
+          {internal && (
+            <p className="small muted">EV cost {money(result.ev.result.cost)} · profit {money(result.ev.result.profit)} ({num(result.ev.result.upliftPct, 1)}% on cost)</p>
+          )}
+        </div>
+      )}
+
       <div className="totals">
+        {result.ev?.mode === 'included' && t.solarNet != null && <div className="small muted"><span>Solar {t.discount > 0 ? '(after discount)' : ''}</span><span>{money(t.solarNet)}</span></div>}
+        {result.ev?.mode === 'included' && <div className="small muted"><span>EV charging</span><span>{money(result.ev.result.net)}</span></div>}
         <div><span>Subtotal</span><span>{money(t.subtotal)}</span></div>
         {t.discount > 0 && <div className="good"><span>Discount</span><span>−{money(t.discount)}</span></div>}
         <div><span>Net</span><span>{money(t.net)}</span></div>
