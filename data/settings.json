@@ -13,7 +13,7 @@
   },
   "mounting": {
     "pitched_tile": {
-      "perPanel": 27.4,
+      "perPanel": 40,
       "perArray": 20
     },
     "pitched_slate": {
@@ -29,7 +29,7 @@
       "perArray": 15
     },
     "metal": {
-      "perPanel": 14.9,
+      "perPanel": 40,
       "perArray": 10
     }
   },
