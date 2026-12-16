@@ -1,14 +1,17 @@
-import { mkdtemp } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { PDFDocument } from 'pdf-lib';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { TEMPLATE } from '../shared/quotePdf';
 
 /** A fake Google: token endpoint and the Drive files API, recording what was made */
 const realFetch = globalThis.fetch;
 const made: { id: string; name: string; parents: string[]; mime?: string; size: number }[] = [];
 const patched: string[] = [];
+const trashed: string[] = [];
 let n = 0;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(String(input instanceof Request ? input.url : input));
@@ -44,6 +47,11 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       made.push(f);
       return json({ id: f.id });
     }
+    const t = /^\/drive\/v3\/files\/([^/]+)$/.exec(url.pathname);
+    if (t && init?.method === 'PATCH' && JSON.parse(String(init.body)).trashed) {
+      trashed.push(t[1]);
+      return json({ id: t[1] });
+    }
     const m = /^\/upload\/drive\/v3\/files\/([^/]+)$/.exec(url.pathname);
     if (m && init?.method === 'PATCH') {
       if (!made.some((f) => f.id === m[1])) return json({ error: { message: 'not found' } }, 404);
@@ -57,9 +65,10 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 let server: Server;
 let base = '';
 let admin = '';
+let dir = '';
 
 beforeAll(async () => {
-  process.env.PRICE_DATA_DIR = await mkdtemp(path.join(tmpdir(), 'rex-drive-'));
+  process.env.PRICE_DATA_DIR = dir = await mkdtemp(path.join(tmpdir(), 'rex-drive-'));
   process.env.SETUP_CODE = 'test-setup-code';
   delete process.env.GOOGLE_CLIENT_ID;
   delete process.env.GOOGLE_CLIENT_SECRET;
@@ -119,34 +128,66 @@ describe('Google Drive backup', () => {
     expect(made.find((f) => f.id === s.folderId)).toMatchObject({ name: 'REX Quotes', parents: ['root'] });
   });
 
-  it('backs up a generated PDF and the quote details by type and year', async () => {
+  it('backs up a generated PDF (and nothing else) by type and year', async () => {
     await call('/api/quotes/q-site-1', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'developer', title: 'Meadow Park', reference: 'REX-D-0007', pdf: true, input: { a: 1 } }) });
     const r = await call(`/api/quotes/q-site-1/pdf?name=${encodeURIComponent('REX Solar PV Quotation - Meadow Park - 2026-12-16.pdf')}`, { method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: pdf });
     expect(await r.json()).toEqual({ kept: true, drive: 'backed-up' });
     const year = new Date().getFullYear();
     const files = made.filter((f) => !f.mime).map((f) => pathOf(f.id));
     expect(files).toContain(`REX Quotes/Developer solar/${year}/REX Solar PV Quotation - Meadow Park - 2026-12-16.pdf`);
-    expect(files).toContain(`REX Quotes/Developer solar/${year}/REX-D-0007 - Meadow Park - quote details.json`);
+    expect(files.filter((f) => !f.endsWith('.pdf'))).toEqual([]);
+  });
+
+  it('does not touch Drive on a plain save', async () => {
+    const before = made.length + patched.length;
+    await call('/api/quotes/q-site-1', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'developer', title: 'Meadow Park', input: { a: 2 } }) });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(made.length + patched.length).toBe(before);
   });
 
   it('replaces the same file instead of making copies, and keeps the saved list clean', async () => {
     const before = made.length;
     await call(`/api/quotes/q-site-1/pdf?name=${encodeURIComponent('REX Solar PV Quotation - Meadow Park - 2026-12-16.pdf')}`, { method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: pdf });
     expect(made.length).toBe(before);
-    expect(patched.length).toBe(2);
+    expect(patched.length).toBe(1);
     const list = await (await call('/api/quotes')).json();
     expect(list.map((q: { id: string }) => q.id).sort()).toEqual(['q-early-1', 'q-site-1']);
   });
 
-  it('backs up all saved quotes, including the PDF kept before connecting', async () => {
+  it('backs up all saved quotes: kept PDFs, rebuilt PDFs for older quotes, and bins old details files', async () => {
+    // A stand-in for the prepared solar template
+    const tpl = await PDFDocument.create();
+    for (let i = 0; i < 11; i++) tpl.addPage([595.5, 842.25]);
+    tpl.setSubject(TEMPLATE.id);
+    await mkdir(path.join(dir, 'templates'), { recursive: true });
+    await writeFile(path.join(dir, 'templates/solar-quote-template.pdf'), await tpl.save());
+    // A residential quote saved before the backup existed (no PDF kept)
+    const res = {
+      client: { name: 'A Client', address: '3 Older Street', postcode: 'N1 1AA', email: '', phone: '' }, reference: 'REX-R-0003',
+      panelCount: 10, panelSku: '', roofType: 'pitched_tile', orientation: 'S', arrays: 1, phase: 1, batterySku: null, inverterSku: null,
+      scaffold: true, extras: [], discount: { type: 'percent', value: 0 },
+    };
+    await call('/api/quotes/q-older-3', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'residential', title: '3 Older Street', input: res }) });
+    // The first version put a details file in Drive for this quote
+    made.push({ id: 'old-json', name: 'x - quote details.json', parents: ['f1'], size: 1 });
+    const statePath = path.join(dir, 'drive/state.json');
+    const state = JSON.parse(await readFile(statePath, 'utf8'));
+    state.files['q-site-1']['x - quote details.json'] = 'old-json';
+    await writeFile(statePath, JSON.stringify(state));
+
     const r = await call('/api/drive/backup-all', { method: 'POST' });
-    expect((await r.json()).job.total).toBe(2);
+    expect((await r.json()).job.total).toBe(3);
     let s = await status();
     for (let i = 0; i < 250 && s.job.running; i++) { await new Promise((res) => setTimeout(res, 20)); s = await status(); }
-    expect(s.job).toMatchObject({ running: false, done: 2, failed: 0 });
+    expect(s.job).toMatchObject({ running: false, done: 3, failed: 0 });
     const year = new Date().getFullYear();
-    expect(made.filter((f) => !f.mime).map((f) => pathOf(f.id))).toContain(`REX Quotes/Residential solar/${year}/Early.pdf`);
-    expect(s.backedUpQuotes).toBe(2);
+    const files = made.filter((f) => !f.mime && f.id !== 'old-json').map((f) => pathOf(f.id));
+    expect(files).toContain(`REX Quotes/Residential solar/${year}/Early.pdf`);
+    const rebuilt = files.find((f) => f.includes('3 Older Street'));
+    expect(rebuilt).toMatch(new RegExp(`^REX Quotes/Residential solar/${year}/REX Solar PV Quotation - 3 Older Street - \\d{4}-\\d\\d-\\d\\d \\(draft\\)\\.pdf$`));
+    expect(made.find((f) => pathOf(f.id) === rebuilt)!.size).toBeGreaterThan(20_000);
+    expect(trashed).toEqual(['old-json']);
+    expect(s.backedUpQuotes).toBe(3);
   });
 
   it('is for admins only, and disconnects', async () => {

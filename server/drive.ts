@@ -3,7 +3,8 @@ import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Request, Response } from 'express';
 import { signValue } from './auth';
-import type { QuoteKind, SavedQuote } from './quotes';
+import type { QuoteKind, SavedImages, SavedQuote } from './quotes';
+import { buildSavedQuotePdf } from './quotePdfs';
 import { PRIVATE_DIR, readPrivateFile, readPrivateJson, writePrivateFile, writePrivateJson } from './storage';
 
 /**
@@ -11,8 +12,8 @@ import { PRIVATE_DIR, readPrivateFile, readPrivateJson, writePrivateFile, writeP
  *
  * An admin connects a Google account once (OAuth, drive.file scope: the app only
  * ever sees the files it creates). Each PDF generated in the app is kept on the
- * server and copied to Drive, with the quote's details beside it, in
- * "REX Quotes/<type>/<year>". "Back up all" copies every saved quote.
+ * server and copied to Drive in "REX Quotes/<type>/<year>". "Back up all" puts
+ * every saved quote's PDF there, rebuilding the ones made before.
  *
  * The client ID can be in GOOGLE_CLIENT_ID or the private drive/config.json;
  * the client secret only ever comes from GOOGLE_CLIENT_SECRET.
@@ -138,14 +139,28 @@ async function upload(s: DriveState, quoteId: string, parts: string[], name: str
 
 const safe = (v: string) => v.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
 const folderFor = (qt: SavedQuote) => [TYPE_FOLDER[qt.kind] ?? 'Other', qt.createdAt.slice(0, 4)];
-const detailsName = (qt: SavedQuote) => `${safe([qt.reference, qt.title].filter(Boolean).join(' - ') || qt.id)} - quote details.json`;
 
-/** The quote's details (and its latest PDF, if one is kept) to Drive */
-async function backUp(s: DriveState, qt: SavedQuote, pdf?: { name: string; data: Uint8Array }) {
-  const { input, ...summary } = qt;
-  const details = JSON.stringify({ ...summary, backedUpAt: new Date().toISOString(), input }, null, 1);
-  await upload(s, qt.id, folderFor(qt), detailsName(qt), 'application/json', Buffer.from(details));
-  if (pdf) await upload(s, qt.id, folderFor(qt), safe(pdf.name.replace(/\.pdf$/i, '')) + '.pdf', 'application/pdf', pdf.data);
+/** A quote's PDF to Drive */
+async function backUp(s: DriveState, qt: SavedQuote, pdf: { name: string; data: Uint8Array }) {
+  await upload(s, qt.id, folderFor(qt), safe(pdf.name.replace(/\.pdf$/i, '')) + '.pdf', 'application/pdf', pdf.data);
+}
+
+/** The first version also put each quote's details (.json) in Drive: those go to Drive's bin */
+async function binOldDetails(s: DriveState) {
+  for (const [quoteId, files] of Object.entries(s.files)) {
+    for (const [name, id] of Object.entries(files)) {
+      if (!name.endsWith('.json')) continue;
+      try {
+        await google(s, `https://www.googleapis.com/drive/v3/files/${id}?fields=id`, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }),
+        });
+      } catch (e) {
+        if ((e as { status?: number }).status !== 404) throw e;
+      }
+      delete files[name];
+    }
+    if (!Object.keys(files).length) delete s.files[quoteId];
+  }
 }
 
 const pdfFile = (id: string) => `quotes/${id}.pdf`;
@@ -202,11 +217,6 @@ export async function receivePdf(req: Request, res: Response) {
     // The PDF is still kept on the server; "Back up all" retries it
     res.json({ kept: true, drive: 'failed', error: (e as Error).message });
   }
-}
-
-/** After a plain save, the details are refreshed in Drive (in the background; failures show on Team & data) */
-export function backUpQuoteDetails(qt: SavedQuote) {
-  void withState((s) => backUp(s, qt)).catch(() => {});
 }
 
 export async function driveStatus(_req: Request, res: Response) {
@@ -301,7 +311,11 @@ export async function driveDisconnect(_req: Request, res: Response) {
   res.json({ ok: true });
 }
 
-/** POST /api/drive/backup-all: every saved quote's details, and its latest PDF where one is kept. Runs in the background. */
+/**
+ * POST /api/drive/backup-all: every saved quote's PDF (the one generated in the app where it was kept,
+ * otherwise rebuilt here with the quote's saved prices). AI drafts nobody has reviewed are left out.
+ * Runs in the background.
+ */
 export async function driveBackupAll(_req: Request, res: Response) {
   if (job?.running) {
     res.json({ job });
@@ -318,17 +332,29 @@ export async function driveBackupAll(_req: Request, res: Response) {
   job = current;
   res.json({ job });
   void (async () => {
+    try {
+      await withState(binOldDetails);
+    } catch (e) {
+      current.message = (e as Error).message;
+    }
     for (const id of ids) {
       try {
         const qt = await readPrivateJson<SavedQuote>(`quotes/${id}.json`);
-        if (qt) {
+        if (qt && !(qt.aiDraft && !qt.aiDraft.reviewedAt)) {
           const meta = await readPrivateJson<{ name: string }>(pdfMeta(id));
-          const data = meta ? await readPrivateFile(pdfFile(id)) : null;
-          await withState((s) => backUp(s, qt, meta && data ? { name: meta.name, data } : undefined));
+          const kept = meta ? await readPrivateFile(pdfFile(id)) : null;
+          const pdf = meta && kept
+            ? { name: meta.name, data: new Uint8Array(kept) }
+            : await buildSavedQuotePdf(qt, qt.hasImages ? await readPrivateJson<SavedImages>(`quotes/${id}.images.json`) : null);
+          if (pdf) {
+            // A quote that was never issued is marked as a draft
+            if (qt.status !== 'issued' && !meta) pdf.name = pdf.name.replace(/\.pdf$/i, ' (draft).pdf');
+            await withState((s) => backUp(s, qt, pdf));
+          }
         }
       } catch (e) {
         current.failed++;
-        current.message = (e as Error).message;
+        current.message = `${(await readPrivateJson<SavedQuote>(`quotes/${id}.json`))?.title ?? id}: ${(e as Error).message}`;
         // Signed out of Google: no point carrying on
         if (/connect Google Drive again/.test(current.message)) break;
       }

@@ -1,7 +1,6 @@
 import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Request, Response } from 'express';
-import { backUpQuoteDetails } from './drive';
 import { PRIVATE_DIR, readPrivateJson, writePrivateJson } from './storage';
 
 /**
@@ -111,8 +110,6 @@ export async function saveQuote(req: Request, res: Response) {
   };
   if (images) await writePrivateJson(imageFile(id), images);
   await writePrivateJson(file(id), q);
-  // Keep the Drive copy of the details up to date (with a PDF, its upload does this)
-  if (!b.pdf) backUpQuoteDetails(q);
   const { input: _input, ...summary } = q;
   res.json(summary);
 }
