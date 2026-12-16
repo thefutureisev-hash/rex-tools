@@ -149,3 +149,13 @@ export function supplierLabel(products: { supplier: string }[]) {
   const names = new Set(products.map((p) => p.supplier).filter((s) => s !== 'Additional products' && s !== 'Entered manually'));
   return (p: { supplier: string }) => (names.size > 1 ? ` · ${p.supplier}` : '');
 }
+
+// ---------- Google Drive backup ----------
+export interface DriveStatus {
+  configured: boolean; missing: string[]; connected: boolean; email: string | null; connectedBy: string | null; connectedAt: string | null;
+  folderId: string | null; lastBackupAt: string | null; lastError: { at: string; message: string } | null; backedUpQuotes: number;
+  job: { running: boolean; done: number; total: number; failed: number; startedAt: string; finishedAt?: string; message?: string } | null;
+}
+export const getDriveStatus = () => api<DriveStatus>('/api/drive/status');
+export const disconnectDrive = () => api('/api/drive/disconnect', { method: 'POST' });
+export const backUpAllToDrive = () => api<{ job: DriveStatus['job'] }>('/api/drive/backup-all', { method: 'POST' });

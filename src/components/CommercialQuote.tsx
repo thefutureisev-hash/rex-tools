@@ -345,7 +345,7 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
               return content(qq);
             }} />
             <GeneratePdfButton
-              onGenerated={() => { const c = content(pdfQuote.current); if (c) saving.save(c, { pdf: true }); }}
+              onGenerated={(file) => { const c = content(pdfQuote.current); if (c) saving.save(c, { pdf: true, file }); }}
               project={q.project.siteName || q.project.clientName}
               kind={q.ev ? 'solar-ev' : 'solar'}
               disabled={!settings || !result.options.some((o) => o.kWp > 0)}

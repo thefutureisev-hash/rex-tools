@@ -321,3 +321,4 @@ select.add-material { width: auto; max-width: 100%; }
 .dev-options th.n { text-align: right; }
 .option-tabs { margin: 10px 0; }
 .bad { color: #b42318; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

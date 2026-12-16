@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
-  addUser, changeOwnPassword, listConnections, revokeConnection, type AiConnection, getDataStatus, listDataChanges, undoDataChange, type DataChange, listUsers, removeEvSupplierList, removeSupplierList, removeUser, resetPassword, setUserRole, uploadExtraProducts, uploadEvPriceList, uploadPriceList, uploadTemplate,
+  addUser, backUpAllToDrive, changeOwnPassword, disconnectDrive, getDriveStatus, type DriveStatus, listConnections, revokeConnection, type AiConnection, getDataStatus, listDataChanges, undoDataChange, type DataChange, listUsers, removeEvSupplierList, removeSupplierList, removeUser, resetPassword, setUserRole, uploadExtraProducts, uploadEvPriceList, uploadPriceList, uploadTemplate,
   type DataStatus, type User,
 } from '../api';
 import { ConfirmButton } from './ConfirmButton';
@@ -122,6 +122,8 @@ export function AdminPage({ me, onDataChanged }: { me: User; onDataChanged: () =
         </section>
       )}
 
+      {isAdmin && <DriveBackup />}
+
       <AiConnections me={me} users={users} />
 
       <section className="card">
@@ -136,6 +138,75 @@ export function AdminPage({ me, onDataChanged }: { me: User; onDataChanged: () =
         </form>
       </section>
     </main>
+  );
+}
+
+/** Google Drive backup of quote PDFs and details */
+function DriveBackup() {
+  const [st, setSt] = useState<DriveStatus | null>(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const load = () => getDriveStatus().then((s) => { setSt(s); return s; }).catch((e) => { setError((e as Error).message); return null; });
+  useEffect(() => {
+    // Back from Google's sign-in page
+    const r = new URLSearchParams(window.location.search).get('drive');
+    if (r) {
+      if (r === 'connected') setNotice('Google Drive is connected. New quote PDFs will be backed up automatically.');
+      else setError(r.replace(/^error:/, ''));
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+    load();
+  }, []);
+  // Follow a "back up all" while it runs
+  useEffect(() => {
+    if (!st?.job?.running) return;
+    const t = setTimeout(load, 2000);
+    return () => clearTimeout(t);
+  }, [st]);
+  const job = st?.job;
+  return (
+    <section className="card">
+      <h2>Google Drive backup</h2>
+      <p className="muted small">
+        Every quote PDF you generate is copied to a <b>REX Quotes</b> folder in Google Drive, by type and year, with the quote's details beside it.
+        The app can only see the files it puts there.
+      </p>
+      {notice && <p className="notice">{notice}</p>}
+      {error && <p className="error">{error}</p>}
+      {!st ? <p className="muted">Loading…</p> : !st.configured ? (
+        <p className="warn">Not set up on the server yet: add {st.missing.join(' and ')} to the website's environment variables in Hostinger.</p>
+      ) : !st.connected ? (
+        <p><a className="button primary" href="/api/drive/connect">Connect Google Drive</a></p>
+      ) : (
+        <>
+          <p className="small">
+            Connected to <b>{st.email || 'a Google account'}</b> by {st.connectedBy} on {when(st.connectedAt)}.
+            {' '}{st.backedUpQuotes} quote{st.backedUpQuotes === 1 ? '' : 's'} backed up{st.lastBackupAt ? `, latest ${when(st.lastBackupAt)}` : ''}.
+            {st.folderId && <> <a href={`https://drive.google.com/drive/folders/${st.folderId}`} target="_blank" rel="noreferrer">Open the folder</a></>}
+          </p>
+          {st.lastError && <p className="warn small">Last backup failed ({when(st.lastError.at)}): {st.lastError.message}</p>}
+          {job && (
+            <p className="small muted">
+              {job.running ? `Backing up… ${job.done} of ${job.total}` : `Back up all: ${job.done - job.failed} of ${job.total} done${job.failed ? `, ${job.failed} failed (${job.message})` : ''}, ${when(job.finishedAt)}.`}
+            </p>
+          )}
+          <div className="row-actions">
+            <button type="button" disabled={!!job?.running} onClick={async () => {
+              setError(''); setNotice('');
+              try { await backUpAllToDrive(); await load(); } catch (e) { setError((e as Error).message); }
+            }}>Back up all saved quotes</button>
+            <a className="button" href="/api/drive/connect">Reconnect</a>
+            <ConfirmButton label="Disconnect" confirmLabel="Disconnect Google Drive?" onConfirm={async () => {
+              try { await disconnectDrive(); await load(); } catch (e) { setError((e as Error).message); }
+            }} />
+          </div>
+          <p className="small muted">
+            "Back up all" copies every saved quote's details, and its latest PDF where it was generated since the backup was added.
+            For older quotes, open them and generate the PDF again to back it up.
+          </p>
+        </>
+      )}
+    </section>
   );
 }
 

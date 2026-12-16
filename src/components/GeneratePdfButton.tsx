@@ -9,8 +9,8 @@ export function GeneratePdfButton({ build, make, project, kind, disabled, onGene
   project: string; disabled?: boolean;
   /** For the file name: solar, EV or both */
   kind?: QuoteFileKind;
-  /** Called once the PDF has been made (used to autosave the quote) */
-  onGenerated?: () => void;
+  /** Called once the PDF has been made (used to autosave the quote and back the PDF up) */
+  onGenerated?: (file: { pdf: Blob; name: string }) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -27,8 +27,9 @@ export function GeneratePdfButton({ build, make, project, kind, disabled, onGene
             const data = build?.();
             const pdf = make ? await make() : data ? await makeQuotePdf(data) : null;
             if (!pdf) return;
-            onGenerated?.();
-            await saveFile(pdf, pdfFileName(project, kind));
+            const name = pdfFileName(project, kind);
+            onGenerated?.({ pdf, name });
+            await saveFile(pdf, name);
           } catch (e) {
             setError((e as Error).message || 'Could not create the PDF.');
           } finally {

@@ -83,6 +83,8 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
   const [uploading, setUploading] = useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [tab, setTab] = useState<Tab>(() => {
+    // Back from connecting Google Drive
+    if (new URLSearchParams(window.location.search).has('drive')) return 'admin';
     try {
       const t = localStorage.getItem('rex-tab');
       return t === 'residential' || t === 'commercial' || t === 'ev' || t === 'ev-commercial' || t === 'heat-pump' || t === 'saved' ? t : 'developer';
@@ -363,7 +365,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
               return devContent(qq);
             }} />
             <GeneratePdfButton
-              onGenerated={() => { const c = devContent(pdfQuote.current); if (c) devSaving.save(c, { pdf: true }); }}
+              onGenerated={(file) => { const c = devContent(pdfQuote.current); if (c) devSaving.save(c, { pdf: true, file }); }}
               project={quote.project.siteName || quote.project.clientName}
               disabled={!result || !catalog || !settings || result.totals.plots === 0}
               make={async () => {

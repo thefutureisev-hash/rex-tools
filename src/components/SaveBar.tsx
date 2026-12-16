@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { IS_STATIC } from '../api';
-import { encodeImages, newQuoteId, saveQuote, type ImageData, type QuoteKind } from '../quoteStore';
+import { encodeImages, newQuoteId, saveQuote, uploadPdf, type ImageData, type QuoteKind } from '../quoteStore';
 
 export interface SaveContent {
   title: string;
@@ -39,7 +39,7 @@ export function useQuoteSaving(kind: QuoteKind) {
 
   /** The quote as last saved, to tell whether autosave has anything to do */
   const saved = useRef<string | null>(null);
-  const save = async (c: SaveContent, o: { pdf?: boolean; asNew?: boolean; auto?: boolean } = {}) => {
+  const save = async (c: SaveContent, o: { pdf?: boolean; asNew?: boolean; auto?: boolean; file?: { pdf: Blob; name: string } } = {}) => {
     const qid = (!o.asNew && id) || newQuoteId();
     setStatus('Saving…');
     try {
@@ -52,6 +52,13 @@ export function useQuoteSaving(kind: QuoteKind) {
       setStatus(r.where === 'server'
         ? `${o.pdf ? 'PDF created and quote saved' : o.auto ? 'Auto-saved' : 'Saved'} at ${time()}`
         : 'Saved on this device; it will upload when you are back online');
+      // Keep the PDF on the server, which copies it to Google Drive when connected
+      if (o.file && r.where === 'server') {
+        const b = await uploadPdf(qid, o.file.pdf, o.file.name).catch(() => null);
+        const t = `PDF created and quote saved at ${time()}`;
+        if (b?.drive === 'backed-up') setStatus(`${t}; backed up to Google Drive`);
+        else if (b?.drive === 'failed') setStatus(`${t}; Google Drive backup failed (see Team & data)`);
+      }
     } catch (e) {
       setStatus(`Not saved: ${(e as Error).message}`);
     }

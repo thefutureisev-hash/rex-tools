@@ -483,7 +483,7 @@ async function allQuotes(): Promise<SavedQuote[]> {
   try {
     names = await readdir(path.join(PRIVATE_DIR, 'quotes'));
   } catch { /* none yet */ }
-  const all = await Promise.all(names.filter((n) => n.endsWith('.json') && !n.endsWith('.images.json')).map((n) => readPrivateJson<SavedQuote>(`quotes/${n}`)));
+  const all = await Promise.all(names.filter((n) => n.endsWith('.json') && !n.endsWith('.images.json') && !n.endsWith('.pdf.json')).map((n) => readPrivateJson<SavedQuote>(`quotes/${n}`)));
   return all.filter((q): q is SavedQuote => !!q);
 }
 

@@ -12,6 +12,7 @@ import { checkEvTemplate, EV_TEMPLATE } from '../shared/evPdf';
 import { DIST_DIR, WELL_KNOWN_DIRS } from './paths';
 import { listChanges, undoLatest, withHistory } from './history';
 import { deleteQuote, getQuote, listQuotes, saveQuote } from './quotes';
+import { driveBackupAll, driveCallback, driveConnect, driveDisconnect, driveStatus, receivePdf } from './drive';
 import { listConnections, oauthRouter, revokeConnection } from './oauth';
 import { mcpHandler, mcpNotAllowed, mcpPreflight } from './mcp';
 import { allocateReference, peekReference } from './references';
@@ -72,6 +73,8 @@ app.get('/api/quotes', listQuotes);
 app.get('/api/quotes/:id', getQuote);
 app.put('/api/quotes/:id', saveQuote);
 app.delete('/api/quotes/:id', deleteQuote);
+// The PDF just generated: kept on the server and copied to Google Drive
+app.put('/api/quotes/:id/pdf', express.raw({ type: 'application/pdf', limit: '30mb' }), receivePdf);
 
 app.get('/api/catalog', async (req, res) => {
   res.json(await getCatalog(req.query.refresh === '1'));
@@ -147,6 +150,13 @@ async function evTemplateProblem() {
   const subject = (await PDFDocument.load(bytes, { updateMetadata: false })).getSubject();
   return subject === EV_TEMPLATE.id ? null : 'This is an older EV template: it works, but upload the latest "REX EV template (prepared).pdf" for the new layout, which matches the solar proposal.';
 }
+
+// Google Drive backup of quote documents
+app.get('/api/drive/status', requireAdmin, driveStatus);
+app.get('/api/drive/connect', requireAdmin, driveConnect);
+app.get('/api/google/callback', requireAdmin, driveCallback);
+app.post('/api/drive/disconnect', requireAdmin, driveDisconnect);
+app.post('/api/drive/backup-all', requireAdmin, driveBackupAll);
 
 // What data is currently loaded on the server
 app.get('/api/admin/data-status', requireAdmin, async (_req, res) => {

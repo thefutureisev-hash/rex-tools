@@ -306,7 +306,7 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
                 setQ(() => qq);
                 return makeEvPdf(evCommercialPdfData(qq, result, qq.priceLock?.settings ?? settings, image ? { bytes: image.bytes, type: image.type } : undefined));
               }}
-              onGenerated={() => { const c = content(pdfQuote.current); if (c) saving.save(c, { pdf: true }); }}
+              onGenerated={(file) => { const c = content(pdfQuote.current); if (c) saving.save(c, { pdf: true, file }); }}
             />
             {view.warnings.map((w) => <p key={w} className="warn">{w}</p>)}
           </>

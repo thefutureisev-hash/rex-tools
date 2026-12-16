@@ -133,6 +133,16 @@ export async function saveQuote(p: Omit<SavePayload, 'savedAt'>): Promise<SaveRe
   }
 }
 
+/** The PDF just generated, to keep on the server (and back up to Google Drive) */
+export async function uploadPdf(id: string, pdf: Blob, name: string): Promise<{ kept: boolean; drive: 'backed-up' | 'not-connected' | 'failed'; error?: string }> {
+  const r = await fetch(`/api/quotes/${encodeURIComponent(id)}/pdf?name=${encodeURIComponent(name)}`, {
+    method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/pdf' }, body: pdf,
+  });
+  const body = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(body?.error ?? `PDF upload failed (${r.status})`);
+  return body;
+}
+
 /** Upload quotes saved while offline. Returns how many were uploaded. */
 let syncing: Promise<number> | null = null;
 export function syncOutbox(): Promise<number> {

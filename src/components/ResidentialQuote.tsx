@@ -433,7 +433,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
               return content(qq);
             }} />
             <GeneratePdfButton
-              onGenerated={() => { const c = content(pdfQuote.current); if (c) saving.save(c, { pdf: true }); }}
+              onGenerated={(file) => { const c = content(pdfQuote.current); if (c) saving.save(c, { pdf: true, file }); }}
               project={q.client.address || q.client.name}
               kind={q.ev ? 'solar-ev' : 'solar'}
               disabled={!catalog || !settings || result.kWp <= 0}

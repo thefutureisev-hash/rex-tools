@@ -1,6 +1,7 @@
 import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Request, Response } from 'express';
+import { backUpQuoteDetails } from './drive';
 import { PRIVATE_DIR, readPrivateJson, writePrivateJson } from './storage';
 
 /**
@@ -52,7 +53,7 @@ export async function listQuotes(_req: Request, res: Response) {
     names = await readdir(path.join(PRIVATE_DIR, 'quotes'));
   } catch { /* none yet */ }
   const all = await Promise.all(
-    names.filter((n) => n.endsWith('.json') && !n.endsWith('.images.json'))
+    names.filter((n) => n.endsWith('.json') && !n.endsWith('.images.json') && !n.endsWith('.pdf.json'))
       .map((n) => readPrivateJson<SavedQuote>(`quotes/${n}`)),
   );
   const list: SavedQuoteSummary[] = all
@@ -110,6 +111,8 @@ export async function saveQuote(req: Request, res: Response) {
   };
   if (images) await writePrivateJson(imageFile(id), images);
   await writePrivateJson(file(id), q);
+  // Keep the Drive copy of the details up to date (with a PDF, its upload does this)
+  if (!b.pdf) backUpQuoteDetails(q);
   const { input: _input, ...summary } = q;
   res.json(summary);
 }
@@ -132,5 +135,7 @@ export async function deleteQuote(req: Request, res: Response) {
   }
   await rm(path.join(PRIVATE_DIR, file(id)), { force: true });
   await rm(path.join(PRIVATE_DIR, imageFile(id)), { force: true });
+  await rm(path.join(PRIVATE_DIR, `quotes/${id}.pdf`), { force: true });
+  await rm(path.join(PRIVATE_DIR, `quotes/${id}.pdf.json`), { force: true });
   res.json({ ok: true });
 }
