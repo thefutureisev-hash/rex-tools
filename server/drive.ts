@@ -3,8 +3,9 @@ import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Request, Response } from 'express';
 import { signValue } from './auth';
-import type { QuoteKind, SavedImages, SavedQuote } from './quotes';
-import { buildSavedQuotePdf } from './quotePdfs';
+import type { SavedImages, SavedQuote } from './quotes';
+import { buildCostingSheet } from './costingSheet';
+import { buildSavedQuotePdf, priceSavedQuote } from './quotePdfs';
 import { PRIVATE_DIR, readPrivateFile, readPrivateJson, writePrivateFile, writePrivateJson } from './storage';
 
 /**
@@ -12,8 +13,9 @@ import { PRIVATE_DIR, readPrivateFile, readPrivateJson, writePrivateFile, writeP
  *
  * An admin connects a Google account once (OAuth, drive.file scope: the app only
  * ever sees the files it creates). Each PDF generated in the app is kept on the
- * server and copied to Drive in "REX Quotes/<type>/<year>". "Back up all" puts
- * every saved quote's PDF there, rebuilding the ones made before.
+ * server and copied to Drive in "REX Quotes/<project name – address>", with a
+ * Google Sheet of the costing (costs, margin, profit) beside it. "Back up all"
+ * does every saved quote, rebuilding PDFs made before the backup existed.
  *
  * The client ID can be in GOOGLE_CLIENT_ID or the private drive/config.json;
  * the client secret only ever comes from GOOGLE_CLIENT_SECRET.
@@ -25,14 +27,10 @@ const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const ROOT_NAME = 'REX Quotes';
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 
-const TYPE_FOLDER: Record<QuoteKind, string> = {
-  developer: 'Developer solar',
-  residential: 'Residential solar',
-  commercial: 'Commercial solar',
-  ev: 'EV charging',
-  'ev-commercial': 'Commercial EV charging',
-  'heat-pump': 'Heat pumps',
-};
+const SHEET_MIME = 'application/vnd.google-apps.spreadsheet';
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+/** The type and year folders of the first layout */
+const OLD_TYPE_FOLDERS = ['Developer solar', 'Residential solar', 'Commercial solar', 'EV charging', 'Commercial EV charging', 'Heat pumps', 'Other'];
 
 interface DriveState {
   refreshToken: string;
@@ -43,6 +41,10 @@ interface DriveState {
   folders: Record<string, string>;
   /** Drive file ids by quote id, then file name (a new name, e.g. a new date, is a new file) */
   files: Record<string, Record<string, string>>;
+  /** Each quote's project folder name, fixed the first time so later renames don't split a project */
+  projects?: Record<string, string>;
+  /** 2: one folder per project directly in REX Quotes (1 had type and year folders) */
+  layout?: number;
   lastBackupAt?: string;
   lastError?: { at: string; message: string };
 }
@@ -121,8 +123,8 @@ async function folder(s: DriveState, parts: string[]): Promise<string> {
   return id;
 }
 
-/** Uploads a file, replacing the earlier copy of the same quote and name */
-async function upload(s: DriveState, quoteId: string, parts: string[], name: string, mime: string, data: Uint8Array) {
+/** Uploads a file, replacing the earlier copy of the same quote and name; convertTo makes it a Google file (e.g. a Sheet) */
+async function upload(s: DriveState, quoteId: string, parts: string[], name: string, mime: string, data: Uint8Array, convertTo?: string) {
   const parent = await folder(s, parts);
   const known = s.files[quoteId]?.[name];
   // Replace the earlier copy only while it is still in its folder (not binned along with it)
@@ -142,13 +144,14 @@ async function upload(s: DriveState, quoteId: string, parts: string[], name: str
       });
       return;
     } catch (e) {
-      // Deleted in Drive: upload it again
-      if ((e as { status?: number }).status !== 404) throw e;
+      // Deleted in Drive: upload it again. A Google Sheet that won't take the new version is replaced.
+      if ((e as { status?: number }).status !== 404 && !convertTo) throw e;
+      if (convertTo) await bin(s, known);
     }
   }
   const boundary = `rex${randomBytes(12).toString('hex')}`;
   const body = Buffer.concat([
-    Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [parent] })}\r\n--${boundary}\r\nContent-Type: ${mime}\r\n\r\n`),
+    Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [parent], ...(convertTo ? { mimeType: convertTo } : {}) })}\r\n--${boundary}\r\nContent-Type: ${mime}\r\n\r\n`),
     Buffer.from(data),
     Buffer.from(`\r\n--${boundary}--`),
   ]);
@@ -161,29 +164,58 @@ async function upload(s: DriveState, quoteId: string, parts: string[], name: str
 // ---------- backing up a quote ----------
 
 const safe = (v: string) => v.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
-const folderFor = (qt: SavedQuote) => [TYPE_FOLDER[qt.kind] ?? 'Other', qt.createdAt.slice(0, 4)];
 
-/** A quote's PDF to Drive */
-async function backUp(s: DriveState, qt: SavedQuote, pdf: { name: string; data: Uint8Array }) {
-  await upload(s, qt.id, folderFor(qt), safe(pdf.name.replace(/\.pdf$/i, '')) + '.pdf', 'application/pdf', pdf.data);
+/** "Project name – address" from the quote (just one of them when the other is missing or the same) */
+export function projectFolderName(qt: Pick<SavedQuote, 'kind' | 'title' | 'client' | 'input'>): string {
+  const i = (qt.input ?? {}) as Record<string, Record<string, string> | undefined>;
+  const [name, address] = qt.kind === 'developer' || qt.kind === 'commercial'
+    ? [i.project?.siteName || i.project?.clientName, i.project?.siteAddress]
+    : qt.kind === 'ev-commercial'
+      ? [i.client?.company || i.client?.contact, i.client?.address]
+      : [i.client?.name, i.client?.address];
+  const n = (name ?? '').trim();
+  const a = (address ?? '').trim();
+  const both = n && a && !a.toLowerCase().includes(n.toLowerCase()) ? `${n} – ${a}` : a || n;
+  return safe(both || qt.title || qt.client || 'Untitled project');
 }
 
-/** The first version also put each quote's details (.json) in Drive: those go to Drive's bin */
-async function binOldDetails(s: DriveState) {
-  for (const [quoteId, files] of Object.entries(s.files)) {
-    for (const [name, id] of Object.entries(files)) {
-      if (!name.endsWith('.json')) continue;
-      try {
-        await google(s, `https://www.googleapis.com/drive/v3/files/${id}?fields=id`, {
-          method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }),
-        });
-      } catch (e) {
-        if ((e as { status?: number }).status !== 404) throw e;
-      }
-      delete files[name];
-    }
-    if (!Object.keys(files).length) delete s.files[quoteId];
+const projectFor = (s: DriveState, qt: SavedQuote) => ((s.projects ??= {})[qt.id] ??= projectFolderName(qt));
+
+async function bin(s: DriveState, id: string) {
+  try {
+    await google(s, `https://www.googleapis.com/drive/v3/files/${id}?fields=id`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }),
+    });
+  } catch (e) {
+    if ((e as { status?: number }).status !== 404) throw e;
   }
+}
+
+/** A quote's PDF, and its costing sheet, to its project folder */
+async function backUp(s: DriveState, qt: SavedQuote, pdf: { name: string; data: Uint8Array }, sheet?: Uint8Array | null) {
+  const project = projectFor(s, qt);
+  await upload(s, qt.id, [project], safe(pdf.name.replace(/\.pdf$/i, '')) + '.pdf', 'application/pdf', pdf.data);
+  if (sheet) await upload(s, qt.id, [project], `${project} – Costing`, XLSX_MIME, sheet, SHEET_MIME);
+}
+
+/** The costing sheet for a quote (null if it can't be priced here; a failure never stops the PDF) */
+async function costingSheet(qt: SavedQuote): Promise<Uint8Array | null> {
+  try {
+    const priced = await priceSavedQuote(qt);
+    return priced ? await buildCostingSheet(qt, priced) : null;
+  } catch (e) {
+    console.error(`Costing sheet for ${qt.id} failed: ${(e as Error).message}`);
+    return null;
+  }
+}
+
+/** From the first layout (type and year folders, details files): those folders go to Drive's bin and everything is put in project folders */
+async function moveToProjectLayout(s: DriveState) {
+  if (s.layout === 2) return;
+  for (const name of OLD_TYPE_FOLDERS) if (s.folders[name]) await bin(s, s.folders[name]);
+  s.folders = s.folders[''] ? { '': s.folders[''] } : {};
+  s.files = {};
+  s.layout = 2;
 }
 
 const pdfFile = (id: string) => `quotes/${id}.pdf`;
@@ -234,7 +266,8 @@ export async function receivePdf(req: Request, res: Response) {
   await writePrivateFile(pdfFile(id), body);
   await writePrivateJson(pdfMeta(id), { name, at: new Date().toISOString() });
   try {
-    const done = await withState((s) => backUp(s, qt, { name, data: body }));
+    const sheet = await costingSheet(qt);
+    const done = await withState(async (s) => { await moveToProjectLayout(s); await backUp(s, qt, { name, data: body }, sheet); });
     res.json({ kept: true, drive: done === null ? 'not-connected' : 'backed-up' });
   } catch (e) {
     // The PDF is still kept on the server; "Back up all" retries it
@@ -312,6 +345,7 @@ export async function driveCallback(req: Request, res: Response) {
     refreshToken: b.refresh_token, email, connectedBy: req.user!.name || req.user!.email, connectedAt: new Date().toISOString(),
     // Same Google account: keep the folders and files already made
     folders: old?.email === email ? old.folders : {}, files: old?.email === email ? old.files : {},
+    projects: old?.email === email ? old.projects : {}, layout: old?.email === email ? old.layout : 2,
   };
   token = null;
   try {
@@ -356,7 +390,7 @@ export async function driveBackupAll(_req: Request, res: Response) {
   res.json({ job });
   void (async () => {
     try {
-      await withState(binOldDetails);
+      await withState(moveToProjectLayout);
     } catch (e) {
       current.message = (e as Error).message;
     }
@@ -372,7 +406,8 @@ export async function driveBackupAll(_req: Request, res: Response) {
           if (pdf) {
             // A quote that was never issued is marked as a draft
             if (qt.status !== 'issued' && !meta) pdf.name = pdf.name.replace(/\.pdf$/i, ' (draft).pdf');
-            await withState((s) => backUp(s, qt, pdf));
+            const sheet = await costingSheet(qt);
+            await withState((s) => backUp(s, qt, pdf, sheet));
           }
         }
       } catch (e) {
@@ -388,5 +423,3 @@ export async function driveBackupAll(_req: Request, res: Response) {
   })();
 }
 
-/** The Drive folder a quote goes in, e.g. ["Developer solar", "2026"] */
-export const driveFolderFor = (qt: Pick<SavedQuote, 'kind' | 'createdAt'>) => folderFor(qt as SavedQuote);

@@ -168,7 +168,8 @@ function DriveBackup() {
     <section className="card">
       <h2>Google Drive backup</h2>
       <p className="muted small">
-        Every quote PDF you generate is copied to a <b>REX Quotes</b> folder in Google Drive, by type and year.
+        Every quote PDF you generate is copied to Google Drive, into a folder for the project (its name and address) inside <b>REX Quotes</b>,
+        with a costing sheet beside it: every cost, the price, margin and profit. The sheet is internal: don't share the folder with clients.
         The app can only see the files it puts there.
       </p>
       {notice && <p className="notice">{notice}</p>}
@@ -201,7 +202,7 @@ function DriveBackup() {
             }} />
           </div>
           <p className="small muted">
-            "Back up all" puts every saved quote's PDF in Drive. Quotes generated before the backup existed have their PDF rebuilt,
+            "Back up all" puts every saved quote's PDF and costing sheet in Drive. Quotes generated before the backup existed have their PDF rebuilt,
             dated as issued; quotes that were never issued are marked "(draft)".
           </p>
         </>

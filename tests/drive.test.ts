@@ -1,4 +1,5 @@
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import ExcelJS from 'exceljs';
 import { PDFDocument } from 'pdf-lib';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -9,7 +10,7 @@ import { TEMPLATE } from '../shared/quotePdf';
 
 /** A fake Google: token endpoint and the Drive files API, recording what was made */
 const realFetch = globalThis.fetch;
-const made: { id: string; name: string; parents: string[]; mime?: string; size: number; trashed?: boolean }[] = [];
+const made: { id: string; name: string; parents: string[]; mime?: string; size: number; trashed?: boolean; convertTo?: string; content?: Buffer }[] = [];
 const patched: string[] = [];
 const trashed: string[] = [];
 let n = 0;
@@ -41,9 +42,13 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       return json({ id: f.id });
     }
     if (url.pathname === '/upload/drive/v3/files' && init?.method === 'POST') {
-      const body = Buffer.from(init.body as Uint8Array).toString('latin1');
-      const meta = JSON.parse(/\r\n\r\n(\{.*?\})\r\n/.exec(body)![1]);
-      const f = { id: `f${++n}`, name: meta.name, parents: meta.parents, size: body.length };
+      const raw = Buffer.from(init.body as Uint8Array);
+      const body = raw.toString('latin1');
+      const meta = JSON.parse(/\r\n\r\n(\{.*?\})\r\n/.exec(raw.toString('utf8'))![1]);
+      // The file's own bytes: after the second part's headers, up to the closing boundary
+      const start = body.indexOf('\r\n\r\n', body.indexOf('Content-Type', body.indexOf('}') )) + 4;
+      const content = raw.subarray(start, body.lastIndexOf('\r\n--'));
+      const f = { id: `f${++n}`, name: meta.name, parents: meta.parents, size: body.length, convertTo: meta.mimeType, content };
       made.push(f);
       return json({ id: f.id });
     }
@@ -135,14 +140,13 @@ describe('Google Drive backup', () => {
     expect(made.find((f) => f.id === s.folderId)).toMatchObject({ name: 'REX Quotes', parents: ['root'] });
   });
 
-  it('backs up a generated PDF (and nothing else) by type and year', async () => {
+  it('backs up a generated PDF into the project folder', async () => {
     await call('/api/quotes/q-site-1', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'developer', title: 'Meadow Park', reference: 'REX-D-0007', pdf: true, input: { a: 1 } }) });
     const r = await call(`/api/quotes/q-site-1/pdf?name=${encodeURIComponent('REX Solar PV Quotation - Meadow Park - 2026-12-16.pdf')}`, { method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: pdf });
     expect(await r.json()).toEqual({ kept: true, drive: 'backed-up' });
-    const year = new Date().getFullYear();
     const files = made.filter((f) => !f.mime).map((f) => pathOf(f.id));
-    expect(files).toContain(`REX Quotes/Developer solar/${year}/REX Solar PV Quotation - Meadow Park - 2026-12-16.pdf`);
-    expect(files.filter((f) => !f.endsWith('.pdf'))).toEqual([]);
+    expect(files).toContain('REX Quotes/Meadow Park/REX Solar PV Quotation - Meadow Park - 2026-12-16.pdf');
+    expect(files.filter((f) => !f.endsWith('.pdf') && !f.endsWith('– Costing'))).toEqual([]);
   });
 
   it('does not touch Drive on a plain save', async () => {
@@ -171,15 +175,16 @@ describe('Google Drive backup', () => {
     // A residential quote saved before the backup existed (no PDF kept)
     const res = {
       client: { name: 'A Client', address: '3 Older Street', postcode: 'N1 1AA', email: '', phone: '' }, reference: 'REX-R-0003',
-      panelCount: 10, panelSku: '', roofType: 'pitched_tile', orientation: 'S', arrays: 1, phase: 1, batterySku: null, inverterSku: null,
+      panelCount: 10, panelSku: 'PNL-HX430', roofType: 'pitched_tile', orientation: 'S', arrays: 1, phase: 1, batterySku: null, inverterSku: null,
       scaffold: true, extras: [], discount: { type: 'percent', value: 0 },
     };
-    await call('/api/quotes/q-older-3', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'residential', title: '3 Older Street', input: res }) });
-    // The first version put a details file in Drive for this quote
-    made.push({ id: 'old-json', name: 'x - quote details.json', parents: ['f1'], size: 1 });
+    await call('/api/quotes/q-older-3', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'residential', title: '3 Older Street', reference: 'REX-R-0003', input: res }) });
+    // The first layout's type folders go to the bin
+    made.push({ id: 'old-type', name: 'Residential solar', parents: [(await status()).folderId], mime: 'application/vnd.google-apps.folder', size: 0 });
     const statePath = path.join(dir, 'drive/state.json');
     const state = JSON.parse(await readFile(statePath, 'utf8'));
-    state.files['q-site-1']['x - quote details.json'] = 'old-json';
+    state.folders['Residential solar'] = 'old-type';
+    state.layout = 1;
     await writeFile(statePath, JSON.stringify(state));
 
     const r = await call('/api/drive/backup-all', { method: 'POST' });
@@ -187,31 +192,51 @@ describe('Google Drive backup', () => {
     let s = await status();
     for (let i = 0; i < 250 && s.job.running; i++) { await new Promise((res) => setTimeout(res, 20)); s = await status(); }
     expect(s.job).toMatchObject({ running: false, done: 3, failed: 0 });
-    const year = new Date().getFullYear();
-    const files = made.filter((f) => !f.mime && f.id !== 'old-json').map((f) => pathOf(f.id));
-    expect(files).toContain(`REX Quotes/Residential solar/${year}/Early.pdf`);
-    const rebuilt = files.find((f) => f.includes('3 Older Street'));
-    expect(rebuilt).toMatch(new RegExp(`^REX Quotes/Residential solar/${year}/REX Solar PV Quotation - 3 Older Street - \\d{4}-\\d\\d-\\d\\d \\(draft\\)\\.pdf$`));
+    expect(trashed).toEqual(['old-type']);
+    const files = made.filter((f) => !f.mime).map((f) => pathOf(f.id));
+    expect(files).toContain('REX Quotes/1 Early Road/Early.pdf');
+    const rebuilt = files.find((f) => f.includes('3 Older Street') && f.endsWith('.pdf'));
+    expect(rebuilt).toMatch(/^REX Quotes\/A Client – 3 Older Street\/REX Solar PV Quotation - 3 Older Street - \d{4}-\d\d-\d\d \(draft\)\.pdf$/);
     expect(made.find((f) => pathOf(f.id) === rebuilt)!.size).toBeGreaterThan(20_000);
-    expect(trashed).toEqual(['old-json']);
     expect(s.backedUpQuotes).toBe(3);
+
+    // The costing, as a Google Sheet in the same folder
+    const sheet = made.find((f) => pathOf(f.id) === 'REX Quotes/A Client – 3 Older Street/A Client – 3 Older Street – Costing')!;
+    expect(sheet.convertTo).toBe('application/vnd.google-apps.spreadsheet');
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(sheet.content as unknown as ArrayBuffer);
+    const cells = wb.worksheets[0].getSheetValues().flat().filter((v) => typeof v === 'string') as string[];
+    expect(cells).toEqual(expect.arrayContaining(['Cost', 'Price ex VAT', 'Total inc VAT', 'Margin (price less cost)', 'Margin %', 'REX-R-0003']));
+    expect(cells.some((c) => /INTERNAL/.test(c))).toBe(true);
   });
 
   it('makes the folders again when they were binned in Drive', async () => {
-    const year = new Date().getFullYear();
-    const sub = made.find((f) => f.mime && f.name === 'Developer solar')!;
+    const sub = made.find((f) => f.mime && f.name === 'Meadow Park' && !f.trashed)!;
     sub.trashed = true;
     const name = 'REX Solar PV Quotation - Meadow Park - 2026-12-16.pdf';
     await call(`/api/quotes/q-site-1/pdf?name=${encodeURIComponent(name)}`, { method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: pdf });
     const binned = (id: string): boolean => { const f = made.find((x) => x.id === id); return !!f && (!!f.trashed || binned(f.parents[0])); };
     const live = made.filter((f) => !f.mime && f.name === name && !binned(f.id));
-    expect(live.map((f) => pathOf(f.id))).toEqual([`REX Quotes/Developer solar/${year}/${name}`]);
-    expect(made.filter((f) => f.mime && f.name === 'Developer solar' && !f.trashed)).toHaveLength(1);
+    expect(live.map((f) => pathOf(f.id))).toEqual([`REX Quotes/Meadow Park/${name}`]);
+    expect(made.filter((f) => f.mime && f.name === 'Meadow Park' && !f.trashed)).toHaveLength(1);
   });
 
   it('is for admins only, and disconnects', async () => {
     expect((await call('/api/drive/status', { cookie: '' })).status).toBe(401);
     expect((await call('/api/drive/disconnect', { method: 'POST' })).status).toBe(200);
     expect((await status()).connected).toBe(false);
+  });
+});
+
+describe('project folder names', () => {
+  it('uses the project name and address', async () => {
+    const { projectFolderName } = await import('../server/drive');
+    const base = { title: 't', client: '' };
+    expect(projectFolderName({ ...base, kind: 'developer', input: { project: { siteName: 'Meadow Park', siteAddress: '1 Mill Lane, Luton' } } })).toBe('Meadow Park – 1 Mill Lane, Luton');
+    expect(projectFolderName({ ...base, kind: 'residential', input: { client: { name: 'Jo Bloggs', address: '2 James Street' } } })).toBe('Jo Bloggs – 2 James Street');
+    expect(projectFolderName({ ...base, kind: 'ev-commercial', input: { client: { company: 'Voria Ltd', address: '' } } })).toBe('Voria Ltd');
+    // The address already names the project: just the address
+    expect(projectFolderName({ ...base, kind: 'commercial', input: { project: { siteName: 'Unit A', siteAddress: 'Unit A, Jubilee Close' } } })).toBe('Unit A, Jubilee Close');
+    expect(projectFolderName({ ...base, kind: 'ev', input: { client: { name: 'A/B', address: '' } } })).toBe('A B');
   });
 });

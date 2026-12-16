@@ -47,47 +47,65 @@ async function template(kind: 'solar' | 'ev') {
   return new Uint8Array(t);
 }
 
-/** The PDF for a saved quote, or null for a kind that has no PDF (heat pumps) */
-export async function buildSavedQuotePdf(qt: SavedQuote, images: SavedImages | null): Promise<{ name: string; data: Uint8Array } | null> {
+/** The prices a saved quote is priced with: the ones locked when it was saved, else today's */
+async function pricesFor(qt: SavedQuote) {
   const lock = (qt.input as { priceLock?: PriceLock | null }).priceLock;
   const [current, currentSettings] = await Promise.all([getCatalog(), getSettings()]);
-  const catalog = lock?.catalog ?? current;
-  const settings = lock?.settings ?? currentSettings;
+  return { catalog: lock?.catalog ?? current, settings: lock?.settings ?? currentSettings, currentSettings };
+}
+
+export type PricedQuote =
+  | { kind: 'developer'; input: QuoteInput; result: ReturnType<typeof priceQuote> }
+  | { kind: 'residential'; input: ResidentialInput; result: ReturnType<typeof priceResidential> }
+  | { kind: 'commercial'; input: CommercialInput; result: ReturnType<typeof priceCommercial> }
+  | { kind: 'ev'; input: EvInput; result: ReturnType<typeof priceEv> }
+  | { kind: 'ev-commercial'; input: EvCommercialInput; result: ReturnType<typeof priceEvCommercial> };
+
+/** A saved quote priced as the app prices it (null for kinds without pricing here, e.g. heat pumps) */
+export async function priceSavedQuote(qt: SavedQuote): Promise<PricedQuote | null> {
+  const { catalog, settings, currentSettings } = await pricesFor(qt);
+  switch (qt.kind) {
+    case 'developer': { const input = qt.input as QuoteInput; return { kind: 'developer', input, result: priceQuote(input, catalog, settings) }; }
+    case 'residential': { const input = qt.input as ResidentialInput; return { kind: 'residential', input, result: priceResidential(input, catalog, settings) }; }
+    case 'commercial': { const input = qt.input as CommercialInput; return { kind: 'commercial', input, result: priceCommercial(input, catalog, settings) }; }
+    case 'ev': { const input = qt.input as EvInput; return { kind: 'ev', input, result: priceEv(input, settings.ev) }; }
+    case 'ev-commercial': {
+      const input = qt.input as EvCommercialInput;
+      return { kind: 'ev-commercial', input, result: priceEvCommercial(input, settings.ev, settings.evCommercial ?? currentSettings.evCommercial) };
+    }
+    default: return null;
+  }
+}
+
+/** The PDF for a saved quote, or null for a kind that has no PDF (heat pumps) */
+export async function buildSavedQuotePdf(qt: SavedQuote, images: SavedImages | null): Promise<{ name: string; data: Uint8Array } | null> {
+  const priced = await priceSavedQuote(qt);
+  if (!priced) return null;
+  const { catalog, settings } = await pricesFor(qt);
   // Dated as when its PDF was made (or it was last saved)
   const date = new Date(qt.pdfAt ?? qt.updatedAt);
   const name = pdfFileName(qt.title, qt.kind === 'ev' || qt.kind === 'ev-commercial' ? 'ev' : qt.ev ? 'solar-ev' : 'solar', date);
   const solar = async (data: Parameters<typeof buildQuotePdf>[0]) => buildQuotePdf(data, { template: await template('solar'), ...(await fonts()) });
   const ev = async (data: Parameters<typeof buildEvPdf>[0]) => buildEvPdf(data, { template: await template('ev'), ...(await fonts()) });
   let bytes: Uint8Array;
-  switch (qt.kind) {
-    case 'developer': {
-      const input = qt.input as QuoteInput;
-      bytes = await solar(developerPdfData(input, priceQuote(input, catalog, settings), settings, catalog, image(images, 'layout'), date));
+  switch (priced.kind) {
+    case 'developer':
+      bytes = await solar(developerPdfData(priced.input, priced.result, settings, catalog, image(images, 'layout'), date));
       break;
-    }
-    case 'residential': {
-      const input = qt.input as ResidentialInput;
-      bytes = await solar(residentialPdfData(input, priceResidential(input, catalog, settings), settings, catalog, image(images, 'layout'), date));
+    case 'residential':
+      bytes = await solar(residentialPdfData(priced.input, priced.result, settings, catalog, image(images, 'layout'), date));
       break;
-    }
     case 'commercial': {
-      const input = qt.input as CommercialInput;
       const all = Object.fromEntries(Object.keys(images ?? {}).map((k) => [k, image(images, k)]));
-      bytes = await solar(commercialPdfData(input, priceCommercial(input, catalog, settings), settings, all, date));
+      bytes = await solar(commercialPdfData(priced.input, priced.result, settings, all, date));
       break;
     }
-    case 'ev': {
-      const input = qt.input as EvInput;
-      bytes = await ev(evPdfData(input, priceEv(input, settings.ev), settings, image(images, 'sitePlan'), date));
+    case 'ev':
+      bytes = await ev(evPdfData(priced.input, priced.result, settings, image(images, 'sitePlan'), date));
       break;
-    }
-    case 'ev-commercial': {
-      const input = qt.input as EvCommercialInput;
-      bytes = await ev(evCommercialPdfData(input, priceEvCommercial(input, settings.ev, settings.evCommercial ?? currentSettings.evCommercial), settings, image(images, 'sitePlan'), date));
+    case 'ev-commercial':
+      bytes = await ev(evCommercialPdfData(priced.input, priced.result, settings, image(images, 'sitePlan'), date));
       break;
-    }
-    default:
-      return null;
   }
   return { name, data: bytes };
 }
