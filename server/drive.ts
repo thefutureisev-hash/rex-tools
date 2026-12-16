@@ -93,10 +93,23 @@ async function google<T>(s: DriveState, url: string, init: RequestInit = {}): Pr
 const q = (v: string) => v.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
 /** Finds or creates a folder by path under REX Quotes, remembering its id */
+/** A folder is still there: not in the bin, and in the right place (checked on every upload, it's quick) */
+async function stillThere(s: DriveState, id: string, parent: string): Promise<boolean> {
+  try {
+    const f = await google<{ trashed?: boolean; parents?: string[] }>(s, `https://www.googleapis.com/drive/v3/files/${id}?fields=trashed,parents`);
+    return !f.trashed && (parent === 'root' || !!f.parents?.includes(parent));
+  } catch (e) {
+    if ((e as { status?: number }).status === 404) return false;
+    throw e;
+  }
+}
+
 async function folder(s: DriveState, parts: string[]): Promise<string> {
   const key = parts.join('/');
-  if (s.folders[key]) return s.folders[key];
   const parent = parts.length ? await folder(s, parts.slice(0, -1)) : 'root';
+  // A folder someone binned or deleted in Drive is made again
+  if (s.folders[key] && await stillThere(s, s.folders[key], parent)) return s.folders[key];
+  delete s.folders[key];
   const name = parts.length ? parts[parts.length - 1] : ROOT_NAME;
   const found = await google<{ files: { id: string }[] }>(s, `https://www.googleapis.com/drive/v3/files?${new URLSearchParams({
     q: `name = '${q(name)}' and mimeType = '${FOLDER_MIME}' and '${parent}' in parents and trashed = false`, fields: 'files(id)', spaces: 'drive',
@@ -110,8 +123,19 @@ async function folder(s: DriveState, parts: string[]): Promise<string> {
 
 /** Uploads a file, replacing the earlier copy of the same quote and name */
 async function upload(s: DriveState, quoteId: string, parts: string[], name: string, mime: string, data: Uint8Array) {
+  const parent = await folder(s, parts);
   const known = s.files[quoteId]?.[name];
+  // Replace the earlier copy only while it is still in its folder (not binned along with it)
+  let current = false;
   if (known) {
+    try {
+      const f = await google<{ trashed?: boolean; parents?: string[] }>(s, `https://www.googleapis.com/drive/v3/files/${known}?fields=trashed,parents`);
+      current = !f.trashed && !!f.parents?.includes(parent);
+    } catch (e) {
+      if ((e as { status?: number }).status !== 404) throw e;
+    }
+  }
+  if (known && current) {
     try {
       await google(s, `https://www.googleapis.com/upload/drive/v3/files/${known}?uploadType=media&fields=id`, {
         method: 'PATCH', headers: { 'Content-Type': mime }, body: data as BodyInit,
@@ -122,7 +146,6 @@ async function upload(s: DriveState, quoteId: string, parts: string[], name: str
       if ((e as { status?: number }).status !== 404) throw e;
     }
   }
-  const parent = await folder(s, parts);
   const boundary = `rex${randomBytes(12).toString('hex')}`;
   const body = Buffer.concat([
     Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [parent] })}\r\n--${boundary}\r\nContent-Type: ${mime}\r\n\r\n`),

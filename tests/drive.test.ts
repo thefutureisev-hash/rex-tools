@@ -9,7 +9,7 @@ import { TEMPLATE } from '../shared/quotePdf';
 
 /** A fake Google: token endpoint and the Drive files API, recording what was made */
 const realFetch = globalThis.fetch;
-const made: { id: string; name: string; parents: string[]; mime?: string; size: number }[] = [];
+const made: { id: string; name: string; parents: string[]; mime?: string; size: number; trashed?: boolean }[] = [];
 const patched: string[] = [];
 const trashed: string[] = [];
 let n = 0;
@@ -32,7 +32,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const qy = url.searchParams.get('q')!;
       const name = /name = '([^']+)'/.exec(qy)![1];
       const parent = /'([^']+)' in parents/.exec(qy)![1];
-      return json({ files: made.filter((f) => f.name === name && f.parents[0] === parent).map((f) => ({ id: f.id })) });
+      return json({ files: made.filter((f) => f.name === name && f.parents[0] === parent && !f.trashed).map((f) => ({ id: f.id })) });
     }
     if (url.pathname === '/drive/v3/files' && init?.method === 'POST') {
       const b = JSON.parse(String(init.body));
@@ -48,6 +48,13 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       return json({ id: f.id });
     }
     const t = /^\/drive\/v3\/files\/([^/]+)$/.exec(url.pathname);
+    if (t && (init?.method ?? 'GET') === 'GET') {
+      const f = made.find((x) => x.id === t[1]);
+      if (!f) return json({ error: { message: 'not found' } }, 404);
+      // Like Drive: inside a binned folder counts as binned
+      const binned = (x: typeof f): boolean => !!x.trashed || (x.parents[0] !== 'root' && !!made.find((y) => y.id === x.parents[0]) && binned(made.find((y) => y.id === x.parents[0])!));
+      return json({ trashed: binned(f), parents: f.parents });
+    }
     if (t && init?.method === 'PATCH' && JSON.parse(String(init.body)).trashed) {
       trashed.push(t[1]);
       return json({ id: t[1] });
@@ -188,6 +195,18 @@ describe('Google Drive backup', () => {
     expect(made.find((f) => pathOf(f.id) === rebuilt)!.size).toBeGreaterThan(20_000);
     expect(trashed).toEqual(['old-json']);
     expect(s.backedUpQuotes).toBe(3);
+  });
+
+  it('makes the folders again when they were binned in Drive', async () => {
+    const year = new Date().getFullYear();
+    const sub = made.find((f) => f.mime && f.name === 'Developer solar')!;
+    sub.trashed = true;
+    const name = 'REX Solar PV Quotation - Meadow Park - 2026-12-16.pdf';
+    await call(`/api/quotes/q-site-1/pdf?name=${encodeURIComponent(name)}`, { method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: pdf });
+    const binned = (id: string): boolean => { const f = made.find((x) => x.id === id); return !!f && (!!f.trashed || binned(f.parents[0])); };
+    const live = made.filter((f) => !f.mime && f.name === name && !binned(f.id));
+    expect(live.map((f) => pathOf(f.id))).toEqual([`REX Quotes/Developer solar/${year}/${name}`]);
+    expect(made.filter((f) => f.mime && f.name === 'Developer solar' && !f.trashed)).toHaveLength(1);
   });
 
   it('is for admins only, and disconnects', async () => {
