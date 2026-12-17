@@ -243,7 +243,19 @@ export function accentBar(page: PDFPage, x: number, top: number) {
 
 // ---------- pages ----------
 
+/** The template's cover says "Commercial Solar PV Proposal": other quote types get their own title, in the same place and style */
+const COVER_TITLE: Partial<Record<QuotePdfData['kind'], string[]>> = {
+  residential: ['Residential Solar', 'PV Proposal'],
+  developer: ['Solar PV Proposal'],
+};
+
 function drawCover(page: PDFPage, d: QuotePdfData, f: Fonts) {
+  const title = COVER_TITLE[d.kind];
+  if (title) {
+    // Cover the printed title with the cover's own background (clear of the green underline below it and the circle on the right)
+    page.drawRectangle({ x: 38, y: pageTop(page) - 389, width: 362, height: 107, color: hex('#061912') });
+    title.forEach((line, i) => text(page, line, 42, 291.3 + i * 49.5, 43, f.regular, C.white, { max: 500 }));
+  }
   text(page, d.address || d.projectName || 'Solar PV proposal', 63, 233.5, 8.5, f.medium, C.white, { max: 215 });
   const who = [d.contact, d.clientName].filter(Boolean).join('   |   ');
   text(page, who, 95.9, 720, 10.5, f.regular, C.white, { max: 300 });
