@@ -162,13 +162,30 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
             </label>
             <label>Roof
               <div className="seg">
-                {(['pitched', 'flat'] as const).map((r) => (
-                  <button key={r} type="button" className={q.roof === r ? 'on' : ''} onClick={() => setQ((x) => withRoofDefaults({ ...x, roof: r }, rs, uid))}>
-                    {r === 'pitched' ? 'Pitched' : `Flat (+${Math.round((rs?.flatRoofUplift ?? 0) * 100)}%)`}
+                {(['pitched', 'flat', 'mixed'] as const).map((r) => (
+                  <button key={r} type="button" className={q.roof === r ? 'on' : ''} onClick={() => setQ((x) => withRoofDefaults({
+                    ...x, roof: r, flatPanels: r === 'mixed' ? x.flatPanels ?? Math.floor(x.panelCount / 2) : x.flatPanels,
+                  }, rs, uid))}>
+                    {r === 'pitched' ? 'Pitched' : r === 'flat' ? `Flat (+${Math.round((rs?.flatRoofUplift ?? 0) * 100)}%)` : 'Mixed'}
                   </button>
                 ))}
               </div>
             </label>
+            {q.roof === 'mixed' && (
+              <>
+                <label>Panels on the flat roof
+                  <input type="number" min={0} max={q.panelCount} value={q.flatPanels ?? ''}
+                    onChange={(e) => set('flatPanels', e.target.value === '' ? null : Math.max(0, +e.target.value))} />
+                  <span className="small muted">{Math.max(0, q.panelCount - (q.flatPanels ?? 0))} on the pitched roof · flat-roof uplift on the flat share</span>
+                </label>
+                <label>Flat-roof panels face
+                  <select value={q.flatOrientation ?? 'S'} onChange={(e) => set('flatOrientation', e.target.value as Orientation)}>
+                    <option value="S">South (ballasted, with windbreakers)</option>
+                    <option value="E_W">East / west (back-to-back)</option>
+                  </select>
+                </label>
+              </>
+            )}
             <label>Scaffolding
               <div className="seg">
                 <button type="button" className={q.scaffoldNeeded ? 'on' : ''} onClick={() => set('scaffoldNeeded', true)}>Needed</button>

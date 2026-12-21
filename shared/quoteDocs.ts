@@ -8,7 +8,7 @@ import { isThreePhase, priceEvOptions, type EvAddOnResult, type EvInput, type Ev
 import { SUMMARY_HEADINGS } from './evScope';
 import type { EvPdfData } from './evPdf';
 import { priceEvCommercialOptions, type EvCommercialInput, type EvCommercialParts, type EvCommercialResult } from './evCommercial';
-import { RESIDENTIAL_SAVINGS, type ResidentialInput, type ResidentialResult } from './residential';
+import { roofLabel, RESIDENTIAL_SAVINGS, type ResidentialInput, type ResidentialResult } from './residential';
 import type { Catalog, Orientation, PaymentStage, Product, QuoteInput, QuoteResult, RoofType, Settings } from './types';
 
 /** Turns priced quotes into the content of the customer PDF. */
@@ -349,7 +349,10 @@ export function residentialPdfData(
       heading: `${title ? `${title}: ` : ''}${num(r.kWp, 2)} kWp Solar PV${batteryKwh ? ` + ${num(batteryKwh)} kWh battery` : ' system'}${r.ev?.mode === 'included' ? ' with EV charging' : ''}`,
       rows: {
         address: [input.client.address || '—', ''],
-        roof: [`${input.roof === 'flat' ? 'Flat' : 'Pitched'} roof, ${a.facing}`, mountingSystem(roof, a.orientation)],
+        roof: input.roof === 'mixed'
+          ? [`${(() => { const l = roofLabel({ ...input, panelCount: a.panelCount }); return l.charAt(0).toUpperCase() + l.slice(1); })()}, ${a.facing}`,
+              `${mountingSystem('pitched_tile', a.orientation)}; ${mountingSystem('flat', input.flatOrientation || 'S').charAt(0).toLowerCase()}${mountingSystem('flat', input.flatOrientation || 'S').slice(1)}`]
+          : [`${input.roof === 'flat' ? 'Flat' : 'Pitched'} roof, ${a.facing}`, mountingSystem(roof, a.orientation)],
         modules: [`${a.panelCount} × ${panelLabel(a.panel)} or equivalent`, `${num(r.kWp, 2)} kWp DC`],
         inverter: inv
           ? [`${inv.name || 'Inverter'} or equivalent`, `${num(inv.acKw, 1)} kW${inv.hybrid ? ' hybrid' : ''}, single phase`]

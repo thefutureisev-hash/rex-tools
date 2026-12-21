@@ -11,7 +11,22 @@ import type { Catalog, Orientation, PaymentStage, Product, Settings } from './ty
  * to check the margin.
  */
 
-export type ResidentialRoof = 'pitched' | 'flat';
+/** mixed: some panels on a pitched roof and some on a flat roof (flatPanels says how many) */
+export type ResidentialRoof = 'pitched' | 'flat' | 'mixed';
+
+/** Share of the panels on a flat roof, 0–1 */
+export function flatShare(q: Pick<ResidentialInput, 'roof' | 'flatPanels' | 'panelCount'>): number {
+  if (q.roof === 'flat') return 1;
+  if (q.roof !== 'mixed' || !(q.panelCount > 0)) return 0;
+  return Math.min(1, Math.max(0, (q.flatPanels ?? 0) / q.panelCount));
+}
+
+/** e.g. "pitched roof", "flat roof", "pitched and flat roofs (4 panels on the flat roof)" */
+export function roofLabel(q: Pick<ResidentialInput, 'roof' | 'flatPanels' | 'panelCount'>): string {
+  if (q.roof !== 'mixed') return `${q.roof} roof`;
+  const n = Math.round(flatShare(q) * q.panelCount);
+  return `pitched and flat roofs (${n} panel${n === 1 ? '' : 's'} on the flat roof)`;
+}
 
 export interface ResidentialSystemType {
   id: string;
@@ -84,6 +99,10 @@ export interface ResidentialInput {
   panelSku: string;
   panelCount: number;
   roof: ResidentialRoof;
+  /** Mixed roof: how many of the panels are on the flat roof (the rest are on the pitched roof) */
+  flatPanels?: number | null;
+  /** Mixed roof: which way the flat-roof panels face (default south); used when no direction split is given */
+  flatOrientation?: Orientation | null;
   orientation?: Orientation;
   /** Panels facing other directions, for the generation estimate */
   split?: DirectionSplit[] | null;
@@ -335,8 +354,10 @@ export function anchorPrice(kWp: number, s: ResidentialSettings): number {
 }
 
 /** The solar price as the spreadsheet calculates it: anchors, flat-roof uplift, rounding */
-export function solarPrice(kWp: number, roof: ResidentialRoof, s: ResidentialSettings, uplift = 0): number {
-  const raw = (anchorPrice(kWp, s) + uplift) * (roof === 'flat' ? 1 + s.flatRoofUplift : 1);
+export function solarPrice(kWp: number, roof: ResidentialRoof, s: ResidentialSettings, uplift = 0, flat?: number): number {
+  // Mixed roofs: the flat-roof uplift on the flat-roof share of the panels
+  const share = roof === 'flat' ? 1 : roof === 'mixed' ? flat ?? 0.5 : 0;
+  const raw = (anchorPrice(kWp, s) + uplift) * (1 + s.flatRoofUplift * share);
   return roundPrice(raw, s.roundingOffset);
 }
 
@@ -377,9 +398,9 @@ export function priceResidential(
   }
   if (kWp > 0) {
     lines.push({
-      description: `${kWp} kWp solar PV, ${input.panelCount} × ${panel?.watts ?? ''}W panels, ${input.roof} roof${system.solarUplift ? `, ${system.label}` : ''}`,
+      description: `${kWp} kWp solar PV, ${input.panelCount} × ${panel?.watts ?? ''}W panels, ${roofLabel(input)}${system.solarUplift ? `, ${system.label}` : ''}`,
       // Scaffolding not needed: taken off the solar price itself, not shown to the client as a deduction
-      amount: round2(solarPrice(kWp, input.roof, s, system.solarUplift) - (input.scaffoldNeeded ? 0 : s.scaffoldDeduction) + bundledPrice),
+      amount: round2(solarPrice(kWp, input.roof, s, system.solarUplift, flatShare(input)) - (input.scaffoldNeeded ? 0 : s.scaffoldDeduction) + bundledPrice),
     });
     lines.push(...bundled);
   } else if (bundledPrice) {
@@ -415,7 +436,10 @@ export function priceResidential(
   const payments = schedule.map((p) => ({ ...p, amount: round2((gross * p.pct) / 100) }));
   if (Math.abs(schedule.reduce((t, p) => t + p.pct, 0) - 100) > 0.01) warnings.push('Payment stages do not add up to 100%.');
   const orientation = input.orientation ?? 'S';
-  const yieldInfo = arrayYield(orientation, input.panelCount, input.split, settings);
+  const flatN = Math.round(flatShare(input) * input.panelCount);
+  const mixedSplit = input.roof === 'mixed' && !input.split?.some((x) => x.panels > 0) && flatN > 0
+    ? [{ orientation: input.flatOrientation || 'S', panels: flatN }] : null;
+  const yieldInfo = arrayYield(orientation, input.panelCount, mixedSplit ?? input.split, settings);
   const annualKwh = Math.round(kWp * yieldInfo.perKwp);
   if (yieldInfo.over) warnings.push('More panels are given directions than the quote has; the split is used as a proportion.');
   let inverterName: string | null = null;
@@ -433,21 +457,34 @@ export function priceResidential(
   // Internal cost estimate, using the developer engine for one plot
   let cost: ResidentialResult['cost'] = null;
   if (panel && input.panelCount > 0) {
-    const dev = priceQuote({
+    const run = (panelCount: number, roofType: 'flat' | 'pitched_tile', ori: Orientation) => priceQuote({
       projectType: 'residential',
       project: { clientName: '', siteName: '', siteAddress: '', reference: '' },
       houseTypes: [{
-        id: 'r', name: '', plots: 1, panelSku: input.panelSku, panelCount: input.panelCount,
-        roofType: input.roof === 'flat' ? 'flat' : 'pitched_tile', orientation, arrays: orientation === 'E_W' && input.roof !== 'flat' ? 2 : 1, phase: 1,
+        id: 'r', name: '', plots: 1, panelSku: input.panelSku, panelCount,
+        roofType, orientation: ori, arrays: ori === 'E_W' && roofType !== 'flat' ? 2 : 1, phase: 1,
         batterySku: null, inverterSku: input.custom?.inverter ? customSku('r', 'inverter') : hybrid?.sku ?? null, dcCableMetres: s.cost.dcCableMetres,
         scaffoldPerPlot: input.scaffoldNeeded ? s.cost.scaffold : 0, custom: input.custom,
       }],
       extras: [], discount: { type: 'percent', value: 0 }, vatRate: 0, labourDiscountPct: 0,
-    }, catalog, settings);
-    const inv = dev.houseTypes[0].inverter;
+    }, catalog, settings).houseTypes[0];
+    const dev = run(input.panelCount, input.roof === 'flat' ? 'flat' : 'pitched_tile', orientation);
+    // Mixed roof: mounting for each roof's panels (pitched kit for the pitched part, flat-roof frames and ballast for the flat part)
+    let devLines = dev.lines;
+    if (input.roof === 'mixed' && flatN > 0) {
+      const mount = (ls: typeof dev.lines, prefix: string, label: string) => ls.filter((l) => l.category === 'mounting')
+        .map((l) => ({ ...l, key: `${prefix}${l.key ?? l.description}`, description: `${l.description} (${label})` }));
+      const pitchedN = input.panelCount - flatN;
+      devLines = [
+        ...dev.lines.filter((l) => l.category !== 'mounting'),
+        ...(pitchedN > 0 ? mount(run(pitchedN, 'pitched_tile', orientation).lines, '', 'pitched roof') : []),
+        ...mount(run(flatN, 'flat', input.flatOrientation || 'S').lines, 'flat:', 'flat roof'),
+      ];
+    }
+    const inv = dev.inverter;
     inverterName = inv ? `${productName(inv)}` : null;
     const breakdown: ResidentialLine[] = [
-      ...dev.houseTypes[0].lines.filter((l) => l.category !== 'package').map((l) => ({ description: l.description, amount: l.cost, key: l.key ?? l.description })),
+      ...devLines.filter((l) => l.category !== 'package').map((l) => ({ description: l.description, amount: l.cost, key: l.key ?? l.description })),
       { description: 'MCS certification', amount: s.cost.mcs, key: 'mcs' },
     ];
     if (input.batteryKwh > 0) {
@@ -474,8 +511,8 @@ export function priceResidential(
       for (const l of ev.costLines) breakdown.push({ key: `ev:${l.key}`, description: `EV: ${l.description}`, amount: l.amount, overridden: l.overridden, standard: l.standard });
     }
     const extrasNote = extras.some((x) => x.price && !x.cost) ? ' Some extras have no cost entered.' : '';
-    if (dev.houseTypes[0].inverter && (dev.houseTypes[0].inverter.acKw ?? 0) > kWp * 1.6) {
-      warnings.push(`Cost estimate uses a ${dev.houseTypes[0].inverter.acKw} kW inverter (the smallest in the price list), so it is overstated.${extrasNote}`);
+    if (dev.inverter && (dev.inverter.acKw ?? 0) > kWp * 1.6) {
+      warnings.push(`Cost estimate uses a ${dev.inverter.acKw} kW inverter (the smallest in the price list), so it is overstated.${extrasNote}`);
     } else if (extrasNote) warnings.push(extrasNote.trim());
     cost = { total: round2(breakdown.reduce((t, l) => t + l.amount, 0)), breakdown };
   }

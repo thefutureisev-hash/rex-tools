@@ -329,6 +329,33 @@ describe('choosing the inverter', () => {
   });
 });
 
+describe('mixed pitched and flat roofs', () => {
+  it('puts the flat-roof uplift on the flat share and mounts each part on its own roof', () => {
+    const pitched = priceResidential(input({ panelCount: 12, roof: 'pitched' }), catalog, settings);
+    const flat = priceResidential(input({ panelCount: 12, roof: 'flat' }), catalog, settings);
+    const r = priceResidential(input({ panelCount: 12, roof: 'mixed', flatPanels: 4, flatOrientation: 'E_W' }), catalog, settings);
+    expect(r.lines[0].amount).toBeGreaterThan(pitched.lines[0].amount);
+    expect(r.lines[0].amount).toBeLessThan(flat.lines[0].amount);
+    expect(r.lines[0].description).toMatch(/pitched and flat roofs \(4 panels on the flat roof\)/);
+    const mounting = r.cost!.breakdown.filter((l) => /\((pitched|flat) roof\)$/.test(l.description));
+    expect(mounting.some((l) => /pitched roof\)$/.test(l.description))).toBe(true);
+    expect(mounting.some((l) => /^Flat-roof east\/west/.test(l.description) && l.key!.startsWith('flat:'))).toBe(true);
+    // Keys stay unique, so each cost can be changed on its own
+    const keys = r.cost!.breakdown.map((l) => l.key);
+    expect(new Set(keys).size).toBe(keys.length);
+    // Generation: 8 facing south and 4 east/west
+    expect(r.annualKwh).toBe(Math.round(r.kWp * Math.round((8 * settings.specificYield.S + 4 * settings.specificYield.E_W) / 12)));
+    const d = residentialPdfData(input({ panelCount: 12, roof: 'mixed', flatPanels: 4 }), r, settings, catalog);
+    expect(d.sections[0].scope.rows.roof[0]).toMatch(/^Pitched and flat roofs \(4 panels on the flat roof\)/);
+    expect(d.sections[0].scope.rows.roof[1]).toMatch(/tile roof hooks; south-facing ballasted flat-roof frames/);
+  });
+
+  it('keeps bird protection for the pitched part', () => {
+    const q = withRoofDefaults(input({ roof: 'mixed', flatPanels: 2, extras: [] }), settings.residential, () => 'x');
+    expect(q.extras).toHaveLength(1);
+  });
+});
+
 describe('residential savings', () => {
   it('works out savings and payback with the standard home figures', () => {
     const r = priceResidential(input(), catalog, settings);
