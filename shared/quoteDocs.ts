@@ -416,12 +416,33 @@ export function residentialPdfData(
   const sections = [
     section(result, input.batteryKwh, many ? result.mainName : undefined, true, mainPanels, images.layout, true),
     // The first option of each panel arrangement shows its layout image (if given) and generation; its battery options share them
-    ...result.options.map((o) => section(o, o.batteryKwh, o.name, false, arrangement(o), o.first ? images[o.group] : undefined, o.first)),
+    // An addition (AND) has its layout page but no generation page of its own (its savings are for Option A with it)
+    ...result.options.map((o) => {
+      const add = o.relation === 'addition';
+      const sec = section(o, o.batteryKwh, add ? `${o.name} (in addition)` : o.name, false, arrangement(o), o.first ? images[o.group] : undefined, o.first && !add);
+      if (!add) return sec;
+      return {
+        ...sec,
+        scope: {
+          ...sec.scope,
+          heading: `${o.name} (in addition to ${result.mainName.split(' – ')[0]}): + ${num(o.kWp, 2)} kWp Solar PV`,
+          rows: {
+            ...sec.scope.rows,
+            inverter: ['As the option it is added to', 'Checked and resized if needed at design stage'] as [string, string],
+            battery: ['As the option it is added to', ''] as [string, string],
+          },
+        },
+      };
+    }),
   ];
-  const all = [{ ...result, name: sections[0].title ?? '', batteryKwh: input.batteryKwh, panelCount: input.panelCount, panelSku: input.panelSku, ownPanels: false }, ...result.options];
+  const mainRow = { ...result, name: sections[0].title ?? '', batteryKwh: input.batteryKwh, panelCount: input.panelCount, panelSku: input.panelSku, ownPanels: false, group: 'main', relation: undefined };
+  const all = [mainRow, ...result.options];
+  const adds = result.options.filter((o) => o.relation === 'addition');
+  // An addition is priced on top of Option A, so its "Total with" figure is for Option A's choices only
+  const withAdd = (o: (typeof all)[number], a: (typeof adds)[number]) => (o.relation === 'addition' || o.group !== 'main' ? '—' : `£${num(Math.round(o.gross + a.gross))}`);
   const panelsDiffer = result.options.some((o) => o.group !== 'main');
   const comparison = many ? {
-    columns: all.map((o) => o.name),
+    columns: all.map((o) => (o.relation === 'addition' ? `${o.name} (in addition)` : o.name)),
     rows: [
       { label: 'Solar PV', values: all.map((o) => `${num(o.kWp, 2)} kWp`) },
       ...(panelsDiffer ? [
@@ -432,6 +453,7 @@ export function residentialPdfData(
       { label: 'Inverter', values: all.map((o) => (o.inverter?.acKw ? `${num(o.inverter.acKw, 1)} kW hybrid` : 'Sized to the array')) },
       { label: 'Price ex VAT', values: all.map((o) => `£${num(Math.round(o.subtotal - o.discount))}`) },
       { label: 'Total inc. VAT', values: all.map((o) => `£${num(Math.round(o.gross))}`), strong: true },
+      ...adds.map((a) => ({ label: `Total with ${a.name}, inc. VAT`, values: all.map((o) => withAdd(o, a)), strong: true })),
       { label: 'Used at home', values: all.map((o) => `${num(o.savings.selfConsumptionPct)}% · ${num(o.savings.usedKwh)} kWh/yr`) },
       { label: 'Estimated annual saving', values: all.map((o) => gbp0(o.savings.annualSaving)) },
       ...(all.some((o) => o.savings.bill) ? [{ label: 'Electricity bill reduced by', values: all.map((o) => (o.savings.bill ? `${o.savings.bill.reductionPct}%` : '—')) }] : []),
@@ -442,6 +464,7 @@ export function residentialPdfData(
       panelsDiffer
         ? 'The options differ in their panel arrangement and/or battery; each option’s own pages show its layout, generation and price.'
         : 'Each option uses the same panels and roof layout; only the battery and the inverter it needs change.',
+      ...(adds.length ? [`${adds.map((a) => a.name).join(' and ')} ${adds.length > 1 ? 'are additions' : 'is an addition'} to ${mainRow.name.split(' – ')[0]}: extra panels at the price shown, on top of the option chosen. Savings shown for an addition are for the system with it added.`] : []),
       'A bigger battery stores more of the daytime generation for the evening, so more is used at home and less exported. Savings and payback are estimates on the assumptions on the generation page.',
     ],
   } : undefined;
@@ -993,7 +1016,10 @@ export function residentialTextSummary(input: ResidentialInput, result: Resident
     `Date: ${d.date}`,
   ].filter(Boolean) as string[], '');
   if (many) {
-    out.push(`${d.sections.length} OPTIONS (the client chooses one):`);
+    const addN = result.options.filter((o) => o.relation === 'addition').length;
+    out.push(addN
+      ? `${d.sections.length - addN} OPTIONS (the client chooses one), and ${addN} that can be added to Option A:`
+      : `${d.sections.length} OPTIONS (the client chooses one):`);
     d.sections.forEach((s, i) => out.push(`- ${s.scope.heading}, ${gbp(all[i].gross)} inc. VAT`));
     out.push('', '----------------------------------------', '');
   }

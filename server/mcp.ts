@@ -74,6 +74,7 @@ const residential = z.object({
   batteryOptions: z.array(z.number().min(0).max(100)).max(4).optional().describe('Option A with other battery sizes (kWh), each priced separately, e.g. [5, 10]'),
   options: z.array(z.object({
     name: z.string().max(80).optional().describe('e.g. "Option B – front and rear roofs"; default Option B, C…'),
+    relation: z.enum(['alternative', 'addition']).optional().describe('alternative (default): a separate option (OR). addition: extra panels added to Option A (AND), priced as the extra; give the number of extra panels and their facing, no panel or battery'),
     panelSku: z.string().max(120).optional().describe('Another panel (from search_products); leave out for the same panel as Option A'),
     panelCount: z.number().int().min(2).max(100).optional().describe('Number of panels; leave out for the same as Option A'),
     orientation: orientation.optional().describe('Facing; leave out for the same as Option A'),
@@ -306,6 +307,9 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
       batteryOptions: (r.batteryOptions ?? []).filter((k) => k !== r.batteryKwh).map((k) => ({ id: uid(), batteryKwh: k })),
       arrangements: (r.options ?? []).map((o) => {
         const batteryKwh = o.batteryKwh ?? r.batteryKwh;
+        if (o.relation === 'addition') {
+          return { id: uid(), name: o.name, relation: 'addition' as const, batteryKwh: 0, panelSku: null, panelCount: o.panelCount ?? null, orientation: o.orientation ?? null, batteryOptions: [] };
+        }
         return {
           id: uid(), name: o.name, batteryKwh,
           panelSku: checkSku(products, o.panelSku, ['panel'], 'Option panel'), panelCount: o.panelCount ?? null, orientation: o.orientation ?? null,
@@ -411,7 +415,7 @@ export function summarise(kind: Kind, input: unknown, catalog: Catalog, settings
         net: r.net, vat: r.vat, total: r.gross, ...sv(r),
         mainOption: r.mainName,
         options: r.options.map((o) => ({
-          name: o.name, arrangement: o.groupName, panel: name(o.panelSku), panelCount: o.panelCount, orientation: o.orientation, kWp: o.kWp, annualKwh: r0(o.annualKwh),
+          name: o.name, arrangement: o.groupName, inAddition: o.relation === 'addition' || undefined, panel: name(o.panelSku), panelCount: o.panelCount, orientation: o.orientation, kWp: o.kWp, annualKwh: r0(o.annualKwh),
           batteryKwh: o.batteryKwh, total: o.gross, ...sv(o),
         })),
         optionalExtras: r.optional.map((o) => ({ description: o.description, total: o.total })),

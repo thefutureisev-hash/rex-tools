@@ -239,6 +239,29 @@ describe('panel arrangement options', () => {
     expect(panels.values).toEqual(['8 × 450W', '8 × 450W', '14 × 450W', '14 × 450W']);
   });
 
+  it('prices an AND option as the extra panels on top of Option A', () => {
+    const q = input({ client: { name: 'A', address: '1 Road', phone: '', email: '' }, panelCount: 8, orientation: 'S', batteryKwh: 5,
+      batteryOptions: [{ id: 'a2', batteryKwh: 10 }],
+      arrangements: [{ id: 'G', name: 'Garage roof', relation: 'addition', panelCount: 4, orientation: 'W', batteryKwh: 0 }] });
+    const r = priceResidential(q, catalog, settings);
+    const both = priceResidential(input({ panelCount: 12, batteryKwh: 5, split: [{ orientation: 'S', panels: 8 }, { orientation: 'W', panels: 4 }] }), catalog, settings);
+    const g = r.options.find((o) => o.id === 'G')!;
+    expect(g).toMatchObject({ relation: 'addition', panelCount: 4, kWp: 1.8 });
+    expect(g.gross).toBe(both.gross - r.gross);
+    expect(g.gross).toBeGreaterThan(0);
+    expect(g.lines).toEqual([expect.objectContaining({ description: expect.stringMatching(/^Additional 1\.8 kWp solar PV, 4 × 450W panels/) })]);
+    expect(g.cost!.total).toBeCloseTo(both.cost!.total - r.cost!.total, 2);
+    const d = residentialPdfData(q, r, settings, catalog);
+    const sec = d.sections.find((x) => x.title === 'Garage roof (in addition)')!;
+    expect(sec.scope.heading).toMatch(/^Garage roof \(in addition to Option A\): \+ 1\.80 kWp/);
+    expect(sec.production).toBeUndefined();
+    expect(d.comparison!.columns).toContain('Garage roof (in addition)');
+    const totalWith = d.comparison!.rows.find((x) => x.label === 'Total with Garage roof, inc. VAT')!;
+    expect(totalWith.values[0]).toBe(`£${Math.round(both.gross).toLocaleString('en-GB')}`);
+    expect(totalWith.values[2]).toBe('—');
+    expect(residentialTextSummary(q, r, settings, catalog)).toContain('2 OPTIONS (the client chooses one), and 1 that can be added to Option A:');
+  });
+
   it('moves an older option with its own panels into a panel arrangement', () => {
     const r = priceResidential(input({ batteryOptions: [{ id: 'x', batteryKwh: 5, panelCount: 12 }, { id: 'y', batteryKwh: 10 }] }), catalog, settings);
     expect(r.options.map((o) => [o.name, o.group])).toEqual([['Option A – 10 kWh battery', 'main'], ['Option B', 'x']]);

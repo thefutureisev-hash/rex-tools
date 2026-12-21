@@ -396,7 +396,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
                 <tbody>
                   {[{ ...result, name: result.mainName, batteryKwh: q.batteryKwh, id: 'main' }, ...result.options].map((o) => (
                     <tr key={o.id}>
-                      <td>{o.name}</td>
+                      <td>{o.name}{'relation' in o && o.relation === 'addition' ? ' (in addition)' : ''}</td>
                       {result.options.some((x) => x.group !== 'main') && <td>{num(o.kWp, 2)} kWp</td>}
                       <td>{o.batteryKwh ? `${o.batteryKwh} kWh` : 'None'}</td>
                       <td>{o.inverter?.acKw ? `${o.inverter.acKw} kW hybrid` : 'Standard'}</td>
@@ -554,41 +554,49 @@ function ArrangementCard({ a, index, q, setQ, result, panels, sup, image, setIma
   const remove = () => { setQ((x) => ({ ...x, arrangements: (x.arrangements ?? []).filter((y) => y.id !== a.id) })); setImage(null); };
   const mine = result?.options.filter((o) => o.group === a.id) ?? [];
   const first = mine.find((o) => o.first);
+  const add = a.relation === 'addition';
   return (
     <section className="card arrangement">
       <div className="card-head">
-        <h2>{group}: another panel arrangement</h2>
+        <h2>{group}: {add ? `extra panels in addition to ${mainName}` : 'another panel arrangement'}</h2>
         <ConfirmButton label="Remove" confirmLabel="Click again to remove" onConfirm={remove} />
       </div>
       <div className="grid">
+        <label className="span2">Pricing
+          <div className="seg">
+            <button type="button" className={!add ? 'on' : ''} onClick={() => set({ relation: 'alternative' })}>OR: a separate option with its own price</button>
+            <button type="button" className={add ? 'on' : ''} onClick={() => set({ relation: 'addition', panelSku: null, panelCount: a.panelCount && a.panelCount < q.panelCount ? a.panelCount : 4, batteryOptions: [] })}>AND: extra panels added to {mainName}</button>
+          </div>
+        </label>
         <label>Name<input value={a.name ?? ''} placeholder={`Option ${OPTION_LETTERS[index] ?? index + 1}`} onChange={(e) => set({ name: e.target.value })} /></label>
-        <label>Number of panels
-          <input type="number" min={2} value={a.panelCount ?? ''} placeholder={`${q.panelCount} (as ${mainName})`}
+        <label>{add ? 'Extra panels' : 'Number of panels'}
+          <input type="number" min={add ? 1 : 2} value={a.panelCount ?? ''} placeholder={add ? 'e.g. 4' : `${q.panelCount} (as ${mainName})`}
             onChange={(e) => set({ panelCount: e.target.value === '' ? null : +e.target.value })} />
         </label>
-        <label>System size<input value={first ? `${num(first.kWp, 2)} kWp` : ''} readOnly tabIndex={-1} /></label>
-        <label className="span2">Panel
+        <label>{add ? 'Extra size' : 'System size'}<input value={first ? `${add ? '+' : ''}${num(first.kWp, 2)} kWp` : ''} readOnly tabIndex={-1} /></label>
+        {!add && <label className="span2">Panel
           <select value={a.panelSku ?? ''} onChange={(e) => set({ panelSku: e.target.value || null })}>
             <option value="">Same as {mainName}</option>
             {panels.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name}{sup(p)}</option>)}
           </select>
-        </label>
+        </label>}
         <label>Orientation
           <select value={a.orientation ?? ''} onChange={(e) => set({ orientation: (e.target.value || null) as Orientation | null })}>
             <option value="">Same as {mainName}</option>
             {Object.entries(ORIENTATION_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
         </label>
-        <label>Battery
+        {!add && <label>Battery
           <select value={a.batteryKwh} onChange={(e) => set({ batteryKwh: +e.target.value })}>
             {BATTERY_SIZES.map((k) => <option key={k} value={k}>{k ? `${k} kWh` : 'No battery'}</option>)}
           </select>
-        </label>
-        <label>Total<input value={first ? money(first.gross) : ''} readOnly tabIndex={-1} /></label>
-        <BatteryList group={group} baseKwh={a.batteryKwh} list={a.batteryOptions ?? []}
+        </label>}
+        <label>{add ? `Adds to ${mainName}` : 'Total'}<input value={first ? `${add ? '+ ' : ''}${money(first.gross)}` : ''} readOnly tabIndex={-1} /></label>
+        {add && <p className="span2 small muted">Same panel as {mainName}, on another roof face. Priced as {mainName} with these panels added, less {mainName} on its own; it goes with whichever battery option is chosen.</p>}
+        {!add && <BatteryList group={group} baseKwh={a.batteryKwh} list={a.batteryOptions ?? []}
           setList={(f) => set({ batteryOptions: f(a.batteryOptions ?? []) })}
           results={mine} mainTotal={first?.gross} mainInverter={first?.inverter?.acKw}
-          name={a.name} onName={(v) => set({ name: v })} />
+          name={a.name} onName={(v) => set({ name: v })} />}
         <label className="span2">Satellite panel layout for {group} (optional image)
           <input type="file" accept="image/png,image/jpeg" onChange={async (e) => {
             const file = e.target.files?.[0];

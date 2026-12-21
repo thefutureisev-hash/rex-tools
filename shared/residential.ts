@@ -170,6 +170,11 @@ export interface ResidentialArrangement {
   panelSku?: string | null;
   panelCount?: number | null;
   orientation?: Orientation | null;
+  /**
+   * alternative (OR, the default): a separate option with its own price. addition (AND): extra panels
+   * added to Option A (same panel), priced as the extra on top of Option A; no battery of its own.
+   */
+  relation?: 'alternative' | 'addition';
   batteryKwh: number;
   /** This arrangement with other batteries */
   batteryOptions?: { id: string; name?: string; batteryKwh: number }[];
@@ -280,6 +285,8 @@ export type ResidentialOptionResult = Omit<ResidentialResult, 'options' | 'mainN
   groupName: string;
   /** The first (battery as chosen) of its arrangement: it carries the layout and generation pages */
   first: boolean;
+  /** addition: extra panels on top of Option A, priced as the extra (kWp, generation and price are the extra) */
+  relation?: 'alternative' | 'addition';
   /** The option's panels */
   panelSku: string; panelCount: number; orientation: Orientation; split: DirectionSplit[] | null;
   /** The option has its own panel arrangement (not just another battery) */
@@ -482,10 +489,44 @@ export function priceResidential(
       panelSku: a.panelSku, panelCount: effectivePanels(a.panelCount), orientation: a.orientation, split: a.split, ownPanels: group !== 'main',
     };
   };
+  // An addition (AND): Option A with the extra panels, less Option A on its own
+  const addition = (arr: ResidentialArrangement, g: string): ResidentialOptionResult => {
+    const extra = effectivePanels(arr.panelCount || 0);
+    const facing = arr.orientation || orientation;
+    const aSplit = input.split?.length ? input.split : [{ orientation, panels: input.panelCount }];
+    const { options: _o, mainName: _m, ...both } = priceResidential({
+      ...norm, panelCount: input.panelCount + extra, split: [...aSplit, { orientation: facing, panels: extra }],
+      priceOverride: null, batteryOptions: [], arrangements: [], selfConsumptionPct: null,
+    }, rawCatalog, settings);
+    const d = (a: number, b: number) => round2(a - b);
+    const addSub = d(both.subtotal, subtotal);
+    const addGross = d(both.gross, gross);
+    const addKwp = round2(((panel?.watts ?? 0) * extra) / 1000);
+    const addCost = both.cost && cost ? d(both.cost.total, cost.total) : null;
+    const addNet = d(both.net, net);
+    return {
+      ...both, id: arr.id, name: g, batteryKwh: 0, group: arr.id, groupName: g, first: true, relation: 'addition',
+      panelSku: input.panelSku, panelCount: extra, orientation: facing, split: null, ownPanels: true,
+      kWp: addKwp, annualKwh: d(both.annualKwh, annualKwh),
+      inverter: null, inverterName: null,
+      lines: [{ description: `Additional ${addKwp} kWp solar PV, ${extra} × ${panel?.watts ?? ''}W panels, added to ${groupA}`, amount: addSub }],
+      subtotal: addSub, discount: d(both.discount, discount), net: addNet, vat: d(both.vat, vat),
+      vatLines: both.vatLines.map((v, k) => ({ ...v, amount: d(v.amount, vatLines[k]?.amount ?? 0) })),
+      gross: addGross, optional: [],
+      payments: schedule.map((p) => ({ ...p, amount: round2((addGross * p.pct) / 100) })),
+      cost: addCost != null ? { total: addCost, breakdown: [{ description: `Extra cost of adding ${extra} panels`, amount: addCost, key: 'addition' }] } : null,
+      margin: addCost != null ? d(addNet, addCost) : null,
+      marginPct: addCost != null && addNet > 0 ? round2(((addNet - addCost) / addNet) * 100) : null,
+      // Savings shown are for Option A with the addition
+      savings: both.savings,
+      warnings: [],
+    };
+  };
   const options: ResidentialOptionResult[] = [
     ...(norm.batteryOptions ?? []).map((o) => variant({ id: o.id, batteryKwh: o.batteryKwh }, variantName(groupA, o.batteryKwh, true, o.name), 'main', groupA, false)),
     ...(norm.arrangements ?? []).flatMap((arr, i) => {
       const g = optionName(arr, i + 1);
+      if (arr.relation === 'addition') return [addition(arr, g)];
       const many = (arr.batteryOptions ?? []).length > 0;
       const panels = { panelSku: arr.panelSku, panelCount: arr.panelCount, orientation: arr.orientation };
       return [
