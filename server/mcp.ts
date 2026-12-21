@@ -83,6 +83,7 @@ const residential = z.object({
     orientation: orientation.optional().describe('Facing; leave out for the same as Option A'),
     batteryKwh: z.number().min(0).max(100).optional().describe('Battery size in kWh, 0 for none; leave out for the same as Option A'),
     batteryOptions: z.array(z.number().min(0).max(100)).max(4).optional().describe('This arrangement with other battery sizes (kWh)'),
+    inverterSku: z.string().max(120).optional().describe('An inverter for this option (search_products, category inverter), only if the project specifies one; for an addition, the inverter for Option A with the extra panels. Leave out to match automatically'),
   })).max(3).optional().describe('Option B, C…: other panel arrangements (e.g. a second roof layout from the design), each priced separately with its own battery options'),
   scaffoldNeeded: z.boolean().default(true),
   extras: z.array(z.object({ description: z.string().max(200) })).max(10).optional().describe('Extras the project asks for (e.g. bird protection); REX prices them'),
@@ -312,11 +313,12 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
       arrangements: (r.options ?? []).map((o) => {
         const batteryKwh = o.batteryKwh ?? r.batteryKwh;
         if (o.relation === 'addition') {
-          return { id: uid(), name: o.name, relation: 'addition' as const, batteryKwh: 0, panelSku: null, panelCount: o.panelCount ?? null, orientation: o.orientation ?? null, batteryOptions: [] };
+          return { id: uid(), name: o.name, relation: 'addition' as const, batteryKwh: 0, panelSku: null, panelCount: o.panelCount ?? null, orientation: o.orientation ?? null, batteryOptions: [], inverterSku: checkSku(products, o.inverterSku, ['inverter'], 'Option inverter') };
         }
         return {
           id: uid(), name: o.name, batteryKwh,
           panelSku: checkSku(products, o.panelSku, ['panel'], 'Option panel'), panelCount: o.panelCount ?? null, orientation: o.orientation ?? null,
+          inverterSku: checkSku(products, o.inverterSku, ['inverter'], 'Option inverter'),
           batteryOptions: (o.batteryOptions ?? []).filter((k) => k !== batteryKwh).map((k) => ({ id: uid(), batteryKwh: k })),
         };
       }),

@@ -180,6 +180,8 @@ export interface ResidentialOption {
   panelCount?: number | null;
   /** Panels facing another way (unset: the main option's orientation and split) */
   orientation?: Orientation | null;
+  /** An inverter chosen from the price list for this option (unset: matched automatically) */
+  inverterSku?: string | null;
 }
 /** @deprecated the old name */
 export type BatteryOption = ResidentialOption;
@@ -197,8 +199,13 @@ export interface ResidentialArrangement {
    */
   relation?: 'alternative' | 'addition';
   batteryKwh: number;
+  /**
+   * An inverter chosen from the price list (unset: matched automatically). For an addition, the
+   * inverter for Option A with the extra panels; unset keeps Option A's if it is big enough.
+   */
+  inverterSku?: string | null;
   /** This arrangement with other batteries */
-  batteryOptions?: { id: string; name?: string; batteryKwh: number }[];
+  batteryOptions?: { id: string; name?: string; batteryKwh: number; inverterSku?: string | null }[];
 }
 
 /** Older quotes kept other panel arrangements among the battery options: move them to arrangements */
@@ -209,7 +216,7 @@ export function normaliseOptions<T extends ResidentialInput>(input: T): T {
     ...input,
     batteryOptions: (input.batteryOptions ?? []).filter((o) => !moved.includes(o)),
     arrangements: [...(input.arrangements ?? []), ...moved.map((o) => ({
-      id: o.id, name: o.name, panelSku: o.panelSku, panelCount: o.panelCount, orientation: o.orientation, batteryKwh: o.batteryKwh,
+      id: o.id, name: o.name, panelSku: o.panelSku, panelCount: o.panelCount, orientation: o.orientation, batteryKwh: o.batteryKwh, inverterSku: o.inverterSku,
     }))],
   };
 }
@@ -276,6 +283,8 @@ export interface ResidentialResult {
   inverter: Product | null;
   /** The inverter was chosen by hand rather than matched */
   inverterChosen?: boolean;
+  /** SKU of the inverter used in the cost estimate */
+  inverterSkuUsed?: string | null;
   savings: Savings;
   lines: ResidentialLine[];
   subtotal: number;
@@ -443,6 +452,7 @@ export function priceResidential(
   const annualKwh = Math.round(kWp * yieldInfo.perKwp);
   if (yieldInfo.over) warnings.push('More panels are given directions than the quote has; the split is used as a proportion.');
   let inverterName: string | null = null;
+  let inverterSkuUsed: string | null = null;
   // An inverter chosen from the price list; otherwise, with a battery, the standard system uses a hybrid matched to the battery size
   const chosen = !input.custom?.inverter && input.inverterSku ? catalog.products.find((p) => p.sku === input.inverterSku && p.category === 'inverter') ?? null : null;
   if (input.inverterSku && !input.custom?.inverter && !chosen) warnings.push('The chosen inverter is no longer in the price list; one is matched automatically.');
@@ -483,6 +493,7 @@ export function priceResidential(
     }
     const inv = dev.inverter;
     inverterName = inv ? `${productName(inv)}` : null;
+    inverterSkuUsed = inv?.sku ?? null;
     const breakdown: ResidentialLine[] = [
       ...devLines.filter((l) => l.category !== 'package').map((l) => ({ description: l.description, amount: l.cost, key: l.key ?? l.description })),
       { description: 'MCS certification', amount: s.cost.mcs, key: 'mcs' },
@@ -530,7 +541,7 @@ export function priceResidential(
     const { options: _o, mainName: _m, ...r } = priceResidential({
       ...norm, batteryKwh: Math.max(0, o.batteryKwh || 0), custom: o.panelSku && o.panelSku !== norm.panelSku ? noPanel : customRest,
       panelSku: a.panelSku, panelCount: a.panelCount, orientation: a.orientation, split: a.split,
-      priceOverride: null, batteryOptions: [], arrangements: [], selfConsumptionPct: null, inverterSku: null,
+      priceOverride: null, batteryOptions: [], arrangements: [], selfConsumptionPct: null, inverterSku: o.inverterSku || null,
     }, rawCatalog, settings);
     return {
       ...r, id: o.id, name, batteryKwh: Math.max(0, o.batteryKwh || 0), group, groupName, first,
@@ -542,10 +553,28 @@ export function priceResidential(
     const extra = effectivePanels(arr.panelCount || 0);
     const facing = arr.orientation || orientation;
     const aSplit = input.split?.length ? input.split : [{ orientation, panels: input.panelCount }];
-    const { options: _o, mainName: _m, ...both } = priceResidential({
+    const combined = {
       ...norm, panelCount: input.panelCount + extra, split: [...aSplit, { orientation: facing, panels: extra }],
       priceOverride: null, batteryOptions: [], arrangements: [], selfConsumptionPct: null,
-    }, rawCatalog, settings);
+    };
+    // The inverter for Option A with the extra panels: the one chosen for the addition, else Option A's
+    // chosen one while it is still big enough, else matched automatically
+    const bothKwp = round2(((panel?.watts ?? 0) * (input.panelCount + extra)) / 1000);
+    const keepA = chosen && inverterFits(chosen, bothKwp, orientation, settings) ? chosen.sku : null;
+    combined.inverterSku = arr.inverterSku || keepA;
+    // A bigger inverter is charged for: its extra cost plus the usual inverter markup
+    const probe = priceResidential(combined, rawCatalog, settings);
+    const costOf = (sku: string | null | undefined) => (sku ? catalog.products.find((p) => p.sku === sku)?.costPrice ?? null : null);
+    const fromCost = costOf(inverterSkuUsed);
+    const toCost = costOf(probe.inverterSkuUsed);
+    const upgraded = !!probe.inverterSkuUsed && probe.inverterSkuUsed !== inverterSkuUsed;
+    const upgradeCost = upgraded && fromCost != null && toCost != null ? round2(toCost - fromCost) : 0;
+    const upgradePrice = upgradeCost > 0 ? round2(upgradeCost * (1 + (settings.markup.inverter ?? 0) / 100)) : 0;
+    const upInv = upgraded ? catalog.products.find((p) => p.sku === probe.inverterSkuUsed) ?? null : null;
+    const upgradeText = upInv ? `Inverter upgrade to ${upInv.acKw != null ? `${upInv.acKw} kW ` : ''}${productName(upInv)} for the extra panels` : '';
+    const { options: _o, mainName: _m, ...both } = upgradePrice > 0
+      ? priceResidential({ ...combined, extras: [...combined.extras, { id: 'inverter-upgrade', description: upgradeText, price: upgradePrice }] }, rawCatalog, settings)
+      : probe;
     const d = (a: number, b: number) => round2(a - b);
     const addSub = d(both.subtotal, subtotal);
     const addGross = d(both.gross, gross);
@@ -556,30 +585,41 @@ export function priceResidential(
       ...both, id: arr.id, name: g, batteryKwh: 0, group: arr.id, groupName: g, first: true, relation: 'addition',
       panelSku: input.panelSku, panelCount: extra, orientation: facing, split: null, ownPanels: true,
       kWp: addKwp, annualKwh: d(both.annualKwh, annualKwh),
-      inverter: null, inverterName: null,
-      lines: [{ description: `Additional ${addKwp} kWp solar PV, ${extra} × ${panel?.watts ?? ''}W panels, added to ${groupA}`, amount: addSub }],
+      inverter: upgraded ? upInv : null, inverterName: upgraded ? both.inverterName : null, inverterChosen: upgraded && !!arr.inverterSku,
+      lines: [
+        { description: `Additional ${addKwp} kWp solar PV, ${extra} × ${panel?.watts ?? ''}W panels, added to ${groupA}`, amount: d(addSub, upgradePrice) },
+        ...(upgradePrice > 0 ? [{ description: upgradeText, amount: upgradePrice }] : []),
+      ],
       subtotal: addSub, discount: d(both.discount, discount), net: addNet, vat: d(both.vat, vat),
       vatLines: both.vatLines.map((v, k) => ({ ...v, amount: d(v.amount, vatLines[k]?.amount ?? 0) })),
       gross: addGross, optional: [],
       payments: schedule.map((p) => ({ ...p, amount: round2((addGross * p.pct) / 100) })),
-      cost: addCost != null ? { total: addCost, breakdown: [{ description: `Extra cost of adding ${extra} panels`, amount: addCost, key: 'addition' }] } : null,
+      cost: addCost != null ? {
+        total: addCost,
+        breakdown: upgradeCost > 0
+          ? [{ description: `Extra cost of adding ${extra} panels`, amount: d(addCost, upgradeCost), key: 'addition' }, { description: `${upgradeText} (cost difference)`, amount: upgradeCost, key: 'addition-inverter' }]
+          : [{ description: `Extra cost of adding ${extra} panels`, amount: addCost, key: 'addition' }],
+      } : null,
       margin: addCost != null ? d(addNet, addCost) : null,
       marginPct: addCost != null && addNet > 0 ? round2(((addNet - addCost) / addNet) * 100) : null,
       // Savings shown are for Option A with the addition
       savings: both.savings,
-      warnings: [],
+      warnings: [
+        ...(arr.inverterSku ? both.warnings.filter((w) => /chosen inverter/.test(w)) : []),
+        ...(chosen && !arr.inverterSku && !keepA ? [`${chosen.acKw ?? ''} kW inverter chosen for ${groupA} is too small with the extra panels of ${g}; a bigger one is matched (choose one for ${g} to change it).`] : []),
+      ],
     };
   };
   const options: ResidentialOptionResult[] = [
-    ...(norm.batteryOptions ?? []).map((o) => variant({ id: o.id, batteryKwh: o.batteryKwh }, variantName(groupA, o.batteryKwh, true, o.name), 'main', groupA, false)),
+    ...(norm.batteryOptions ?? []).map((o) => variant({ id: o.id, batteryKwh: o.batteryKwh, inverterSku: o.inverterSku }, variantName(groupA, o.batteryKwh, true, o.name), 'main', groupA, false)),
     ...(norm.arrangements ?? []).flatMap((arr, i) => {
       const g = optionName(arr, i + 1);
       if (arr.relation === 'addition') return [addition(arr, g)];
       const many = (arr.batteryOptions ?? []).length > 0;
       const panels = { panelSku: arr.panelSku, panelCount: arr.panelCount, orientation: arr.orientation };
       return [
-        variant({ id: arr.id, batteryKwh: arr.batteryKwh, ...panels }, variantName(g, arr.batteryKwh, many), arr.id, g, true),
-        ...(arr.batteryOptions ?? []).map((b) => variant({ id: b.id, batteryKwh: b.batteryKwh, ...panels }, variantName(g, b.batteryKwh, true, b.name), arr.id, g, false)),
+        variant({ id: arr.id, batteryKwh: arr.batteryKwh, inverterSku: arr.inverterSku, ...panels }, variantName(g, arr.batteryKwh, many), arr.id, g, true),
+        ...(arr.batteryOptions ?? []).map((b) => variant({ id: b.id, batteryKwh: b.batteryKwh, inverterSku: b.inverterSku, ...panels }, variantName(g, b.batteryKwh, true, b.name), arr.id, g, false)),
       ];
     }),
   ];
@@ -600,7 +640,7 @@ export function priceResidential(
   });
   if (input.annualUsageKwh && annualKwh > input.annualUsageKwh * 1.5) warnings.push('The system generates much more than the home uses in a year; most of the extra is exported at the lower export rate.');
   return {
-    options, mainName: variantName(groupA, input.batteryKwh, aMany), inverter: hybrid, inverterChosen: !!chosen, savings,
+    options, mainName: variantName(groupA, input.batteryKwh, aMany), inverter: hybrid, inverterChosen: !!chosen, inverterSkuUsed, savings,
     kWp, annualKwh, inverterName, lines, subtotal, discount, net, vat, vatLines, gross, payments, ev, optional, cost, margin,
     marginPct: cost && net > 0 ? round2(((net - cost.total) / net) * 100) : null,
     warnings,

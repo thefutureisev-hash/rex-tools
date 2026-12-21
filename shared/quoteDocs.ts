@@ -433,7 +433,9 @@ export function residentialPdfData(
           heading: `${o.name} (in addition to ${result.mainName.split(' – ')[0]}): + ${num(o.kWp, 2)} kWp Solar PV`,
           rows: {
             ...sec.scope.rows,
-            inverter: ['As the option it is added to', 'Checked and resized if needed at design stage'] as [string, string],
+            inverter: (o.inverter
+              ? [`Upgraded to ${productName(o.inverter)} or equivalent`, `${num(o.inverter.acKw ?? 0, 1)} kW${o.inverter.hybrid ? ' hybrid' : ''}, for the option with the extra panels`]
+              : ['As the option it is added to', 'Checked and resized if needed at design stage']) as [string, string],
             battery: ['As the option it is added to', ''] as [string, string],
           },
         },

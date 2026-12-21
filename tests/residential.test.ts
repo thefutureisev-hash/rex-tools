@@ -3,6 +3,7 @@ import catalogProducts from '../data/sample-catalog.json';
 import settingsJson from '../data/settings.json';
 import { priceResidential, solarPrice, withRoofDefaults, type ResidentialInput } from '../shared/residential';
 import { residentialPdfData, residentialTextSummary } from '../shared/quoteDocs';
+import { inverterFits } from '../shared/pricing';
 import type { Catalog, Product, Settings } from '../shared/types';
 
 const settings = settingsJson as unknown as Settings;
@@ -247,9 +248,14 @@ describe('panel arrangement options', () => {
     const both = priceResidential(input({ panelCount: 12, batteryKwh: 5, split: [{ orientation: 'S', panels: 8 }, { orientation: 'W', panels: 4 }] }), catalog, settings);
     const g = r.options.find((o) => o.id === 'G')!;
     expect(g).toMatchObject({ relation: 'addition', panelCount: 4, kWp: 1.8 });
-    expect(g.gross).toBe(both.gross - r.gross);
+    // 12 panels need a bigger hybrid than 8 (3.6 → 5 kW): the difference is charged as an inverter upgrade
+    const up = Math.round((920 - 780) * (1 + settings.markup.inverter / 100) * 100) / 100;
+    expect(g.gross).toBeCloseTo(both.gross - r.gross + up * (1 + q.vatRate / 100), 2);
     expect(g.gross).toBeGreaterThan(0);
-    expect(g.lines).toEqual([expect.objectContaining({ description: expect.stringMatching(/^Additional 1\.8 kWp solar PV, 4 × 450W panels/) })]);
+    expect(g.lines).toEqual([
+      expect.objectContaining({ description: expect.stringMatching(/^Additional 1\.8 kWp solar PV, 4 × 450W panels/) }),
+      expect.objectContaining({ description: expect.stringMatching(/^Inverter upgrade to 5 kW /), amount: up }),
+    ]);
     expect(g.cost!.total).toBeCloseTo(both.cost!.total - r.cost!.total, 2);
     const d = residentialPdfData(q, r, settings, catalog);
     const sec = d.sections.find((x) => x.title === 'Garage roof (in addition)')!;
@@ -257,7 +263,7 @@ describe('panel arrangement options', () => {
     expect(sec.production).toBeUndefined();
     expect(d.comparison!.columns).toContain('Garage roof (in addition)');
     const totalWith = d.comparison!.rows.find((x) => x.label === 'Total with Garage roof, inc. VAT')!;
-    expect(totalWith.values[0]).toBe(`£${Math.round(both.gross).toLocaleString('en-GB')}`);
+    expect(totalWith.values[0]).toBe(`£${Math.round(r.gross + g.gross).toLocaleString('en-GB')}`);
     expect(totalWith.values[2]).toBe('—');
     expect(residentialTextSummary(q, r, settings, catalog)).toContain('2 OPTIONS (the client chooses one), and 1 that can be added to Option A:');
   });
@@ -326,6 +332,58 @@ describe('choosing the inverter', () => {
     expect(r.cost!.breakdown.find((l) => l.key === 'battery-package')!.description).toMatch(/hybrid inverter extra/);
     const tiny = [...inverters].sort((a, b) => (a.acKw ?? 0) - (b.acKw ?? 0))[0];
     expect(priceResidential(input({ panelCount: 30, inverterSku: tiny.sku }), catalog, settings).warnings.join(' ')).toMatch(/not sized for/);
+  });
+});
+
+describe('inverters for each option', () => {
+  const products = catalog.products;
+  const inverters = products.filter((p) => p.category === 'inverter' && (p.phase ?? 1) === 1).sort((a, b) => (a.acKw ?? 0) - (b.acKw ?? 0) || a.costPrice - b.costPrice);
+
+  it('uses the inverter chosen for Option B and for a battery option', () => {
+    const big = inverters.filter((p) => p.hybrid).at(-1)!;
+    const other = inverters.filter((p) => p.hybrid).at(-2)!;
+    const r = priceResidential(input({
+      batteryKwh: 5, batteryOptions: [{ id: 'a10', batteryKwh: 10, inverterSku: other.sku }],
+      arrangements: [{ id: 'B', panelCount: 14, batteryKwh: 5, inverterSku: big.sku, batteryOptions: [{ id: 'b10', batteryKwh: 10 }] }],
+    }), catalog, settings);
+    const by = (id: string) => r.options.find((o) => o.id === id)!;
+    expect(by('a10').inverter?.sku).toBe(other.sku);
+    expect(by('a10').inverterChosen).toBe(true);
+    expect(by('B').inverter?.sku).toBe(big.sku);
+    expect(by('B').inverterChosen).toBe(true);
+    expect(by('b10').inverterChosen).toBe(false);
+  });
+
+  it('charges an AND addition for the bigger inverter its extra panels need', () => {
+    const small = inverters[0];
+    const watts = products.find((p) => p.sku === input({}).panelSku!)!.watts!;
+    // Option A as big as the smallest inverter takes; the extra panels need a bigger one
+    let n = 2;
+    while (inverterFits(small, ((n + 1) * watts) / 1000, 'S', settings)) n++;
+    const q = input({ panelCount: n, inverterSku: small.sku, arrangements: [{ id: 'G', relation: 'addition', panelCount: 3, batteryKwh: 0 }] });
+    const r = priceResidential(q, catalog, settings);
+    const g = r.options[0];
+    expect(g.inverter).not.toBeNull();
+    expect(g.inverter!.sku).not.toBe(small.sku);
+    const up = g.lines.find((l) => /^Inverter upgrade/.test(l.description))!;
+    expect(up.amount).toBe(Math.round((g.inverter!.costPrice - small.costPrice) * (1 + settings.markup.inverter / 100) * 100) / 100);
+    expect(Math.round(g.lines.reduce((t, l) => t + l.amount, 0) * 100) / 100).toBe(g.subtotal);
+    expect(g.cost!.breakdown.find((l) => l.key === 'addition-inverter')!.amount).toBe(Math.round((g.inverter!.costPrice - small.costPrice) * 100) / 100);
+    expect(g.warnings.join(' ')).toMatch(/too small with the extra panels/);
+    // Without the upgrade, the addition costs less
+    const noUp = priceResidential({ ...q, arrangements: [{ id: 'G', relation: 'addition', panelCount: 3, batteryKwh: 0, inverterSku: small.sku }] }, catalog, settings).options[0];
+    expect(noUp.lines.some((l) => /^Inverter upgrade/.test(l.description))).toBe(false);
+    expect(g.subtotal - noUp.subtotal).toBeCloseTo(up.amount, 1);
+    // The PDF says the inverter is upgraded for the addition
+    const d = residentialPdfData(q, r, settings, catalog);
+    expect(d.sections.find((x) => /in addition/.test(x.title ?? ""))!.scope.rows.inverter[0]).toMatch(/^Upgraded to /);
+  });
+
+  it('keeps Option A\'s inverter for a small addition that still fits', () => {
+    const big = inverters.at(-1)!;
+    const r = priceResidential(input({ panelCount: 8, inverterSku: big.sku, arrangements: [{ id: 'G', relation: 'addition', panelCount: 2, batteryKwh: 0 }] }), catalog, settings);
+    expect(r.options[0].lines).toHaveLength(1);
+    expect(r.options[0].inverter).toBeNull();
   });
 });
 
