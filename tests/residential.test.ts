@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import catalogProducts from '../data/sample-catalog.json';
 import settingsJson from '../data/settings.json';
-import { priceResidential, solarPrice, type ResidentialInput } from '../shared/residential';
+import { priceResidential, solarPrice, withRoofDefaults, type ResidentialInput } from '../shared/residential';
 import { residentialPdfData } from '../shared/quoteDocs';
 import type { Catalog, Product, Settings } from '../shared/types';
 
@@ -223,5 +223,32 @@ describe('residential savings', () => {
     expect(p.stats!.map((x) => x.label)).toEqual(['Used at home', 'Exported', 'Estimated annual saving', 'Average monthly saving', 'Simple payback', 'Estimated 25-year saving']);
     expect(p.monthlyLabels).toHaveLength(12);
     expect(d.comparison!.rows.map((x) => x.label)).toContain('Simple payback');
+  });
+});
+
+describe('bird protection on pitched roofs', () => {
+  let n = 0;
+  const id = () => `x${++n}`;
+  const rs = settings.residential;
+
+  it('is listed as included on a pitched roof, priced into the solar line', () => {
+    const q = withRoofDefaults(input({ roof: 'pitched', extras: [] }), rs, id);
+    expect(q.extras).toEqual([expect.objectContaining({ description: 'Bird protection', included: true, auto: true })]);
+    const r = priceResidential(q, catalog, settings);
+    expect(r.lines.find((l) => l.description === 'Bird protection')).toMatchObject({ amount: 0, included: true });
+    // Nothing added to the price (its preset price is £0)
+    expect(r.net).toBe(priceResidential(input({ roof: 'pitched', extras: [] }), catalog, settings).net);
+  });
+
+  it('is not added on a flat roof, and the automatic one goes when the roof changes to flat', () => {
+    expect(withRoofDefaults(input({ roof: 'flat', extras: [] }), rs, id).extras).toEqual([]);
+    const pitched = withRoofDefaults(input({ roof: 'pitched', extras: [] }), rs, id);
+    expect(withRoofDefaults({ ...pitched, roof: 'flat' }, rs, id).extras).toEqual([]);
+  });
+
+  it('keeps one the team has changed or added themselves, and never adds a second', () => {
+    const own = { id: 'b', description: 'Bird protection (mesh)', price: 350, cost: 150, included: false };
+    expect(withRoofDefaults(input({ roof: 'pitched', extras: [own] }), rs, id).extras).toEqual([own]);
+    expect(withRoofDefaults(input({ roof: 'flat', extras: [own] }), rs, id).extras).toEqual([own]);
   });
 });

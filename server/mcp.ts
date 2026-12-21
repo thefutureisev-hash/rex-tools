@@ -7,7 +7,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import * as z from 'zod';
 import { priceCommercial, type CommercialInput, type CommercialOptionInput } from '../shared/commercial';
 import { priceQuote } from '../shared/pricing';
-import { priceResidential, type ResidentialInput } from '../shared/residential';
+import { withRoofDefaults, priceResidential, type ResidentialInput } from '../shared/residential';
 import { priceEv, priceEvOptions, type EvAddOn, type EvInput } from '../shared/ev';
 import { priceEvCommercial, priceEvCommercialOptions, type EvCommercialInput, type EvCommercialOption } from '../shared/evCommercial';
 import type { Catalog, HouseTypeInput, Product, QuoteInput, Settings } from '../shared/types';
@@ -297,7 +297,8 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
       annualUsageKwh: r.annualUsageKwh ?? null, importRate: r.importRate ?? null, exportRate: r.exportRate ?? null,
       ev: buildEvAddOn(settings, r.ev),
     };
-    return { kind: 'residential', input };
+    // Pitched roofs: bird protection listed as included
+    return { kind: 'residential', input: withRoofDefaults(input, settings.residential, uid) };
   }
   if (a.kind === 'commercial') {
     const c = pick(a, 'commercial');

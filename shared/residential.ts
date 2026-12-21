@@ -139,6 +139,8 @@ export interface ResidentialExtra {
   cost?: number;
   /** true: listed without a price, its price built into the solar line; false/unset: its own priced line */
   included?: boolean;
+  /** Added automatically for the roof type (bird protection on pitched roofs) and not changed since */
+  auto?: boolean;
 }
 
 export interface BatteryOption { id: string; name?: string; batteryKwh: number }
@@ -208,6 +210,26 @@ export interface ResidentialResult {
 }
 
 export type ResidentialOptionResult = Omit<ResidentialResult, 'options'> & { id: string; name: string; batteryKwh: number };
+
+const isBirdProtection = (x: { description: string }) => /\bbird/i.test(x.description);
+
+/**
+ * Pitched roofs come with bird protection, listed as included on the quote (it stays an extra:
+ * it can be switched to its own priced line or removed). Changing to a flat roof takes off the
+ * one that was added automatically, unless someone has changed it since.
+ */
+export function withRoofDefaults(input: ResidentialInput, s: Pick<ResidentialSettings, 'extrasPresets'> | null | undefined, newId: () => string): ResidentialInput {
+  if (input.roof === 'flat') {
+    const extras = input.extras.filter((x) => !x.auto);
+    return extras.length === input.extras.length ? input : { ...input, extras };
+  }
+  if (input.extras.some(isBirdProtection)) return input;
+  const preset = s?.extrasPresets.find(isBirdProtection);
+  return {
+    ...input,
+    extras: [...input.extras, { id: newId(), description: preset?.description ?? 'Bird protection', price: preset?.price ?? 0, cost: 0, included: true, auto: true }],
+  };
+}
 
 export const roundPrice = (n: number, offset: number) => Math.round(n / 100) * 100 - offset;
 

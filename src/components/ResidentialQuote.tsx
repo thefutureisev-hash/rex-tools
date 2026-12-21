@@ -12,7 +12,7 @@ import { makeQuotePdf } from '../pdf';
 import { ScopeNotes } from './ScopeNotes';
 import { EvAddOnCard, evOverride } from './EvAddOnCard';
 import { useEffect, useRef, useState } from 'react';
-import { OPTION_LETTERS, optionName, RESIDENTIAL_SAVINGS, solarPrice, type ResidentialInput, type ResidentialResult } from '../../shared/residential';
+import { OPTION_LETTERS, optionName, RESIDENTIAL_SAVINGS, solarPrice, withRoofDefaults, type ResidentialInput, type ResidentialResult, type ResidentialSettings } from '../../shared/residential';
 import { ORIENTATION_LABELS } from '../../shared/pricing';
 import { residentialPdfData } from '../../shared/quoteDocs';
 import type { Catalog, Orientation, Settings } from '../../shared/types';
@@ -41,12 +41,15 @@ const blank = (panelSku = ''): ResidentialInput => ({
   vatRate: 0,
 });
 
+/** A new quote: pitched roof, so bird protection is listed as included */
+const fresh = (panelSku = '', s?: ResidentialSettings | null) => withRoofDefaults(blank(panelSku), s, uid);
+
 function loadDraft(): ResidentialInput {
   try {
     const raw = localStorage.getItem(DRAFT_KEY);
     if (raw) return { ...blank(), ...JSON.parse(raw) };
   } catch { /* ignore */ }
-  return blank();
+  return fresh();
 }
 
 export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Catalog | null; settings: Settings | null; incoming?: IncomingQuote | null }) {
@@ -88,8 +91,9 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
 
   const savingsDefaults = { ...RESIDENTIAL_SAVINGS, ...(settings?.residential.savings ?? {}) };
   const set = <K extends keyof ResidentialInput>(k: K, v: ResidentialInput[K]) => setQ((x) => ({ ...x, [k]: v }));
+  // Changing an extra makes it the team's own: it is then kept if the roof changes
   const setExtra = (id: string, v: Partial<ResidentialInput['extras'][number]>) =>
-    setQ((x) => ({ ...x, extras: x.extras.map((e) => (e.id === id ? { ...e, ...v } : e)) }));
+    setQ((x) => ({ ...x, extras: x.extras.map((e) => (e.id === id ? { ...e, ...v, auto: false } : e)) }));
   const setClient = (k: keyof ResidentialInput['client'], v: string) => setQ((x) => ({ ...x, client: { ...x.client, [k]: v } }));
   const quoteNo = useQuoteNumber(q, setQ, (x) => x.reference, (x, reference) => ({ ...x, reference }));
   const pdfQuote = useRef(q);
@@ -111,7 +115,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
         <section className="card">
           <div className="card-head">
             <h2>Client</h2>
-            <ConfirmButton label="New quote" confirmLabel="Click again to clear" onConfirm={() => { setQ(blank(defaultPanel(products))); setImage(null); saving.reset(); }} />
+            <ConfirmButton label="New quote" confirmLabel="Click again to clear" onConfirm={() => { setQ(fresh(defaultPanel(products), rs)); setImage(null); saving.reset(); }} />
           </div>
           <div className="grid">
             <label>Name<input value={q.client.name} onChange={(e) => setClient('name', e.target.value)} /></label>
@@ -146,7 +150,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
             <label>Roof
               <div className="seg">
                 {(['pitched', 'flat'] as const).map((r) => (
-                  <button key={r} type="button" className={q.roof === r ? 'on' : ''} onClick={() => set('roof', r)}>
+                  <button key={r} type="button" className={q.roof === r ? 'on' : ''} onClick={() => setQ((x) => withRoofDefaults({ ...x, roof: r }, rs, uid))}>
                     {r === 'pitched' ? 'Pitched' : `Flat (+${Math.round((rs?.flatRoofUplift ?? 0) * 100)}%)`}
                   </button>
                 ))}
