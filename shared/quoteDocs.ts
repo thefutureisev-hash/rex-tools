@@ -308,29 +308,38 @@ function developerOne(
 
 export function residentialPdfData(
   rawInput: ResidentialInput, result: ResidentialResult, settings: Settings, catalog: Catalog,
-  layoutImage?: Image, date = new Date(),
+  /** The main option's layout image, or images by key: "layout" for the main option and each option's id for its own */
+  layoutImages?: Image | Record<string, Image | undefined>, date = new Date(),
 ): QuotePdfData {
   const input: ResidentialInput = { ...rawInput, panelCount: effectivePanels(rawInput.panelCount) };
-  const panel = withCustom(catalog, [{ id: 'r', custom: input.custom }]).products.find((p) => p.sku === input.panelSku);
+  const images: Record<string, Image | undefined> = !layoutImages ? {} : 'bytes' in layoutImages ? { layout: layoutImages as Image } : layoutImages;
+  const products = withCustom(catalog, [{ id: 'r', custom: input.custom }]).products;
   const system = settings.residential.systemTypes.find((t) => t.id === input.systemTypeId);
   const inv = input.custom?.inverter;
   const bat = input.custom?.battery;
-  const orientation = input.orientation ?? 'S';
   const roof: RoofType = input.roof === 'flat' ? 'flat' : 'pitched_tile';
-  const yieldInfo = arrayYield(orientation, input.panelCount, input.split, settings);
-  const yieldPerKwp = yieldInfo.perKwp;
-  const facing = yieldInfo.split ? splitLabel(yieldInfo.parts) : `${ORIENTATION_LABELS[orientation].toLowerCase()} facing`;
+  const arrangement = (a: { panelSku: string; panelCount: number; orientation?: Orientation; split?: DirectionSplit[] | null }) => {
+    const orientation = a.orientation ?? 'S';
+    const y = arrayYield(orientation, a.panelCount, a.split, settings);
+    return {
+      panel: products.find((p) => p.sku === a.panelSku), panelCount: a.panelCount, orientation,
+      facing: y.split ? splitLabel(y.parts) : `${ORIENTATION_LABELS[orientation].toLowerCase()} facing`,
+    };
+  };
+  const mainPanels = arrangement(input);
   const extras = input.extras.filter((x) => x.description).map((x) => x.description);
   const rsv = { ...RESIDENTIAL_SAVINGS, ...(settings.residential.savings ?? {}) };
 
-  const section = (r: Omit<ResidentialResult, 'options'>, batteryKwh: number, title: string | undefined, first: boolean): QuoteSection => ({
+  type Panels = ReturnType<typeof arrangement>;
+  /** One option's pages. Generation is shown for the main option and for options with their own panels. */
+  const section = (r: Omit<ResidentialResult, 'options'>, batteryKwh: number, title: string | undefined, first: boolean, a: Panels, image: Image | undefined, showProduction: boolean): QuoteSection => ({
     title,
     scope: {
       heading: `${title ? `${title}: ` : ''}${num(r.kWp, 2)} kWp Solar PV${batteryKwh ? ` + ${num(batteryKwh)} kWh battery` : ' system'}${r.ev?.mode === 'included' ? ' with EV charging' : ''}`,
       rows: {
         address: [input.client.address || '—', ''],
-        roof: [`${input.roof === 'flat' ? 'Flat' : 'Pitched'} roof, ${facing}`, mountingSystem(roof, orientation)],
-        modules: [`${input.panelCount} × ${panelLabel(panel)} or equivalent`, `${num(r.kWp, 2)} kWp DC`],
+        roof: [`${input.roof === 'flat' ? 'Flat' : 'Pitched'} roof, ${a.facing}`, mountingSystem(roof, a.orientation)],
+        modules: [`${a.panelCount} × ${panelLabel(a.panel)} or equivalent`, `${num(r.kWp, 2)} kWp DC`],
         inverter: inv
           ? [`${inv.name || 'Inverter'} or equivalent`, `${num(inv.acKw, 1)} kW${inv.hybrid ? ' hybrid' : ''}, single phase`]
           : r.inverter
@@ -350,16 +359,16 @@ export function residentialPdfData(
       },
       footnote: 'subject to site survey, roof condition, final layout and DNO acceptance.',
     },
-    layout: first && layoutImage
-      ? { line1: input.client.address, line2: `${input.panelCount} × ${panel?.watts ?? ''} W panels | ${num(r.kWp, 2)} kWp`, image: layoutImage }
+    layout: image
+      ? { line1: input.client.address, line2: `${a.panelCount} × ${a.panel?.watts ?? ''} W panels | ${num(r.kWp, 2)} kWp`, image }
       : undefined,
-    production: !first ? undefined : (() => {
+    production: !showProduction ? undefined : (() => {
       const sv = r.savings;
       const imp = input.importRate ?? rsv.importRate;
       const exp = input.exportRate ?? rsv.exportRate;
       return {
         heading: `${num(r.annualKwh)} kWh estimated annual generation`,
-        line: `${num(r.kWp, 2)} kWp, ${facing} | ${num(sv.selfConsumptionPct)}% used at home | import £${+imp.toFixed(3)}, export £${+exp.toFixed(3)}/kWh`,
+        line: `${num(r.kWp, 2)} kWp, ${a.facing} | ${num(sv.selfConsumptionPct)}% used at home | import £${+imp.toFixed(3)}, export £${+exp.toFixed(3)}/kWh`,
         monthlyKwh: settings.monthlyShare.map((x) => r.annualKwh * x),
         monthlyLabels: sv.monthly.map((m) => gbp0(m.saving)),
         stats: [
@@ -394,14 +403,20 @@ export function residentialPdfData(
   });
   const many = result.options.length > 0;
   const sections = [
-    section(result, input.batteryKwh, many ? optionName({ name: input.optionName }, 0) : undefined, true),
-    ...result.options.map((o) => section(o, o.batteryKwh, o.name, false)),
+    section(result, input.batteryKwh, many ? optionName({ name: input.optionName }, 0) : undefined, true, mainPanels, images.layout, true),
+    // An option with its own panels shows its own layout image (if given) and generation; a battery-only option uses the main option's
+    ...result.options.map((o) => section(o, o.batteryKwh, o.name, false, arrangement(o), o.ownPanels ? images[o.id] : undefined, o.ownPanels)),
   ];
-  const all = [{ ...result, name: sections[0].title ?? '', batteryKwh: input.batteryKwh }, ...result.options];
+  const all = [{ ...result, name: sections[0].title ?? '', batteryKwh: input.batteryKwh, panelCount: input.panelCount, panelSku: input.panelSku, ownPanels: false }, ...result.options];
+  const panelsDiffer = result.options.some((o) => o.ownPanels);
   const comparison = many ? {
     columns: all.map((o) => o.name),
     rows: [
       { label: 'Solar PV', values: all.map((o) => `${num(o.kWp, 2)} kWp`) },
+      ...(panelsDiffer ? [
+        { label: 'Panels', values: all.map((o) => `${o.panelCount} × ${products.find((p) => p.sku === o.panelSku)?.watts ?? ''}W`) },
+        { label: 'Annual generation', values: all.map((o) => `${num(o.annualKwh)} kWh`) },
+      ] : []),
       { label: 'Battery', values: all.map((o) => (o.batteryKwh ? `${num(o.batteryKwh)} kWh` : 'None')) },
       { label: 'Inverter', values: all.map((o) => (o.inverter?.acKw ? `${num(o.inverter.acKw, 1)} kW hybrid` : 'Sized to the array')) },
       { label: 'Price ex VAT', values: all.map((o) => `£${num(Math.round(o.subtotal - o.discount))}`) },
@@ -413,7 +428,9 @@ export function residentialPdfData(
       { label: 'Estimated 25-year saving', values: all.map((o) => gbp0(o.savings.saving25)) },
     ],
     notes: [
-      'Each option uses the same panels and roof layout; only the battery and the inverter it needs change.',
+      panelsDiffer
+        ? 'The options differ in their panel arrangement and/or battery; each option’s own pages show its layout, generation and price.'
+        : 'Each option uses the same panels and roof layout; only the battery and the inverter it needs change.',
       'A bigger battery stores more of the daytime generation for the evening, so more is used at home and less exported. Savings and payback are estimates on the assumptions on the generation page.',
     ],
   } : undefined;
@@ -939,6 +956,61 @@ function developerTextOne(input: QuoteInput, result: QuoteResult, settings: Sett
     out.push(`  ${gbp(ev.ev.result.net)} ex VAT, ${gbp(ev.ev.result.gross)} inc. VAT (${ev.ev.vatRate}%)`);
   }
   out.push('', 'PAYMENT');
+  for (const p of result.payments) out.push(`- ${num(p.pct)}%: ${p.label}`);
+  out.push('', `VAT: ${d.terms.vat}`);
+  out.push('', ...d.notes.map((n) => `Note: ${n}`));
+  return out.join('\n');
+}
+
+/**
+ * Plain-text summary of a residential quote, to paste into an email: what's included, the estimated
+ * generation and savings, and the final price of each option (no line or unit prices).
+ */
+export function residentialTextSummary(input: ResidentialInput, result: ResidentialResult, settings: Settings, catalog: Catalog, date = new Date()): string {
+  const d = residentialPdfData(input, result, settings, catalog, undefined, date);
+  const gbp = (n: number) => `£${n.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const all: Omit<ResidentialResult, 'options'>[] = [result, ...result.options];
+  const many = d.sections.length > 1;
+  const out: string[] = [];
+  out.push(`RESIDENTIAL SOLAR PV PROPOSAL${d.projectName ? ` – ${d.projectName}` : ''}`);
+  out.push(...[
+    d.contact && `Client: ${d.contact}`,
+    d.address && d.address !== d.projectName && `Site: ${d.address}`,
+    d.reference && `Reference: ${d.reference}`,
+    `Date: ${d.date}`,
+  ].filter(Boolean) as string[], '');
+  if (many) {
+    out.push(`${d.sections.length} OPTIONS (the client chooses one):`);
+    d.sections.forEach((s, i) => out.push(`- ${s.scope.heading}, ${gbp(all[i].gross)} inc. VAT`));
+    out.push('', '----------------------------------------', '');
+  }
+  d.sections.forEach((s, i) => {
+    const r = all[i];
+    out.push(s.scope.heading, ...(many ? ['='.repeat(Math.min(60, s.scope.heading.length))] : []), '');
+    out.push('WHAT’S INCLUDED');
+    for (const row of s.rows) out.push(`- ${row.description}${row.detail ? ` (${row.detail})` : ''}`);
+    out.push('', 'SCOPE OF WORKS');
+    for (const k of Object.keys(SCOPE_LABELS) as ScopeRow[]) {
+      if (k === 'address') continue;
+      const [a, b] = s.scope.rows[k];
+      out.push(`- ${SCOPE_LABELS[k]}: ${[a, b].filter(Boolean).join('; ')}`);
+    }
+    if (s.scope.notes) out.push(`- Notes: ${s.scope.notes}`);
+    const sv = r.savings;
+    out.push('', 'ESTIMATED GENERATION AND SAVINGS');
+    out.push(`- About ${num(r.annualKwh)} kWh a year, ${num(sv.selfConsumptionPct)}% used at home`);
+    out.push(`- Estimated saving ${gbp0(sv.annualSaving)} a year${sv.paybackYears ? `, simple payback about ${num(sv.paybackYears, 1)} years` : ''}`);
+    out.push('', 'PRICE');
+    if (r.discount > 0 && !input.hideDiscount) out.push(`Subtotal: ${gbp(r.subtotal)}`, `Discount: −${gbp(r.discount)}`);
+    out.push(`Total ex VAT: ${gbp(r.net)}`);
+    if (r.vatLines.length > 1) for (const v of r.vatLines) out.push(`${v.label}: ${gbp(v.amount)}`);
+    else out.push(`VAT (${input.vatRate}%): ${gbp(r.vat)}`);
+    out.push(`Total inc. VAT: ${gbp(r.gross)}`);
+    for (const o of r.optional) out.push('', 'OPTIONAL EXTRA (not included in the price above)', `- ${o.description}: ${gbp(o.amount)} ex VAT, ${gbp(o.total)} inc. VAT`);
+    if (many) out.push('', '----------------------------------------');
+    out.push('');
+  });
+  out.push('PAYMENT');
   for (const p of result.payments) out.push(`- ${num(p.pct)}%: ${p.label}`);
   out.push('', `VAT: ${d.terms.vat}`);
   out.push('', ...d.notes.map((n) => `Note: ${n}`));

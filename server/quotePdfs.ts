@@ -92,9 +92,12 @@ export async function buildSavedQuotePdf(qt: SavedQuote, images: SavedImages | n
     case 'developer':
       bytes = await solar(developerPdfData(priced.input, priced.result, settings, catalog, image(images, 'layout'), date));
       break;
-    case 'residential':
-      bytes = await solar(residentialPdfData(priced.input, priced.result, settings, catalog, image(images, 'layout'), date));
+    case 'residential': {
+      // "layout" for the main option, and each option's id for its own layout image
+      const all = Object.fromEntries(Object.keys(images ?? {}).map((k) => [k, image(images, k)]));
+      bytes = await solar(residentialPdfData(priced.input, priced.result, settings, catalog, all, date));
       break;
+    }
     case 'commercial': {
       const all = Object.fromEntries(Object.keys(images ?? {}).map((k) => [k, image(images, k)]));
       bytes = await solar(commercialPdfData(priced.input, priced.result, settings, all, date));

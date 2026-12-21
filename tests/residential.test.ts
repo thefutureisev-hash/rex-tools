@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import catalogProducts from '../data/sample-catalog.json';
 import settingsJson from '../data/settings.json';
 import { priceResidential, solarPrice, withRoofDefaults, type ResidentialInput } from '../shared/residential';
-import { residentialPdfData } from '../shared/quoteDocs';
+import { residentialPdfData, residentialTextSummary } from '../shared/quoteDocs';
 import type { Catalog, Product, Settings } from '../shared/types';
 
 const settings = settingsJson as unknown as Settings;
@@ -187,6 +187,82 @@ describe('battery options', () => {
     expect(d.sections[1].scope.rows.battery[1]).toBe('10.0 kWh capacity');
     expect(d.sections[1].scope.rows.inverter[1]).toMatch(/5.0 kW hybrid/);
     expect(d.comparison!.columns).toEqual(['Option A', 'Option B']);
+  });
+});
+
+describe('panel arrangement options', () => {
+  const img = (n: number) => ({ bytes: new Uint8Array([n]), type: 'png' as const });
+
+  it('prices an option with more panels facing another way on its own panels', () => {
+    const q = input({ orientation: 'S', batteryOptions: [{ id: 'b', batteryKwh: 0, panelCount: 12, orientation: 'E_W' }] });
+    const r = priceResidential(q, catalog, settings);
+    const o = r.options[0];
+    expect(o.ownPanels).toBe(true);
+    expect(o.panelCount).toBe(12);
+    expect(o.kWp).toBe(5.4);
+    expect(o.lines[0].description).toMatch(/12 × 450W/);
+    expect(o.net).toBeGreaterThan(r.net);
+    expect(o.annualKwh).toBe(Math.round(5.4 * settings.specificYield.E_W));
+    expect(o.cost!.total).toBeGreaterThan(r.cost!.total);
+  });
+
+  it('keeps the main panels for a battery-only option', () => {
+    const r = priceResidential(input({ panelCount: 10, batteryOptions: [{ id: 'b', batteryKwh: 10 }] }), catalog, settings);
+    expect(r.options[0]).toMatchObject({ ownPanels: false, panelCount: 10, panelSku: 'PNL-HX450' });
+  });
+
+  it('gives an option with its own panels its own layout image, scope and generation page', () => {
+    const q = input({ client: { name: 'A', address: '1 Road', phone: '', email: '' },
+      batteryOptions: [{ id: 'b', batteryKwh: 5, panelCount: 14 }, { id: 'c', batteryKwh: 10 }] });
+    const d = residentialPdfData(q, priceResidential(q, catalog, settings), settings, catalog, { layout: img(1), b: img(2), c: img(3) });
+    const [a, b, c] = d.sections;
+    expect(a.layout!.image.bytes[0]).toBe(1);
+    expect(b.layout!.image.bytes[0]).toBe(2);
+    expect(b.layout!.line2).toMatch(/^14 × 450 W panels \| 6\.30 kWp/);
+    expect(b.scope.rows.modules[0]).toMatch(/^14 ×/);
+    expect(b.production).toBeDefined();
+    // The battery-only option shares the main layout, so it has no layout or generation page of its own
+    expect(c.layout).toBeUndefined();
+    expect(c.production).toBeUndefined();
+    const panels = d.comparison!.rows.find((x) => x.label === 'Panels')!;
+    expect(panels.values).toEqual(['8 × 450W', '14 × 450W', '8 × 450W']);
+    expect(d.comparison!.notes![0]).toMatch(/panel arrangement/);
+  });
+
+  it('still takes a single layout image for the main option', () => {
+    const q = input({ client: { name: 'A', address: '1 Road', phone: '', email: '' } });
+    const d = residentialPdfData(q, priceResidential(q, catalog, settings), settings, catalog, img(7));
+    expect(d.sections[0].layout!.image.bytes[0]).toBe(7);
+  });
+});
+
+describe('residential text summary', () => {
+  it('lists what is included and the price, without line prices', () => {
+    const q = input({ client: { name: 'Jo Bloggs', address: '1 Road, London', phone: '', email: '' }, reference: 'Q-1', batteryKwh: 5,
+      extras: [{ id: 'e', description: 'Bird protection', price: 0, included: true }] });
+    const r = priceResidential(q, catalog, settings);
+    const t = residentialTextSummary(q, r, settings, catalog);
+    expect(t).toMatch(/^RESIDENTIAL SOLAR PV PROPOSAL – 1 Road, London/);
+    expect(t).toContain('Client: Jo Bloggs');
+    expect(t).toContain('Reference: Q-1');
+    expect(t).toContain('- 5 kWh battery storage');
+    expect(t).toContain('- Bird protection');
+    expect(t).toContain(`Total inc. VAT: £${r.gross.toLocaleString('en-GB', { minimumFractionDigits: 2 })}`);
+    expect(t).toMatch(/Estimated saving £[\d,]+ a year/);
+    // Only totals carry prices: the solar line's own price isn't listed
+    expect(t.split('\n').filter((l) => l.startsWith('- ') && /£/.test(l))).toEqual([expect.stringMatching(/Estimated saving/)]);
+    expect(t).not.toMatch(/margin|cost/i);
+  });
+
+  it('summarises each option and its total', () => {
+    const q = input({ batteryOptions: [{ id: 'b', batteryKwh: 10, panelCount: 12 }] });
+    const r = priceResidential(q, catalog, settings);
+    const t = residentialTextSummary(q, r, settings, catalog);
+    expect(t).toContain('2 OPTIONS (the client chooses one):');
+    expect(t).toMatch(/- Option A: 3\.60 kWp Solar PV system, £[\d,.]+ inc\. VAT/);
+    expect(t).toMatch(/- Option B: 5\.40 kWp Solar PV \+ 10 kWh battery, £[\d,.]+ inc\. VAT/);
+    expect(t).toContain('Option B: 5.40 kWp Solar PV + 10 kWh battery\n=====');
+    expect(t.match(/Total inc\. VAT/g)).toHaveLength(2);
   });
 });
 

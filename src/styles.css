@@ -322,3 +322,10 @@ select.add-material { width: auto; max-width: 100%; }
 .option-tabs { margin: 10px 0; }
 .bad { color: #b42318; }
 .row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.battery-options .bo-option { display: grid; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--border, #d6e8da); }
+.battery-options .bo-panels { display: grid; grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1.4fr); gap: 8px; align-items: end; }
+.battery-options .bo-panels label { display: grid; gap: 2px; min-width: 0; }
+.battery-options .bo-panels input[type=file] { max-width: 100%; }
+.battery-options .bo-same { align-self: center; }
+.battery-options .row { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 640px) { .battery-options .bo-panels { grid-template-columns: 1fr 1fr; } }
