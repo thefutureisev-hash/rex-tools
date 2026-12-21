@@ -146,7 +146,24 @@ function evCommercial(p: Extract<PricedQuote, { kind: 'ev-commercial' }>): Secti
   }];
 }
 
+function plugIn(p: Extract<PricedQuote, { kind: 'plug-in' }>): Section[] {
+  const r = p.result;
+  return [{
+    title: 'Plug-in battery',
+    rows: r.lines.map((l) => ({
+      item: `${l.kind === 'labour' ? 'Labour' : 'Material'}: ${l.description || '—'}${l.unit && l.unit !== 'each' ? ` (per ${l.unit})` : ''} – price ${l.priceTyped ? 'typed' : 'cost + markup'} £${l.unitPrice.toFixed(2)} each`,
+      qty: l.qty, unitCost: l.cost, cost: l.totalCost,
+    })),
+    figures: [
+      ['Cost', r.cost], ['Price before discount', r.subtotal], ['Discount', r.discount ? -r.discount : 0],
+      ['Price ex VAT', r.net], ['VAT', r.vat], ['Total inc VAT', r.gross],
+      ['Margin (price less cost)', r.profit], ['Margin %', r.profitPct, 'pct'],
+    ],
+  }];
+}
+
 const KIND_LABEL: Record<string, string> = {
+  'plug-in': 'Plug-in battery',
   developer: 'Developer solar', residential: 'Residential solar', commercial: 'Commercial solar', ev: 'EV charging', 'ev-commercial': 'Commercial EV charging',
 };
 
@@ -155,7 +172,7 @@ export async function buildCostingSheet(qt: SavedQuote, p: PricedQuote): Promise
   const sections = p.kind === 'developer' ? developer(p)
     : p.kind === 'residential' ? residential(p)
       : p.kind === 'commercial' ? commercial(p)
-        : p.kind === 'ev' ? ev(p) : evCommercial(p);
+        : p.kind === 'ev' ? ev(p) : p.kind === 'plug-in' ? plugIn(p) : evCommercial(p);
   const wb = new ExcelJS.Workbook();
   wb.creator = 'REX quote builder';
   const ws = wb.addWorksheet('Costing', { views: [{ state: 'frozen', ySplit: 0 }] });

@@ -255,6 +255,7 @@ export interface Settings {
   ev: import('./ev').EvSettings;
   evCommercial: import('./evCommercial').EvCommercialSettings;
   heatPump: import('./heatPump').HeatPumpSettings;
+  plugIn: import('./plugIn').PlugInSettings;
   /** Quote numbers: prefix and first number, e.g. REX-1001 */
   references?: { prefix: string; start: number };
 }

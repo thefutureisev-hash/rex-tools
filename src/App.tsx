@@ -19,6 +19,7 @@ import { ConfirmButton } from './components/ConfirmButton';
 import { EvQuote } from './components/EvQuote';
 import { EvCommercialQuote } from './components/EvCommercialQuote';
 import { HeatPumpQuote } from './components/HeatPumpQuote';
+import { PlugInQuote } from './components/PlugInQuote';
 import { ConnectionStatus } from './components/ConnectionStatus';
 import { withOverride } from './components/CostInput';
 import { GeneratePdfButton } from './components/GeneratePdfButton';
@@ -72,7 +73,7 @@ function loadDraft(): QuoteInput {
   return blankQuote();
 }
 
-type Tab = 'developer' | 'residential' | 'commercial' | 'ev' | 'ev-commercial' | 'heat-pump' | 'saved' | 'admin';
+type Tab = 'developer' | 'residential' | 'commercial' | 'ev' | 'ev-commercial' | 'plug-in' | 'heat-pump' | 'saved' | 'admin';
 
 export default function App({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   const isAdmin = user.role === 'admin';
@@ -88,7 +89,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
     if (new URLSearchParams(window.location.search).has('drive')) return 'admin';
     try {
       const t = localStorage.getItem('rex-tab');
-      return t === 'residential' || t === 'commercial' || t === 'ev' || t === 'ev-commercial' || t === 'heat-pump' || t === 'saved' ? t : 'developer';
+      return t === 'residential' || t === 'commercial' || t === 'ev' || t === 'ev-commercial' || t === 'plug-in' || t === 'heat-pump' || t === 'saved' ? t : 'developer';
     } catch { return 'developer'; }
   });
   useEffect(() => { try { localStorage.setItem('rex-tab', tab); } catch { /* ignore */ } }, [tab]);
@@ -190,6 +191,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
           <button className={tab === 'commercial' ? 'active' : ''} onClick={() => setTab('commercial')}>Solar – Commercial</button>
           <button className={tab === 'ev' ? 'active' : ''} onClick={() => setTab('ev')}>EV – Residential</button>
           <button className={tab === 'ev-commercial' ? 'active' : ''} onClick={() => setTab('ev-commercial')}>EV – Commercial</button>
+          <button className={tab === 'plug-in' ? 'active' : ''} onClick={() => setTab('plug-in')}>Plug-in battery</button>
           <button className={tab === 'heat-pump' ? 'active' : ''} onClick={() => setTab('heat-pump')}>Heat pump <span className="soon">Preview</span></button>
           {!IS_STATIC && <button className={tab === 'saved' ? 'active' : ''} onClick={() => setTab('saved')}>Saved quotes</button>}
         </nav>
@@ -210,6 +212,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
       {tab === 'commercial' && <CommercialQuote catalog={catalog} settings={settings} incoming={incoming} />}
       {tab === 'ev' && <EvQuote settings={settings} incoming={incoming} />}
       {tab === 'ev-commercial' && <EvCommercialQuote settings={settings} incoming={incoming} />}
+      {tab === 'plug-in' && <PlugInQuote settings={settings} incoming={incoming} />}
       {tab === 'heat-pump' && <HeatPumpQuote settings={settings} incoming={incoming} />}
       {tab === 'saved' && <SavedQuotes onOpen={openSaved} isAdmin={isAdmin} me={user.name || user.email} meId={user.id} />}
       {tab === 'admin' && <AdminPage me={user} onDataChanged={() => { loadCatalog(true); fetchSettings().then(setSettings).catch(() => {}); }} />}

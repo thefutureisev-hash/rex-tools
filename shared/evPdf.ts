@@ -72,6 +72,8 @@ export interface EvPdfData {
   payments: { pct: number; label: string; amount: number }[];
   /** List the items without a price on each; only the totals are priced */
   listOnly?: boolean;
+  /** A battery quote (not EV): leaves out the EV-only brochure pages (scaled EV, EV project photos) */
+  battery?: boolean;
   /** Large heading on the cost page when there are several options, e.g. "Option B" */
   costingTitle?: string;
   /** Under the heading, e.g. "Alternative to Option A" */
@@ -132,7 +134,7 @@ export async function buildEvPdf(d: EvPdfData, assets: PdfAssets): Promise<Uint8
 
   const P = EV_TEMPLATE_V2.pages;
   drawCover(await copy(P.cover), d, f);
-  for (const i of [P.about, P.services, P.scaled]) await copy(i);
+  for (const i of d.battery ? [P.about, P.services] : [P.about, P.services, P.scaled]) await copy(i);
   drawScope(await copy(P.scope), d, f);
   // The current template has the site plan page's title removed, so it can also hold the options summary
   const current = tpl.getSubject() === EV_TEMPLATE_V2.id;
@@ -150,7 +152,7 @@ export async function buildEvPdf(d: EvPdfData, assets: PdfAssets): Promise<Uint8
     for (let start = 0; start < d.comparison.columns.length; start += 4) drawEvComparison(await copy(P.sitePlan), d, d.comparison, start, f);
   }
   number(await copy(P.nextSteps), 806.5);
-  for (const i of [P.work1, P.work2, P.work3]) number(await copy(i), 783);
+  for (const i of d.battery ? [P.work3] : [P.work1, P.work2, P.work3]) number(await copy(i), 783);
   return doc.save();
 }
 
@@ -352,7 +354,7 @@ async function buildV3(d: EvPdfData, f: Fonts, doc: PDFDocument, copy: (i: numbe
   }
   await copy(P.nextSteps);
   const higher = new Set<PDFPage>();
-  for (const i of P.work) {
+  for (const i of d.battery ? P.work.slice(-1) : P.work) {
     const page = await copy(i);
     if (i === P.work[P.work.length - 1]) higher.add(page); // the solar photo page's footer sits higher
   }

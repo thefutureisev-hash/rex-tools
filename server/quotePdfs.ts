@@ -6,6 +6,8 @@ import regular from '../node_modules/roboto-fontface/fonts/roboto/Roboto-Regular
 import { priceCommercial, type CommercialInput } from '../shared/commercial';
 import { priceEv, type EvInput } from '../shared/ev';
 import { priceEvCommercial, type EvCommercialInput } from '../shared/evCommercial';
+import { pricePlugIn, type PlugInInput } from '../shared/plugIn';
+import { plugInPdfData } from '../shared/plugInDocs';
 import { buildEvPdf, EV_TEMPLATE } from '../shared/evPdf';
 import { pdfFileName } from '../shared/fileName';
 import { priceQuote } from '../shared/pricing';
@@ -59,7 +61,8 @@ export type PricedQuote =
   | { kind: 'residential'; input: ResidentialInput; result: ReturnType<typeof priceResidential> }
   | { kind: 'commercial'; input: CommercialInput; result: ReturnType<typeof priceCommercial> }
   | { kind: 'ev'; input: EvInput; result: ReturnType<typeof priceEv> }
-  | { kind: 'ev-commercial'; input: EvCommercialInput; result: ReturnType<typeof priceEvCommercial> };
+  | { kind: 'ev-commercial'; input: EvCommercialInput; result: ReturnType<typeof priceEvCommercial> }
+  | { kind: 'plug-in'; input: PlugInInput; result: ReturnType<typeof pricePlugIn> };
 
 /** A saved quote priced as the app prices it (null for kinds without pricing here, e.g. heat pumps) */
 export async function priceSavedQuote(qt: SavedQuote): Promise<PricedQuote | null> {
@@ -73,6 +76,10 @@ export async function priceSavedQuote(qt: SavedQuote): Promise<PricedQuote | nul
       const input = qt.input as EvCommercialInput;
       return { kind: 'ev-commercial', input, result: priceEvCommercial(input, settings.ev, settings.evCommercial ?? currentSettings.evCommercial) };
     }
+    case 'plug-in': {
+      const input = qt.input as PlugInInput;
+      return { kind: 'plug-in', input, result: pricePlugIn(input, settings.plugIn ?? currentSettings.plugIn) };
+    }
     default: return null;
   }
 }
@@ -84,7 +91,7 @@ export async function buildSavedQuotePdf(qt: SavedQuote, images: SavedImages | n
   const { catalog, settings } = await pricesFor(qt);
   // Dated as when its PDF was made (or it was last saved)
   const date = new Date(qt.pdfAt ?? qt.updatedAt);
-  const name = pdfFileName(qt.title, qt.kind === 'ev' || qt.kind === 'ev-commercial' ? 'ev' : qt.ev ? 'solar-ev' : 'solar', date);
+  const name = pdfFileName(qt.title, qt.kind === 'ev' || qt.kind === 'ev-commercial' ? 'ev' : qt.kind === 'plug-in' ? 'battery' : qt.ev ? 'solar-ev' : 'solar', date);
   const solar = async (data: Parameters<typeof buildQuotePdf>[0]) => buildQuotePdf(data, { template: await template('solar'), ...(await fonts()) });
   const ev = async (data: Parameters<typeof buildEvPdf>[0]) => buildEvPdf(data, { template: await template('ev'), ...(await fonts()) });
   let bytes: Uint8Array;
@@ -108,6 +115,9 @@ export async function buildSavedQuotePdf(qt: SavedQuote, images: SavedImages | n
       break;
     case 'ev-commercial':
       bytes = await ev(evCommercialPdfData(priced.input, priced.result, settings, image(images, 'sitePlan'), date));
+      break;
+    case 'plug-in':
+      bytes = await ev(plugInPdfData(priced.input, priced.result, { ...settings, plugIn: settings.plugIn ?? (await getSettings()).plugIn }, image(images, 'sitePlan'), date));
       break;
   }
   return { name, data: bytes };

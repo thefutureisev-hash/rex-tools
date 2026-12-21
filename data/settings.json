@@ -786,5 +786,134 @@
     "pdf": {
       "notes": []
     }
+  },
+  "plugIn": {
+    "labourMarkupPct": 35,
+    "materialsMarkupPct": 25,
+    "vatRate": 20,
+    "paymentSchedule": [
+      {
+        "pct": 50,
+        "label": "Deposit on acceptance of quotation"
+      },
+      {
+        "pct": 50,
+        "label": "On completion of the installation"
+      }
+    ],
+    "labourPresets": [
+      {
+        "description": "Installation, set-up and commissioning",
+        "unit": "day",
+        "cost": 0
+      },
+      {
+        "description": "Installation, set-up and commissioning",
+        "unit": "hour",
+        "cost": 0
+      },
+      {
+        "description": "Dedicated socket or fused spur for the battery",
+        "unit": "job",
+        "cost": 0
+      },
+      {
+        "description": "Mounting and wiring the solar panels",
+        "unit": "job",
+        "cost": 0
+      },
+      {
+        "description": "App set-up, smart meter pairing and handover",
+        "unit": "job",
+        "cost": 0
+      }
+    ],
+    "materialPresets": [
+      {
+        "description": "EcoFlow STREAM battery",
+        "unit": "each",
+        "cost": 0,
+        "brand": "ecoflow"
+      },
+      {
+        "description": "EcoFlow STREAM extra battery",
+        "unit": "each",
+        "cost": 0,
+        "brand": "ecoflow"
+      },
+      {
+        "description": "EcoFlow PowerStream micro-inverter",
+        "unit": "each",
+        "cost": 0,
+        "brand": "ecoflow"
+      },
+      {
+        "description": "EcoFlow Smart Plug",
+        "unit": "each",
+        "cost": 0,
+        "brand": "ecoflow"
+      },
+      {
+        "description": "EcoFlow Smart Meter",
+        "unit": "each",
+        "cost": 0,
+        "brand": "ecoflow"
+      },
+      {
+        "description": "Anker SOLIX Solarbank battery",
+        "unit": "each",
+        "cost": 0,
+        "brand": "anker"
+      },
+      {
+        "description": "Anker SOLIX expansion battery",
+        "unit": "each",
+        "cost": 0,
+        "brand": "anker"
+      },
+      {
+        "description": "Anker SOLIX Smart Meter",
+        "unit": "each",
+        "cost": 0,
+        "brand": "anker"
+      },
+      {
+        "description": "Anker SOLIX Smart Plug",
+        "unit": "each",
+        "cost": 0,
+        "brand": "anker"
+      },
+      {
+        "description": "Solar panel",
+        "unit": "each",
+        "cost": 0
+      },
+      {
+        "description": "Panel mounting kit",
+        "unit": "each",
+        "cost": 0
+      },
+      {
+        "description": "MC4 solar extension cable",
+        "unit": "each",
+        "cost": 0
+      },
+      {
+        "description": "Outdoor 13A socket or fused spur",
+        "unit": "each",
+        "cost": 0
+      },
+      {
+        "description": "Cable, containment and fixings",
+        "unit": "job",
+        "cost": 0
+      }
+    ],
+    "pdf": {
+      "notes": [
+        "The battery plugs into a standard 13 A socket and is installed and set up following the manufacturer’s instructions; the home’s wiring is assumed to be in good, safe condition.",
+        "The battery, any solar panels connected to it and its app work within the limits the manufacturer sets; the battery is covered by the manufacturer’s warranty."
+      ]
+    }
   }
 }
