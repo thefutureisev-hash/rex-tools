@@ -304,6 +304,31 @@ describe('residential text summary', () => {
   });
 });
 
+describe('choosing the inverter', () => {
+  const inverters = products.filter((p) => p.category === 'inverter' && (p.phase ?? 1) === 1);
+
+  it('uses the chosen inverter in the cost and on the quote, and matches battery options automatically', () => {
+    const inv = inverters.find((p) => p.hybrid && (p.acKw ?? 0) >= 5)!;
+    const q = input({ batteryKwh: 5, inverterSku: inv.sku, batteryOptions: [{ id: 'b', batteryKwh: 10 }] });
+    const r = priceResidential(q, catalog, settings);
+    expect(r.inverter?.sku).toBe(inv.sku);
+    expect(r.inverterChosen).toBe(true);
+    expect(r.cost!.breakdown.some((l) => l.description.includes(inv.name))).toBe(true);
+    expect(r.options[0].inverterChosen).toBe(false);
+    const d = residentialPdfData(q, r, settings, catalog);
+    expect(d.sections[0].scope.rows.inverter[1]).not.toMatch(/matched to the battery/);
+  });
+
+  it('warns when the chosen inverter does not suit a battery or the array', () => {
+    const plain = inverters.find((p) => !p.hybrid)!;
+    const r = priceResidential(input({ batteryKwh: 5, inverterSku: plain.sku }), catalog, settings);
+    expect(r.warnings.join(' ')).toMatch(/not a hybrid/);
+    expect(r.cost!.breakdown.find((l) => l.key === 'battery-package')!.description).toMatch(/hybrid inverter extra/);
+    const tiny = [...inverters].sort((a, b) => (a.acKw ?? 0) - (b.acKw ?? 0))[0];
+    expect(priceResidential(input({ panelCount: 30, inverterSku: tiny.sku }), catalog, settings).warnings.join(' ')).toMatch(/not sized for/);
+  });
+});
+
 describe('residential savings', () => {
   it('works out savings and payback with the standard home figures', () => {
     const r = priceResidential(input(), catalog, settings);

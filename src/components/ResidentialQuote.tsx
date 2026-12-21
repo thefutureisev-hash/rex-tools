@@ -6,7 +6,7 @@ import { PriceOverrideField } from './PriceOverrideField';
 import { makePriceLock } from '../../shared/types';
 import { PriceLockBanner } from './PriceLockBanner';
 import { isCustomSku, newCustom } from '../../shared/custom';
-import { choose, MANUAL, ManualFields, selectValue } from './ManualProduct';
+import { choose, InverterOptions, MANUAL, ManualFields, selectValue } from './ManualProduct';
 import { useQuoteNumber } from '../reference';
 import { makeQuotePdf } from '../pdf';
 import { ScopeNotes } from './ScopeNotes';
@@ -83,6 +83,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
 
   const products = catalog?.products ?? [];
   const panels = products.filter((p) => p.category === 'panel').sort((a, b) => (a.watts ?? 0) - (b.watts ?? 0) || a.costPrice - b.costPrice);
+  const inverters = products.filter((p) => p.category === 'inverter');
   const sup = supplierLabel(products);
   const rs = settings?.residential;
 
@@ -201,18 +202,22 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
                 <option value={MANUAL}>Other / enter manually…</option>
               </select>
             </label>
-            <label>Inverter
-              <select
-                value={q.custom?.inverter ? MANUAL : ''}
+            <label className="span2">Inverter
+              <SearchSelect
+                value={q.custom?.inverter ? MANUAL : q.inverterSku ?? ''}
                 onChange={(e) => setQ((x) => {
-                  if (e.target.value === MANUAL) return { ...x, custom: { ...(x.custom ?? {}), inverter: x.custom?.inverter ?? newCustom.inverter() } };
+                  const v = e.target.value;
+                  if (v === MANUAL) return { ...x, inverterSku: null, custom: { ...(x.custom ?? {}), inverter: x.custom?.inverter ?? newCustom.inverter() } };
                   const { inverter: _drop, ...rest } = x.custom ?? {};
-                  return { ...x, custom: rest };
+                  return { ...x, inverterSku: v || null, custom: rest };
                 })}
               >
-                <option value="">Standard (sized to the array)</option>
+                <option value="">Automatic ({q.batteryKwh ? 'hybrid matched to the battery' : 'sized to the array'})</option>
                 <option value={MANUAL}>Enter manually…</option>
-              </select>
+                <InverterOptions items={inverters} used={new Set(q.inverterSku ? [q.inverterSku] : [])} kWp={kWp} phase={1} hybrid={q.batteryKwh > 0}
+                  maxRatio={(q.orientation ?? 'S') === 'E_W' ? settings?.maxDcAcRatio.E_W ?? 1.5 : settings?.maxDcAcRatio.default ?? 1.3}
+                  render={(p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({money(p.costPrice)}){sup(p)}</option>} />
+              </SearchSelect>
             </label>
             {q.custom?.battery && <ManualFields kind="battery" custom={q.custom} onChange={(c) => setQ((x) => ({ ...x, custom: c, batteryKwh: c.battery?.kWh ?? x.batteryKwh }))} />}
             {q.custom?.inverter && <ManualFields kind="inverter" custom={q.custom} onChange={(c) => set('custom', c)} />}
@@ -389,7 +394,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
               <div><b>{money(result.savings.annualSaving)}</b><span>Estimated saving a year · {num(result.savings.selfConsumptionPct)}% used at home</span></div>
               <div><b>{result.savings.paybackYears ? `${num(result.savings.paybackYears, 1)} years` : '—'}</b><span>Simple payback</span></div>
             </div>
-            {result.inverter && <p className="small muted">Inverter: {result.inverter.brand} {result.inverter.acKw} kW hybrid, matched to the battery</p>}
+            {result.inverter && <p className="small muted">Inverter: {result.inverter.brand} {result.inverter.name}{result.inverterChosen ? ' (chosen)' : ', matched to the battery'}</p>}
             {result.options.length > 0 && (
               <table className="lines options-summary">
                 <thead><tr><th>Option</th>{result.options.some((o) => o.group !== 'main') && <th>Panels</th>}<th>Battery</th><th>Inverter</th><th className="n">Total</th><th className="n">Saving/yr</th><th className="n">Payback</th>{internal && <th className="n">Margin</th>}</tr></thead>

@@ -353,6 +353,8 @@ export function residentialPdfData(
         modules: [`${a.panelCount} × ${panelLabel(a.panel)} or equivalent`, `${num(r.kWp, 2)} kWp DC`],
         inverter: inv
           ? [`${inv.name || 'Inverter'} or equivalent`, `${num(inv.acKw, 1)} kW${inv.hybrid ? ' hybrid' : ''}, single phase`]
+          : r.inverter && r.inverterChosen
+            ? [`${productName(r.inverter)} or equivalent`, `${num(r.inverter.acKw ?? 0, 1)} kW${r.inverter.hybrid ? ' hybrid' : ''}, ${(r.inverter.phase ?? 1) === 3 ? 'three' : 'single'} phase`]
           : r.inverter
             ? [`${productName(r.inverter)} or equivalent`, `${num(r.inverter.acKw ?? 0, 1)} kW hybrid, single phase, matched to the battery`]
             : [`${system?.label ?? ''} inverter or equivalent`, 'Single phase, sized to the array'],
@@ -450,7 +452,7 @@ export function residentialPdfData(
         { label: 'Annual generation', values: all.map((o) => `${num(o.annualKwh)} kWh`) },
       ] : []),
       { label: 'Battery', values: all.map((o) => (o.batteryKwh ? `${num(o.batteryKwh)} kWh` : 'None')) },
-      { label: 'Inverter', values: all.map((o) => (o.inverter?.acKw ? `${num(o.inverter.acKw, 1)} kW hybrid` : 'Sized to the array')) },
+      { label: 'Inverter', values: all.map((o) => (o.inverter?.acKw ? `${num(o.inverter.acKw, 1)} kW${o.inverter.hybrid ? ' hybrid' : ''}` : 'Sized to the array')) },
       { label: 'Price ex VAT', values: all.map((o) => `£${num(Math.round(o.subtotal - o.discount))}`) },
       { label: 'Total inc. VAT', values: all.map((o) => `£${num(Math.round(o.gross))}`), strong: true },
       ...adds.map((a) => ({ label: `Total with ${a.name}, inc. VAT`, values: all.map((o) => withAdd(o, a)), strong: true })),

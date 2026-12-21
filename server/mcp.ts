@@ -70,6 +70,7 @@ const residential = z.object({
   orientation: orientation.optional(),
   batteryKwh: z.number().min(0).max(100).default(0).describe('Battery size in kWh; 0 for none'),
   systemTypeId: z.string().max(40).optional().describe('Battery system family; leave out for the standard one'),
+  inverterSku: z.string().max(120).optional().describe('An inverter from search_products (category inverter), only if the project specifies one; leave out to match automatically'),
   optionName: z.string().max(80).optional().describe('Name of Option A (the panels above) when there are options, e.g. "Option A – front roof"'),
   batteryOptions: z.array(z.number().min(0).max(100)).max(4).optional().describe('Option A with other battery sizes (kWh), each priced separately, e.g. [5, 10]'),
   options: z.array(z.object({
@@ -301,6 +302,7 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
       panelSku: checkSku(products, r.panelSku, ['panel'], 'Panel') ?? defaultPanel(products),
       panelCount: r.panelCount, roof: r.roof, orientation: r.orientation ?? 'S', systemTypeId: r.systemTypeId ?? types[0]?.id ?? 'standard',
       batteryKwh: r.batteryKwh, scaffoldNeeded: r.scaffoldNeeded,
+      inverterSku: checkSku(products, r.inverterSku, ['inverter'], 'Inverter'),
       extras: (r.extras ?? []).map((e) => ({ id: uid(), description: e.description, price: 0 })),
       discount: { type: 'percent', value: 0 }, vatRate: 0, estimate: est(r.estimate), scopeNotes: r.scopeNotes ?? '',
       optionName: r.optionName,

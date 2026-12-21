@@ -113,6 +113,8 @@ export interface ResidentialInput {
   ev?: EvAddOn | null;
   /** Panel / inverter / battery typed in by hand (owner id "r") */
   custom?: CustomProducts;
+  /** An inverter chosen from the price list for Option A (unset: matched automatically) */
+  inverterSku?: string | null;
   /** Payment stages for this quote; null = the default residential schedule */
   paymentSchedule?: PaymentStage[] | null;
   /** Name of Option A, the panel arrangement above (default "Option A") */
@@ -251,8 +253,10 @@ export interface ResidentialResult {
   annualKwh: number;
   /** Inverter used in the cost estimate */
   inverterName: string | null;
-  /** The hybrid inverter matched to the battery (from the price list), if any */
+  /** The inverter chosen, or the hybrid matched to the battery (from the price list), if any */
   inverter: Product | null;
+  /** The inverter was chosen by hand rather than matched */
+  inverterChosen?: boolean;
   savings: Savings;
   lines: ResidentialLine[];
   subtotal: number;
@@ -415,9 +419,16 @@ export function priceResidential(
   const annualKwh = Math.round(kWp * yieldInfo.perKwp);
   if (yieldInfo.over) warnings.push('More panels are given directions than the quote has; the split is used as a proportion.');
   let inverterName: string | null = null;
-  // With a battery, the standard system uses a hybrid inverter matched to the battery size
-  const hybrid = input.batteryKwh > 0 && system.id === s.systemTypes[0].id && !input.custom?.inverter && panel
-    ? matchHybrid(catalog.products, kWp, input.batteryKwh, orientation, settings) : null;
+  // An inverter chosen from the price list; otherwise, with a battery, the standard system uses a hybrid matched to the battery size
+  const chosen = !input.custom?.inverter && input.inverterSku ? catalog.products.find((p) => p.sku === input.inverterSku && p.category === 'inverter') ?? null : null;
+  if (input.inverterSku && !input.custom?.inverter && !chosen) warnings.push('The chosen inverter is no longer in the price list; one is matched automatically.');
+  if (chosen && panel) {
+    if (!inverterFits(chosen, kWp, orientation, settings)) warnings.push(`The chosen inverter (${chosen.acKw ?? '?'} kW) is not sized for ${kWp} kWp; check it.`);
+    if (input.batteryKwh > 0 && !chosen.hybrid) warnings.push('The chosen inverter is not a hybrid; a battery needs a hybrid inverter or its own battery inverter.');
+    if ((chosen.phase ?? 1) !== 1) warnings.push('The chosen inverter is three phase; most homes are single phase.');
+  }
+  const hybrid = chosen ?? (input.batteryKwh > 0 && system.id === s.systemTypes[0].id && !input.custom?.inverter && panel
+    ? matchHybrid(catalog.products, kWp, input.batteryKwh, orientation, settings) : null);
 
   // Internal cost estimate, using the developer engine for one plot
   let cost: ResidentialResult['cost'] = null;
@@ -442,11 +453,11 @@ export function priceResidential(
     if (input.batteryKwh > 0) {
       breakdown.push({
         key: 'battery-package',
-        description: `Battery ${input.batteryKwh} kWh${hybrid ? '' : ', hybrid inverter extra'}, battery installation`,
+        description: `Battery ${input.batteryKwh} kWh${hybrid?.hybrid ? '' : ', hybrid inverter extra'}, battery installation`,
         // A battery typed in by hand uses its own cost
         amount: round2((input.custom?.battery ? input.custom.battery.cost || 0 : (input.batteryKwh / 5) * (s.cost.batteryPer5kWh[system.id] ?? 0))
           // The matched hybrid is already in the inverter line; otherwise allow for the upgrade
-          + (hybrid ? 0 : s.cost.hybridInverterExtra[system.id] ?? 0) + settings.labour.batteryInstall),
+          + (hybrid?.hybrid ? 0 : s.cost.hybridInverterExtra[system.id] ?? 0) + settings.labour.batteryInstall),
       });
     }
     if (s.cost.systemExtra[system.id]) breakdown.push({ description: `${system.label} equipment extra`, amount: s.cost.systemExtra[system.id], key: 'system-extra' });
@@ -482,7 +493,7 @@ export function priceResidential(
     const { options: _o, mainName: _m, ...r } = priceResidential({
       ...norm, batteryKwh: Math.max(0, o.batteryKwh || 0), custom: o.panelSku && o.panelSku !== norm.panelSku ? noPanel : customRest,
       panelSku: a.panelSku, panelCount: a.panelCount, orientation: a.orientation, split: a.split,
-      priceOverride: null, batteryOptions: [], arrangements: [], selfConsumptionPct: null,
+      priceOverride: null, batteryOptions: [], arrangements: [], selfConsumptionPct: null, inverterSku: null,
     }, rawCatalog, settings);
     return {
       ...r, id: o.id, name, batteryKwh: Math.max(0, o.batteryKwh || 0), group, groupName, first,
@@ -552,7 +563,7 @@ export function priceResidential(
   });
   if (input.annualUsageKwh && annualKwh > input.annualUsageKwh * 1.5) warnings.push('The system generates much more than the home uses in a year; most of the extra is exported at the lower export rate.');
   return {
-    options, mainName: variantName(groupA, input.batteryKwh, aMany), inverter: hybrid, savings,
+    options, mainName: variantName(groupA, input.batteryKwh, aMany), inverter: hybrid, inverterChosen: !!chosen, savings,
     kWp, annualKwh, inverterName, lines, subtotal, discount, net, vat, vatLines, gross, payments, ev, optional, cost, margin,
     marginPct: cost && net > 0 ? round2(((net - cost.total) / net) * 100) : null,
     warnings,
