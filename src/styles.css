@@ -329,3 +329,4 @@ select.add-material { width: auto; max-width: 100%; }
 .battery-options .bo-same { align-self: center; }
 .battery-options .row { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 640px) { .battery-options .bo-panels { grid-template-columns: 1fr 1fr; } }
+.add-arrangement { width: 100%; margin: 0 0 16px; padding: 12px; border: 1px dashed var(--border, #d6e8da); border-radius: 10px; background: transparent; font-weight: 600; cursor: pointer; }

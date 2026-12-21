@@ -33,7 +33,7 @@ export interface AiDraftMark { by: string; for: string; at: string; notes: strin
 const INSTRUCTIONS = `Rexperts (REX) installs solar PV, batteries and EV chargers in London. This connects to REX's quote builder.
 Use it to turn project information (drawings, roof plans, design reports such as Pylon/OpenSolar, emails) into a DRAFT quote for a REX team member to review.
 - Quote types:
-  - "residential": solar (and battery) for a home owner; can include an EV charger ("ev" field). Can offer alternatives in "options" (Option B, C…), each with another battery and/or panel arrangement (panel, number of panels, facing)
+  - "residential": solar (and battery) for a home owner; can include an EV charger ("ev" field). Option A is the panels given; "batteryOptions" offers Option A with other batteries. "options" adds Option B, C…: other panel arrangements (panel, number of panels, facing), each with its own battery and battery options
   - "commercial": solar for a business site, up to several options A/B/C; can include EV chargers
   - "developer": solar for new-build plots for a housebuilder, by house type; can include EV chargers for the site ("ev" field, costed like ev-commercial, included in the total or as an optional extra)
   - "ev": EV charger(s) only, for a home owner (standard installation pricing)
@@ -70,15 +70,16 @@ const residential = z.object({
   orientation: orientation.optional(),
   batteryKwh: z.number().min(0).max(100).default(0).describe('Battery size in kWh; 0 for none'),
   systemTypeId: z.string().max(40).optional().describe('Battery system family; leave out for the standard one'),
-  optionName: z.string().max(80).optional().describe('Name of the main option when there are options (default "Option A")'),
+  optionName: z.string().max(80).optional().describe('Name of Option A (the panels above) when there are options, e.g. "Option A – front roof"'),
+  batteryOptions: z.array(z.number().min(0).max(100)).max(4).optional().describe('Option A with other battery sizes (kWh), each priced separately, e.g. [5, 10]'),
   options: z.array(z.object({
     name: z.string().max(80).optional().describe('e.g. "Option B – front and rear roofs"; default Option B, C…'),
-    batteryKwh: z.number().min(0).max(100).optional().describe('Battery size in kWh, 0 for none; leave out for the same as the main option'),
-    panelSku: z.string().max(120).optional().describe('Another panel (from search_products); leave out for the same panel'),
-    panelCount: z.number().int().min(2).max(100).optional().describe('Another number of panels; leave out for the same'),
-    orientation: orientation.optional().describe('Panels facing another way; leave out for the same'),
-  })).max(4).optional().describe('Alternatives to the main option, each priced separately: another battery and/or another panel arrangement (e.g. a second roof layout from the design). Anything left out is the same as the main option.'),
-  batteryOptions: z.array(z.number().min(0).max(100)).max(4).optional().describe('Shortcut: alternative battery sizes (kWh) with the same panels, e.g. [5, 10]. Use "options" for anything else.'),
+    panelSku: z.string().max(120).optional().describe('Another panel (from search_products); leave out for the same panel as Option A'),
+    panelCount: z.number().int().min(2).max(100).optional().describe('Number of panels; leave out for the same as Option A'),
+    orientation: orientation.optional().describe('Facing; leave out for the same as Option A'),
+    batteryKwh: z.number().min(0).max(100).optional().describe('Battery size in kWh, 0 for none; leave out for the same as Option A'),
+    batteryOptions: z.array(z.number().min(0).max(100)).max(4).optional().describe('This arrangement with other battery sizes (kWh)'),
+  })).max(3).optional().describe('Option B, C…: other panel arrangements (e.g. a second roof layout from the design), each priced separately with its own battery options'),
   scaffoldNeeded: z.boolean().default(true),
   extras: z.array(z.object({ description: z.string().max(200) })).max(10).optional().describe('Extras the project asks for (e.g. bird protection); REX prices them'),
   annualUsageKwh: z.number().min(0).max(100000).optional().describe("The household's annual electricity use, if known"),
@@ -302,13 +303,15 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
       extras: (r.extras ?? []).map((e) => ({ id: uid(), description: e.description, price: 0 })),
       discount: { type: 'percent', value: 0 }, vatRate: 0, estimate: est(r.estimate), scopeNotes: r.scopeNotes ?? '',
       optionName: r.optionName,
-      batteryOptions: [
-        ...(r.options ?? []).map((o) => ({
-          id: uid(), name: o.name, batteryKwh: o.batteryKwh ?? r.batteryKwh,
+      batteryOptions: (r.batteryOptions ?? []).filter((k) => k !== r.batteryKwh).map((k) => ({ id: uid(), batteryKwh: k })),
+      arrangements: (r.options ?? []).map((o) => {
+        const batteryKwh = o.batteryKwh ?? r.batteryKwh;
+        return {
+          id: uid(), name: o.name, batteryKwh,
           panelSku: checkSku(products, o.panelSku, ['panel'], 'Option panel'), panelCount: o.panelCount ?? null, orientation: o.orientation ?? null,
-        })),
-        ...(r.batteryOptions ?? []).filter((k) => k !== r.batteryKwh).map((k) => ({ id: uid(), batteryKwh: k })),
-      ],
+          batteryOptions: (o.batteryOptions ?? []).filter((k) => k !== batteryKwh).map((k) => ({ id: uid(), batteryKwh: k })),
+        };
+      }),
       annualUsageKwh: r.annualUsageKwh ?? null, importRate: r.importRate ?? null, exportRate: r.exportRate ?? null,
       ev: buildEvAddOn(settings, r.ev),
     };
@@ -406,8 +409,9 @@ export function summarise(kind: Kind, input: unknown, catalog: Catalog, settings
         panel: name(i.panelSku), panelCount: i.panelCount, kWp: r.kWp, annualKwh: r0(r.annualKwh), batteryKwh: i.batteryKwh,
         lines: r.lines.map((l) => ({ description: l.description, amount: l.amount })),
         net: r.net, vat: r.vat, total: r.gross, ...sv(r),
+        mainOption: r.mainName,
         options: r.options.map((o) => ({
-          name: o.name, panel: name(o.panelSku), panelCount: o.panelCount, orientation: o.orientation, kWp: o.kWp, annualKwh: r0(o.annualKwh),
+          name: o.name, arrangement: o.groupName, panel: name(o.panelSku), panelCount: o.panelCount, orientation: o.orientation, kWp: o.kWp, annualKwh: r0(o.annualKwh),
           batteryKwh: o.batteryKwh, total: o.gross, ...sv(o),
         })),
         optionalExtras: r.optional.map((o) => ({ description: o.description, total: o.total })),

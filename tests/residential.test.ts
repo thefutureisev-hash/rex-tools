@@ -162,7 +162,8 @@ describe('battery options', () => {
     expect(r.inverter?.hybrid).toBe(true);
     expect(r.inverter?.acKw).toBe(3.6);
     expect(r.options.map((o) => o.inverter?.acKw)).toEqual([5, 5]); // 20 kWh wants 10 kW: the largest that fits is used
-    expect(r.options.map((o) => o.name)).toEqual(['Option B', 'Option C']);
+    expect(r.mainName).toBe('Option A – 5 kWh battery');
+    expect(r.options.map((o) => o.name)).toEqual(['Option A – 10 kWh battery', 'Option A – 20 kWh battery']);
     // The hybrid is costed in the inverter line, so the flat hybrid allowance isn't added as well
     expect(r.cost!.breakdown.find((l) => l.key === 'battery-package')!.description).not.toMatch(/hybrid/);
   });
@@ -182,11 +183,11 @@ describe('battery options', () => {
   it('gives each option its own scope and costing in the PDF, with one layout and generation page', () => {
     const q = input({ client: { name: 'A', address: '1 Road', phone: '', email: '' }, batteryKwh: 5, batteryOptions: [{ id: 'b', batteryKwh: 10 }] });
     const d = residentialPdfData(q, priceResidential(q, catalog, settings), settings, catalog);
-    expect(d.sections.map((x) => x.title)).toEqual(['Option A', 'Option B']);
+    expect(d.sections.map((x) => x.title)).toEqual(['Option A – 5 kWh battery', 'Option A – 10 kWh battery']);
     expect(d.sections[1].production).toBeUndefined();
     expect(d.sections[1].scope.rows.battery[1]).toBe('10.0 kWh capacity');
     expect(d.sections[1].scope.rows.inverter[1]).toMatch(/5.0 kW hybrid/);
-    expect(d.comparison!.columns).toEqual(['Option A', 'Option B']);
+    expect(d.comparison!.columns).toEqual(['Option A – 5 kWh battery', 'Option A – 10 kWh battery']);
   });
 });
 
@@ -211,22 +212,36 @@ describe('panel arrangement options', () => {
     expect(r.options[0]).toMatchObject({ ownPanels: false, panelCount: 10, panelSku: 'PNL-HX450' });
   });
 
-  it('gives an option with its own panels its own layout image, scope and generation page', () => {
-    const q = input({ client: { name: 'A', address: '1 Road', phone: '', email: '' },
-      batteryOptions: [{ id: 'b', batteryKwh: 5, panelCount: 14 }, { id: 'c', batteryKwh: 10 }] });
-    const d = residentialPdfData(q, priceResidential(q, catalog, settings), settings, catalog, { layout: img(1), b: img(2), c: img(3) });
-    const [a, b, c] = d.sections;
+  it('groups options as Option A and its batteries, then Option B and its batteries, like commercial', () => {
+    const q = input({ client: { name: 'A', address: '1 Road', phone: '', email: '' }, batteryKwh: 0,
+      batteryOptions: [{ id: 'a2', batteryKwh: 10 }],
+      arrangements: [{ id: 'B', panelCount: 14, orientation: 'E_W', batteryKwh: 5, batteryOptions: [{ id: 'b2', batteryKwh: 15 }] }] });
+    const r = priceResidential(q, catalog, settings);
+    expect([r.mainName, ...r.options.map((o) => o.name)]).toEqual([
+      'Option A – no battery', 'Option A – 10 kWh battery', 'Option B – 5 kWh battery', 'Option B – 15 kWh battery',
+    ]);
+    expect(r.options.map((o) => [o.group, o.first, o.panelCount])).toEqual([['main', false, 8], ['B', true, 14], ['B', false, 14]]);
+    const d = residentialPdfData(q, r, settings, catalog, { layout: img(1), B: img(2) });
+    const [a, a2, b, b2] = d.sections;
     expect(a.layout!.image.bytes[0]).toBe(1);
+    expect(a.production).toBeDefined();
+    // Battery options share their arrangement's layout and generation pages
+    expect(a2.layout).toBeUndefined();
+    expect(a2.production).toBeUndefined();
     expect(b.layout!.image.bytes[0]).toBe(2);
     expect(b.layout!.line2).toMatch(/^14 × 450 W panels \| 6\.30 kWp/);
     expect(b.scope.rows.modules[0]).toMatch(/^14 ×/);
+    expect(b.scope.rows.roof[0]).toMatch(/east \/ west/i);
     expect(b.production).toBeDefined();
-    // The battery-only option shares the main layout, so it has no layout or generation page of its own
-    expect(c.layout).toBeUndefined();
-    expect(c.production).toBeUndefined();
+    expect(b2.layout).toBeUndefined();
+    expect(b2.scope.rows.battery[1]).toBe('15.0 kWh capacity');
     const panels = d.comparison!.rows.find((x) => x.label === 'Panels')!;
-    expect(panels.values).toEqual(['8 × 450W', '14 × 450W', '8 × 450W']);
-    expect(d.comparison!.notes![0]).toMatch(/panel arrangement/);
+    expect(panels.values).toEqual(['8 × 450W', '8 × 450W', '14 × 450W', '14 × 450W']);
+  });
+
+  it('moves an older option with its own panels into a panel arrangement', () => {
+    const r = priceResidential(input({ batteryOptions: [{ id: 'x', batteryKwh: 5, panelCount: 12 }, { id: 'y', batteryKwh: 10 }] }), catalog, settings);
+    expect(r.options.map((o) => [o.name, o.group])).toEqual([['Option A – 10 kWh battery', 'main'], ['Option B', 'x']]);
   });
 
   it('still takes a single layout image for the main option', () => {
@@ -255,7 +270,7 @@ describe('residential text summary', () => {
   });
 
   it('summarises each option and its total', () => {
-    const q = input({ batteryOptions: [{ id: 'b', batteryKwh: 10, panelCount: 12 }] });
+    const q = input({ arrangements: [{ id: 'b', batteryKwh: 10, panelCount: 12 }] });
     const r = priceResidential(q, catalog, settings);
     const t = residentialTextSummary(q, r, settings, catalog);
     expect(t).toContain('2 OPTIONS (the client chooses one):');

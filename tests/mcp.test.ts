@@ -38,20 +38,23 @@ describe('AI connector drafts', () => {
       kind: 'residential',
       residential: {
         client: { name: '', address: '2 Example Road', phone: '', email: '' }, panelCount: 8, roof: 'pitched', orientation: 'S',
-        batteryKwh: 0, scaffoldNeeded: true, optionName: 'Front roof',
-        options: [{ name: 'Front and rear', panelCount: 14, orientation: 'E_W', batteryKwh: 5 }, { panelSku: panel.sku }],
+        batteryKwh: 0, scaffoldNeeded: true, optionName: 'Front roof', batteryOptions: [5],
+        options: [{ name: 'Front and rear', panelCount: 14, orientation: 'E_W', batteryKwh: 5, batteryOptions: [10] }, { panelSku: panel.sku }],
       },
     }, catalog, settings);
     const r = input as import('../shared/residential').ResidentialInput;
     expect(r.optionName).toBe('Front roof');
-    expect(r.batteryOptions).toEqual([
-      expect.objectContaining({ name: 'Front and rear', panelCount: 14, orientation: 'E_W', batteryKwh: 5, panelSku: null }),
-      expect.objectContaining({ panelSku: panel.sku, batteryKwh: 0, panelCount: null }),
+    expect(r.batteryOptions!.map((o) => o.batteryKwh)).toEqual([5]);
+    expect(r.arrangements).toEqual([
+      expect.objectContaining({ name: 'Front and rear', panelCount: 14, orientation: 'E_W', batteryKwh: 5, panelSku: null, batteryOptions: [expect.objectContaining({ batteryKwh: 10 })] }),
+      expect.objectContaining({ panelSku: panel.sku, batteryKwh: 0, panelCount: null, batteryOptions: [] }),
     ]);
     const s = summarise(kind, input, catalog, settings);
     const opts = (s.summary as { options: { name: string; panelCount: number; kWp: number }[] }).options;
-    expect(opts.map((o) => [o.name, o.panelCount])).toEqual([['Front and rear', 14], ['Option C', 8]]);
-    expect(opts[0].kWp).toBeGreaterThan(opts[1].kWp);
+    expect(opts.map((o) => [o.name, o.panelCount])).toEqual([
+      ['Front roof – 5 kWh battery', 8], ['Front and rear – 5 kWh battery', 14], ['Front and rear – 10 kWh battery', 14], ['Option C', 8],
+    ]);
+    expect(opts[1].kWp).toBeGreaterThan(opts[0].kWp);
     noInternals(s);
     expect(() => buildInput({ kind: 'residential', residential: { client: { name: '', address: '', phone: '', email: '' }, panelCount: 8,
       roof: 'pitched', batteryKwh: 0, scaffoldNeeded: true, options: [{ panelSku: 'NOPE' }] } }, catalog, settings)).toThrow(/panel/i);

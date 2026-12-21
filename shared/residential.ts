@@ -115,10 +115,12 @@ export interface ResidentialInput {
   custom?: CustomProducts;
   /** Payment stages for this quote; null = the default residential schedule */
   paymentSchedule?: PaymentStage[] | null;
-  /** Name of the main option when there are other options (default "Option A") */
+  /** Name of Option A, the panel arrangement above (default "Option A") */
   optionName?: string;
-  /** Alternatives to the main option: another battery, and/or another panel arrangement (with its own layout image) */
+  /** Option A with other batteries, each priced separately */
   batteryOptions?: ResidentialOption[];
+  /** Option B, C…: other panel arrangements, each with its own battery options and layout image */
+  arrangements?: ResidentialArrangement[];
   /** Savings: the client's electricity and export rates, £/kWh (default from settings) */
   importRate?: number | null;
   exportRate?: number | null;
@@ -158,8 +160,38 @@ export interface ResidentialOption {
   /** Panels facing another way (unset: the main option's orientation and split) */
   orientation?: Orientation | null;
 }
-/** @deprecated the old name: options were battery-only */
+/** @deprecated the old name */
 export type BatteryOption = ResidentialOption;
+
+/** Another panel arrangement (Option B, C…). Panel fields left unset are the same as Option A. */
+export interface ResidentialArrangement {
+  id: string;
+  name?: string;
+  panelSku?: string | null;
+  panelCount?: number | null;
+  orientation?: Orientation | null;
+  batteryKwh: number;
+  /** This arrangement with other batteries */
+  batteryOptions?: { id: string; name?: string; batteryKwh: number }[];
+}
+
+/** Older quotes kept other panel arrangements among the battery options: move them to arrangements */
+export function normaliseOptions<T extends ResidentialInput>(input: T): T {
+  const moved = (input.batteryOptions ?? []).filter((o) => optionArrangement(input, o).own);
+  if (!moved.length) return input;
+  return {
+    ...input,
+    batteryOptions: (input.batteryOptions ?? []).filter((o) => !moved.includes(o)),
+    arrangements: [...(input.arrangements ?? []), ...moved.map((o) => ({
+      id: o.id, name: o.name, panelSku: o.panelSku, panelCount: o.panelCount, orientation: o.orientation, batteryKwh: o.batteryKwh,
+    }))],
+  };
+}
+
+const batteryLabel = (kWh: number) => (kWh > 0 ? `${kWh} kWh battery` : 'no battery');
+/** A priced option's name: the arrangement's name, plus the battery when the arrangement has battery options */
+export const variantName = (group: string, kWh: number, many: boolean, own?: string) =>
+  own?.trim() || (many ? `${group} – ${batteryLabel(kWh)}` : group);
 
 /** The panels an option uses: its own where set, otherwise the main option's */
 export function optionArrangement(input: ResidentialInput, o?: ResidentialOption | null) {
@@ -234,12 +266,20 @@ export interface ResidentialResult {
   margin: number | null;
   marginPct: number | null;
   warnings: string[];
-  /** Each battery option, priced with the same panels */
+  /** Every other priced option: Option A's battery options, then each arrangement and its battery options */
   options: ResidentialOptionResult[];
+  /** Name of the main priced option (Option A as chosen above) */
+  mainName: string;
 }
 
-export type ResidentialOptionResult = Omit<ResidentialResult, 'options'> & {
+export type ResidentialOptionResult = Omit<ResidentialResult, 'options' | 'mainName'> & {
   id: string; name: string; batteryKwh: number;
+  /** The panel arrangement it belongs to: "main" (Option A) or the arrangement's id */
+  group: string;
+  /** The arrangement's name, e.g. "Option B" */
+  groupName: string;
+  /** The first (battery as chosen) of its arrangement: it carries the layout and generation pages */
+  first: boolean;
   /** The option's panels */
   panelSku: string; panelCount: number; orientation: Orientation; split: DirectionSplit[] | null;
   /** The option has its own panel arrangement (not just another battery) */
@@ -423,22 +463,37 @@ export function priceResidential(
   }
 
   const margin = cost ? round2(net - cost.total) : null;
-  // Other options: the same quote with another battery and/or panel arrangement
-  // (a typed-in battery and final price are the main option's only; a typed-in panel only where the option keeps the panel)
+  // Other options: Option A with other batteries, then each other panel arrangement with its batteries
+  // (a typed-in battery and final price are the main option's only; a typed-in panel only where the panel is kept)
+  const norm = normaliseOptions(rawInput);
   const { battery: _b, ...customRest } = rawInput.custom ?? {};
-  const options = (rawInput.batteryOptions ?? []).map((o, i) => {
-    const a = optionArrangement(rawInput, o);
+  const groupA = optionName({ name: rawInput.optionName }, 0);
+  const aMany = (norm.batteryOptions ?? []).length > 0;
+  const variant = (o: ResidentialOption, name: string, group: string, groupName: string, first: boolean): ResidentialOptionResult => {
+    const a = optionArrangement(norm, o);
     const { panel: _p, ...noPanel } = customRest;
-    const { options: _o, ...r } = priceResidential({
-      ...rawInput, batteryKwh: Math.max(0, o.batteryKwh || 0), custom: o.panelSku && o.panelSku !== rawInput.panelSku ? noPanel : customRest,
+    const { options: _o, mainName: _m, ...r } = priceResidential({
+      ...norm, batteryKwh: Math.max(0, o.batteryKwh || 0), custom: o.panelSku && o.panelSku !== norm.panelSku ? noPanel : customRest,
       panelSku: a.panelSku, panelCount: a.panelCount, orientation: a.orientation, split: a.split,
-      priceOverride: null, batteryOptions: [], selfConsumptionPct: null,
+      priceOverride: null, batteryOptions: [], arrangements: [], selfConsumptionPct: null,
     }, rawCatalog, settings);
     return {
-      ...r, id: o.id, name: optionName(o, i + 1), batteryKwh: Math.max(0, o.batteryKwh || 0),
-      panelSku: a.panelSku, panelCount: effectivePanels(a.panelCount), orientation: a.orientation, split: a.split, ownPanels: a.own,
+      ...r, id: o.id, name, batteryKwh: Math.max(0, o.batteryKwh || 0), group, groupName, first,
+      panelSku: a.panelSku, panelCount: effectivePanels(a.panelCount), orientation: a.orientation, split: a.split, ownPanels: group !== 'main',
     };
-  });
+  };
+  const options: ResidentialOptionResult[] = [
+    ...(norm.batteryOptions ?? []).map((o) => variant({ id: o.id, batteryKwh: o.batteryKwh }, variantName(groupA, o.batteryKwh, true, o.name), 'main', groupA, false)),
+    ...(norm.arrangements ?? []).flatMap((arr, i) => {
+      const g = optionName(arr, i + 1);
+      const many = (arr.batteryOptions ?? []).length > 0;
+      const panels = { panelSku: arr.panelSku, panelCount: arr.panelCount, orientation: arr.orientation };
+      return [
+        variant({ id: arr.id, batteryKwh: arr.batteryKwh, ...panels }, variantName(g, arr.batteryKwh, many), arr.id, g, true),
+        ...(arr.batteryOptions ?? []).map((b) => variant({ id: b.id, batteryKwh: b.batteryKwh, ...panels }, variantName(g, b.batteryKwh, true, b.name), arr.id, g, false)),
+      ];
+    }),
+  ];
   // Savings: payback on the price paid for the solar and battery (EV charging left out)
   const sv = { ...RESIDENTIAL_SAVINGS, ...(s.savings ?? {}) };
   const evNet = subtotal > 0 ? round2(evSubtotal - discount * (evSubtotal / subtotal)) : 0;
@@ -456,7 +511,7 @@ export function priceResidential(
   });
   if (input.annualUsageKwh && annualKwh > input.annualUsageKwh * 1.5) warnings.push('The system generates much more than the home uses in a year; most of the extra is exported at the lower export rate.');
   return {
-    options, inverter: hybrid, savings,
+    options, mainName: variantName(groupA, input.batteryKwh, aMany), inverter: hybrid, savings,
     kWp, annualKwh, inverterName, lines, subtotal, discount, net, vat, vatLines, gross, payments, ev, optional, cost, margin,
     marginPct: cost && net > 0 ? round2(((net - cost.total) / net) * 100) : null,
     warnings,

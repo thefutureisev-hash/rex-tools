@@ -8,7 +8,7 @@ import { isThreePhase, priceEvOptions, type EvAddOnResult, type EvInput, type Ev
 import { SUMMARY_HEADINGS } from './evScope';
 import type { EvPdfData } from './evPdf';
 import { priceEvCommercialOptions, type EvCommercialInput, type EvCommercialParts, type EvCommercialResult } from './evCommercial';
-import { optionName, RESIDENTIAL_SAVINGS, type ResidentialInput, type ResidentialResult } from './residential';
+import { RESIDENTIAL_SAVINGS, type ResidentialInput, type ResidentialResult } from './residential';
 import type { Catalog, Orientation, PaymentStage, Product, QuoteInput, QuoteResult, RoofType, Settings } from './types';
 
 /** Turns priced quotes into the content of the customer PDF. */
@@ -343,7 +343,7 @@ export function residentialPdfData(
 
   type Panels = ReturnType<typeof arrangement>;
   /** One option's pages. Generation is shown for the main option and for options with their own panels. */
-  const section = (r: Omit<ResidentialResult, 'options'>, batteryKwh: number, title: string | undefined, first: boolean, a: Panels, image: Image | undefined, showProduction: boolean): QuoteSection => ({
+  const section = (r: Omit<ResidentialResult, 'options' | 'mainName'>, batteryKwh: number, title: string | undefined, first: boolean, a: Panels, image: Image | undefined, showProduction: boolean): QuoteSection => ({
     title,
     scope: {
       heading: `${title ? `${title}: ` : ''}${num(r.kWp, 2)} kWp Solar PV${batteryKwh ? ` + ${num(batteryKwh)} kWh battery` : ' system'}${r.ev?.mode === 'included' ? ' with EV charging' : ''}`,
@@ -414,12 +414,12 @@ export function residentialPdfData(
   });
   const many = result.options.length > 0;
   const sections = [
-    section(result, input.batteryKwh, many ? optionName({ name: input.optionName }, 0) : undefined, true, mainPanels, images.layout, true),
-    // An option with its own panels shows its own layout image (if given) and generation; a battery-only option uses the main option's
-    ...result.options.map((o) => section(o, o.batteryKwh, o.name, false, arrangement(o), o.ownPanels ? images[o.id] : undefined, o.ownPanels)),
+    section(result, input.batteryKwh, many ? result.mainName : undefined, true, mainPanels, images.layout, true),
+    // The first option of each panel arrangement shows its layout image (if given) and generation; its battery options share them
+    ...result.options.map((o) => section(o, o.batteryKwh, o.name, false, arrangement(o), o.first ? images[o.group] : undefined, o.first)),
   ];
   const all = [{ ...result, name: sections[0].title ?? '', batteryKwh: input.batteryKwh, panelCount: input.panelCount, panelSku: input.panelSku, ownPanels: false }, ...result.options];
-  const panelsDiffer = result.options.some((o) => o.ownPanels);
+  const panelsDiffer = result.options.some((o) => o.group !== 'main');
   const comparison = many ? {
     columns: all.map((o) => o.name),
     rows: [
@@ -982,7 +982,7 @@ function developerTextOne(input: QuoteInput, result: QuoteResult, settings: Sett
 export function residentialTextSummary(input: ResidentialInput, result: ResidentialResult, settings: Settings, catalog: Catalog, date = new Date()): string {
   const d = residentialPdfData(input, result, settings, catalog, undefined, date);
   const gbp = (n: number) => `£${n.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  const all: Omit<ResidentialResult, 'options'>[] = [result, ...result.options];
+  const all: Omit<ResidentialResult, 'options' | 'mainName'>[] = [result, ...result.options];
   const many = d.sections.length > 1;
   const out: string[] = [];
   out.push(`RESIDENTIAL SOLAR PV PROPOSAL${d.projectName ? ` – ${d.projectName}` : ''}`);

@@ -12,7 +12,7 @@ import { makeQuotePdf } from '../pdf';
 import { ScopeNotes } from './ScopeNotes';
 import { EvAddOnCard, evOverride } from './EvAddOnCard';
 import { useEffect, useRef, useState } from 'react';
-import { OPTION_LETTERS, optionArrangement, optionName, RESIDENTIAL_SAVINGS, solarPrice, withRoofDefaults, type ResidentialInput, type ResidentialResult, type ResidentialSettings } from '../../shared/residential';
+import { normaliseOptions, OPTION_LETTERS, optionName, variantName, type ResidentialArrangement, type ResidentialOptionResult, RESIDENTIAL_SAVINGS, solarPrice, withRoofDefaults, type ResidentialInput, type ResidentialResult, type ResidentialSettings } from '../../shared/residential';
 import { ORIENTATION_LABELS } from '../../shared/pricing';
 import { residentialPdfData, residentialTextSummary } from '../../shared/quoteDocs';
 import { TextSummaryButton } from './TextSummaryButton';
@@ -48,7 +48,7 @@ const fresh = (panelSku = '', s?: ResidentialSettings | null) => withRoofDefault
 function loadDraft(): ResidentialInput {
   try {
     const raw = localStorage.getItem(DRAFT_KEY);
-    if (raw) return { ...blank(), ...JSON.parse(raw) };
+    if (raw) return normaliseOptions({ ...blank(), ...JSON.parse(raw) });
   } catch { /* ignore */ }
   return fresh();
 }
@@ -68,15 +68,15 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
     if (v) m[key] = v; else delete m[key];
     return m;
   });
-  // Only the images still in use: the main option's, and those of options with their own panels
+  // Only the images still in use: Option A's, and each other panel arrangement's
   const usedImages = (qq: ResidentialInput): Images => Object.fromEntries(Object.entries(images).filter(([k, v]) => v
-    && (k === 'layout' || (qq.batteryOptions ?? []).some((o) => o.id === k && optionArrangement(qq, o).own))));
+    && (k === 'layout' || (qq.arrangements ?? []).some((a) => a.id === k))));
   const saving = useQuoteSaving('residential');
   // A quote opened from the saved list
   useEffect(() => {
     const inc = takeIncoming(incoming, 'residential');
     if (!inc) return;
-    setQ({ ...blank(), ...(inc.input as ResidentialInput) });
+    setQ(normaliseOptions({ ...blank(), ...(inc.input as ResidentialInput) }));
     setRawImages(inc.images ?? {});
     saving.opened(inc.id);
   }, [incoming?.n]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -143,7 +143,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
         </section>
 
         <section className="card">
-          <h2>System</h2>
+          <h2>{q.arrangements?.length ? `${optionName({ name: q.optionName }, 0)}: system` : 'System'}</h2>
           <div className="grid">
             <label className="span2">Panel
               <SearchSelect value={selectValue(q.panelSku)} onChange={(e) => setQ((x) => choose(x, 'r', 'panel', e.target.value, 'panelSku'))}>
@@ -216,7 +216,11 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
             </label>
             {q.custom?.battery && <ManualFields kind="battery" custom={q.custom} onChange={(c) => setQ((x) => ({ ...x, custom: c, batteryKwh: c.battery?.kWh ?? x.batteryKwh }))} />}
             {q.custom?.inverter && <ManualFields kind="inverter" custom={q.custom} onChange={(c) => set('custom', c)} />}
-            <QuoteOptions q={q} setQ={setQ} result={result} panels={panels} sup={sup} images={images} setImage={setImage} />
+            <BatteryList
+              group={optionName({ name: q.optionName }, 0)} baseKwh={q.batteryKwh} list={q.batteryOptions ?? []}
+              setList={(f) => setQ((x) => ({ ...x, batteryOptions: f(x.batteryOptions ?? []) }))}
+              mainTotal={result?.gross} mainInverter={result?.inverter?.acKw} results={result?.options ?? []}
+              name={q.optionName} onName={(v) => setQ((x) => ({ ...x, optionName: v }))} />
             <label>Orientation
               <select value={q.orientation ?? 'S'} onChange={(e) => set('orientation', e.target.value as Orientation)}>
                 {Object.entries(ORIENTATION_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -255,7 +259,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
                 A share typed in "Used at home" overrides both, for the main option only.
               </p>
             </SavingsDialog>
-            <label className="span2">Satellite panel layout for the quote (optional image{q.batteryOptions?.some((o) => optionArrangement(q, o).own) ? `, ${optionName({ name: q.optionName }, 0)}` : ''})
+            <label className="span2">Satellite panel layout for the quote (optional image{q.arrangements?.length ? `, ${optionName({ name: q.optionName }, 0)}` : ''})
               <input type="file" accept="image/png,image/jpeg" onChange={async (e) => {
                 const file = e.target.files?.[0];
                 setImage('layout', file ? await readImage(file) : null);
@@ -264,6 +268,16 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
             </label>
           </div>
         </section>
+
+        {(q.arrangements ?? []).map((a, i) => (
+          <ArrangementCard key={a.id} a={a} index={i + 1} q={q} setQ={setQ} result={result} panels={panels} sup={sup}
+            image={images[a.id]} setImage={(v) => setImage(a.id, v)} />
+        ))}
+        <button type="button" className="add add-arrangement" onClick={() => setQ((x) => ({
+          ...x, arrangements: [...(x.arrangements ?? []), { id: uid(), batteryKwh: x.batteryKwh, panelCount: x.panelCount + 2 }],
+        }))}>
+          + Add Option {OPTION_LETTERS[(q.arrangements?.length ?? 0) + 1] ?? ''}: another panel arrangement
+        </button>
 
         <section className="card">
           <h2>Extras</h2>
@@ -378,12 +392,12 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
             {result.inverter && <p className="small muted">Inverter: {result.inverter.brand} {result.inverter.acKw} kW hybrid, matched to the battery</p>}
             {result.options.length > 0 && (
               <table className="lines options-summary">
-                <thead><tr><th>Option</th>{result.options.some((o) => o.ownPanels) && <th>Panels</th>}<th>Battery</th><th>Inverter</th><th className="n">Total</th><th className="n">Saving/yr</th><th className="n">Payback</th>{internal && <th className="n">Margin</th>}</tr></thead>
+                <thead><tr><th>Option</th>{result.options.some((o) => o.group !== 'main') && <th>Panels</th>}<th>Battery</th><th>Inverter</th><th className="n">Total</th><th className="n">Saving/yr</th><th className="n">Payback</th>{internal && <th className="n">Margin</th>}</tr></thead>
                 <tbody>
-                  {[{ ...result, name: optionName({ name: q.optionName }, 0), batteryKwh: q.batteryKwh, id: 'main' }, ...result.options].map((o) => (
+                  {[{ ...result, name: result.mainName, batteryKwh: q.batteryKwh, id: 'main' }, ...result.options].map((o) => (
                     <tr key={o.id}>
                       <td>{o.name}</td>
-                      {result.options.some((x) => x.ownPanels) && <td>{num(o.kWp, 2)} kWp</td>}
+                      {result.options.some((x) => x.group !== 'main') && <td>{num(o.kWp, 2)} kWp</td>}
                       <td>{o.batteryKwh ? `${o.batteryKwh} kWh` : 'None'}</td>
                       <td>{o.inverter?.acKw ? `${o.inverter.acKw} kW hybrid` : 'Standard'}</td>
                       <td className="n">{money(o.gross)}</td>
@@ -395,7 +409,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
                 </tbody>
               </table>
             )}
-            {result.options.length > 0 && <h3>{optionName({ name: q.optionName }, 0)}</h3>}
+            {result.options.length > 0 && <h3>{result.mainName}</h3>}
             <table className="lines">
               <tbody>
                 {result.lines.map((l, i) => (
@@ -482,99 +496,108 @@ const asImages = (v: Images | Img | null | undefined): Images => (!v ? {} : 'byt
 const readImage = async (file: File): Promise<Img> =>
   ({ bytes: new Uint8Array(await file.arrayBuffer()), type: file.type === 'image/png' ? 'png' : 'jpg', name: file.name });
 
-type Opt = NonNullable<ResidentialInput['batteryOptions']>[number];
+type Bat = { id: string; name?: string; batteryKwh: number };
 
-/**
- * Other options: each is the main option with another battery and/or another panel arrangement
- * (panel, number of panels, facing) and its own layout image. Blank fields are the same as the main option.
- */
-function QuoteOptions({ q, setQ, result, panels, sup, images, setImage }: {
-  q: ResidentialInput;
-  setQ: (f: (x: ResidentialInput) => ResidentialInput) => void;
-  result: ResidentialResult | null;
-  panels: Product[];
-  sup: (p: Product) => string;
-  images: Images;
-  setImage: (key: string, v: Img | null) => void;
+/** One panel arrangement's battery options: each the same panels with another battery, priced separately */
+function BatteryList({ group, baseKwh, list, setList, results, mainTotal, mainInverter, name, onName }: {
+  group: string; baseKwh: number; list: Bat[]; setList: (f: (l: Bat[]) => Bat[]) => void;
+  results: ResidentialOptionResult[]; mainTotal?: number; mainInverter?: number | null;
+  /** The arrangement's own name, editable here when it has battery options */
+  name?: string; onName: (v: string) => void;
 }) {
-  const opts = q.batteryOptions ?? [];
-  const mainName = optionName({ name: q.optionName }, 0);
-  const setOpts = (f: (o: Opt[]) => Opt[]) => setQ((x) => ({ ...x, batteryOptions: f(x.batteryOptions ?? []) }));
-  const setOpt = (id: string, v: Partial<Opt>) => setOpts((all) => all.map((x) => (x.id === id ? { ...x, ...v } : x)));
-  const addBattery = () => setOpts((o) => {
-    const biggest = Math.max(q.batteryKwh, ...o.map((x) => x.batteryKwh));
-    return [...o, { id: uid(), batteryKwh: Math.min(30, biggest + 5) }];
-  });
-  const addPanels = () => setOpts((o) => [...o, { id: uid(), batteryKwh: q.batteryKwh, panelCount: q.panelCount + 2 }]);
-  const remove = (id: string) => { setOpts((all) => all.filter((x) => x.id !== id)); setImage(id, null); };
+  const set = (id: string, v: Partial<Bat>) => setList((all) => all.map((x) => (x.id === id ? { ...x, ...v } : x)));
+  const add = () => setList((o) => [...o, { id: uid(), batteryKwh: Math.min(30, Math.max(baseKwh, ...o.map((x) => x.batteryKwh)) + 5) }]);
   return (
     <div className="battery-options">
       <div className="bo-head">
-        <b>Options</b>
-        <span className="muted small">
-          Alternatives the client can choose from, each priced separately. An option can change the battery, the panel arrangement, or both;
-          blank fields are the same as {mainName}.
-        </span>
+        <b>{group}: battery options</b>
+        <span className="muted small">The same panels with another battery; each is priced separately, with the inverter matched to its battery.</span>
       </div>
-      {opts.length > 0 && (
+      {list.length > 0 && (
         <div className="bo-row">
-          <input value={q.optionName ?? ''} placeholder="Option A" onChange={(e) => setQ((x) => ({ ...x, optionName: e.target.value }))} />
-          <span className="small">{q.panelCount} panels, {q.batteryKwh ? `${q.batteryKwh} kWh battery` : 'no battery'} (as chosen above)</span>
-          <span className="small muted">{result ? `${num(result.kWp, 2)} kWp${result.inverter?.acKw ? ` · ${result.inverter.acKw} kW hybrid` : ''}` : ''}</span>
-          <span className="n small">{result ? money(result.gross) : ''}</span>
+          <input value={name ?? ''} placeholder={group} title="Name of this panel arrangement" onChange={(e) => onName(e.target.value)} />
+          <span className="small">{variantName(group, baseKwh, true)} (as chosen above)</span>
+          <span className="small muted">{mainInverter ? `${mainInverter} kW hybrid` : ''}</span>
+          <span className="n small">{mainTotal != null ? money(mainTotal) : ''}</span>
           <span />
         </div>
       )}
-      {opts.map((o, i) => {
-        const r = result?.options.find((x) => x.id === o.id);
-        const own = optionArrangement(q, o).own;
-        const img = images[o.id];
+      {list.map((o) => {
+        const r = results.find((x) => x.id === o.id);
         return (
-          <div className="bo-option" key={o.id}>
-            <div className="bo-row">
-              <input value={o.name ?? ''} placeholder={`Option ${OPTION_LETTERS[i + 1] ?? i + 2}`} onChange={(e) => setOpt(o.id, { name: e.target.value })} />
-              <select value={o.batteryKwh} onChange={(e) => setOpt(o.id, { batteryKwh: +e.target.value })}>
-                {BATTERY_SIZES.map((k) => <option key={k} value={k}>{k ? `${k} kWh battery` : 'No battery'}</option>)}
-              </select>
-              <span className="small muted">{r ? `${num(r.kWp, 2)} kWp${r.inverter?.acKw ? ` · ${r.inverter.acKw} kW hybrid` : ''}` : ''}</span>
-              <span className="n small">{r ? money(r.gross) : ''}</span>
-              <button type="button" className="link danger" title="Remove this option" onClick={() => remove(o.id)}>✕</button>
-            </div>
-            <div className="bo-panels">
-              <label className="small">Panels
-                <input type="number" min={2} value={o.panelCount ?? ''} placeholder={`${q.panelCount} (same)`}
-                  onChange={(e) => setOpt(o.id, { panelCount: e.target.value === '' ? null : +e.target.value })} />
-              </label>
-              <label className="small">Panel type
-                <select value={o.panelSku ?? ''} onChange={(e) => setOpt(o.id, { panelSku: e.target.value || null })}>
-                  <option value="">Same as {mainName}</option>
-                  {panels.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name}{sup(p)}</option>)}
-                </select>
-              </label>
-              <label className="small">Facing
-                <select value={o.orientation ?? ''} onChange={(e) => setOpt(o.id, { orientation: (e.target.value || null) as Orientation | null })}>
-                  <option value="">Same as {mainName}</option>
-                  {Object.entries(ORIENTATION_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                </select>
-              </label>
-              {own ? (
-                <label className="small">Layout image (optional)
-                  <input type="file" accept="image/png,image/jpeg" onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    setImage(o.id, file ? await readImage(file) : null);
-                  }} />
-                  {img && <span className="muted">{img.name} · <button type="button" className="link" onClick={() => setImage(o.id, null)}>Remove</button></span>}
-                </label>
-              ) : <span className="small muted bo-same">Same panels and layout as {mainName}</span>}
-            </div>
+          <div className="bo-row" key={o.id}>
+            <input value={o.name ?? ''} placeholder={variantName(group, o.batteryKwh, true)} onChange={(e) => set(o.id, { name: e.target.value })} />
+            <select value={o.batteryKwh} onChange={(e) => set(o.id, { batteryKwh: +e.target.value })}>
+              {BATTERY_SIZES.map((k) => <option key={k} value={k}>{k ? `${k} kWh battery` : 'No battery'}</option>)}
+            </select>
+            <span className="small muted">{r?.inverter?.acKw ? `${r.inverter.acKw} kW hybrid` : r ? 'Standard inverter' : ''}</span>
+            <span className="n small">{r ? money(r.gross) : ''}</span>
+            <button type="button" className="link danger" title="Remove this battery option" onClick={() => setList((all) => all.filter((x) => x.id !== o.id))}>✕</button>
           </div>
         );
       })}
-      <div className="row">
-        <button type="button" className="add" onClick={addPanels}>+ Add panel arrangement</button>
-        <button type="button" className="add" onClick={addBattery}>+ Add battery option</button>
-      </div>
+      <button type="button" className="add" onClick={add}>+ Add battery option to {group}</button>
     </div>
+  );
+}
+
+/** Option B, C…: another panel arrangement, with its own battery, battery options and layout image */
+function ArrangementCard({ a, index, q, setQ, result, panels, sup, image, setImage }: {
+  a: ResidentialArrangement; index: number; q: ResidentialInput;
+  setQ: (f: (x: ResidentialInput) => ResidentialInput) => void;
+  result: ResidentialResult | null; panels: Product[]; sup: (p: Product) => string;
+  image: Img | undefined; setImage: (v: Img | null) => void;
+}) {
+  const group = optionName(a, index);
+  const mainName = optionName({ name: q.optionName }, 0);
+  const set = (v: Partial<ResidentialArrangement>) => setQ((x) => ({ ...x, arrangements: (x.arrangements ?? []).map((y) => (y.id === a.id ? { ...y, ...v } : y)) }));
+  const remove = () => { setQ((x) => ({ ...x, arrangements: (x.arrangements ?? []).filter((y) => y.id !== a.id) })); setImage(null); };
+  const mine = result?.options.filter((o) => o.group === a.id) ?? [];
+  const first = mine.find((o) => o.first);
+  return (
+    <section className="card arrangement">
+      <div className="card-head">
+        <h2>{group}: another panel arrangement</h2>
+        <ConfirmButton label="Remove" confirmLabel="Click again to remove" onConfirm={remove} />
+      </div>
+      <div className="grid">
+        <label>Name<input value={a.name ?? ''} placeholder={`Option ${OPTION_LETTERS[index] ?? index + 1}`} onChange={(e) => set({ name: e.target.value })} /></label>
+        <label>Number of panels
+          <input type="number" min={2} value={a.panelCount ?? ''} placeholder={`${q.panelCount} (as ${mainName})`}
+            onChange={(e) => set({ panelCount: e.target.value === '' ? null : +e.target.value })} />
+        </label>
+        <label>System size<input value={first ? `${num(first.kWp, 2)} kWp` : ''} readOnly tabIndex={-1} /></label>
+        <label className="span2">Panel
+          <select value={a.panelSku ?? ''} onChange={(e) => set({ panelSku: e.target.value || null })}>
+            <option value="">Same as {mainName}</option>
+            {panels.map((p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name}{sup(p)}</option>)}
+          </select>
+        </label>
+        <label>Orientation
+          <select value={a.orientation ?? ''} onChange={(e) => set({ orientation: (e.target.value || null) as Orientation | null })}>
+            <option value="">Same as {mainName}</option>
+            {Object.entries(ORIENTATION_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+        </label>
+        <label>Battery
+          <select value={a.batteryKwh} onChange={(e) => set({ batteryKwh: +e.target.value })}>
+            {BATTERY_SIZES.map((k) => <option key={k} value={k}>{k ? `${k} kWh` : 'No battery'}</option>)}
+          </select>
+        </label>
+        <label>Total<input value={first ? money(first.gross) : ''} readOnly tabIndex={-1} /></label>
+        <BatteryList group={group} baseKwh={a.batteryKwh} list={a.batteryOptions ?? []}
+          setList={(f) => set({ batteryOptions: f(a.batteryOptions ?? []) })}
+          results={mine} mainTotal={first?.gross} mainInverter={first?.inverter?.acKw}
+          name={a.name} onName={(v) => set({ name: v })} />
+        <label className="span2">Satellite panel layout for {group} (optional image)
+          <input type="file" accept="image/png,image/jpeg" onChange={async (e) => {
+            const file = e.target.files?.[0];
+            setImage(file ? await readImage(file) : null);
+          }} />
+          {image && <span className="small muted">{image.name} · <button type="button" className="link" onClick={() => setImage(null)}>Remove</button></span>}
+        </label>
+      </div>
+    </section>
   );
 }
 
