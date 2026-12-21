@@ -442,9 +442,17 @@ export function priceDeveloperEv(input: QuoteInput, settings: Settings): Develop
   return { mode: e.mode, vatRate, result };
 }
 
+/** Whether REX does any AC works on a developer quote (the switch, or else any house type connected by REX) */
+export const acWorksOn = (q: Pick<QuoteInput, 'acWorks' | 'houseTypes'>) =>
+  q.acWorks ?? q.houseTypes.some((h) => (h.acConnection ?? 'contractor') !== 'contractor');
+
 function priceOne(rawInput: QuoteInput, rawCatalog: Catalog, settings: Settings): QuoteResult {
   const catalog = withCustom(rawCatalog, rawInput.houseTypes.map((h) => ({ id: h.id, custom: h.custom, phase: h.phase })));
-  const input: QuoteInput = { ...rawInput, houseTypes: rawInput.houseTypes.map((h) => ({ ...h, panelCount: effectivePanels(h.panelCount) })) };
+  const input: QuoteInput = { ...rawInput, houseTypes: rawInput.houseTypes.map((h) => ({
+    ...h, panelCount: effectivePanels(h.panelCount),
+    // AC works switched off: connected by others at the AC isolator
+    ...(rawInput.acWorks === false ? { acConnection: 'contractor' as const } : {}),
+  })) };
   const plots = input.houseTypes.reduce((s, h) => s + Math.max(0, h.plots), 0);
   const labourDiscountPct = input.labourDiscountPct ?? multiPlotDiscount(plots, settings);
   const priced = input.houseTypes.map((ht) => priceHouseType(ht, catalog, settings, labourDiscountPct, plots));

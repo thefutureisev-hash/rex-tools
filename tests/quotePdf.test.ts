@@ -45,9 +45,9 @@ describe('quote PDF', () => {
     expect(data.sections[0].scope.rows.modules[0]).toMatch(/or equivalent$/);
     expect(data.sections[0].scope.rows.inverter[0]).toMatch(/or equivalent$/);
     expect(data.notes.some((n) => n.includes('equivalent of equal or greater specification'))).toBe(true);
-    // cover, about, services, solar, scope, costing, notes, recent work
+    // cover, about, services, solar, scope, costing, 2 notes pages, recent work
     const pdf = await PDFDocument.load(await buildQuotePdf(data, await assets()));
-    expect(pdf.getPageCount()).toBe(8);
+    expect(pdf.getPageCount()).toBe(9);
   });
 
   it('adds the satellite layout page when an image is given', async () => {
@@ -57,7 +57,7 @@ describe('quote PDF', () => {
     const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
     const data = developerPdfData(q, r, settings, catalog, { bytes, type: 'png' });
     const pdf = await PDFDocument.load(await buildQuotePdf(data, await assets()));
-    expect(pdf.getPageCount()).toBe(9);
+    expect(pdf.getPageCount()).toBe(10);
   });
 
   it('adds costing pages when there are many lines', async () => {
@@ -80,9 +80,9 @@ describe('quote PDF', () => {
     expect(data.sections[0].payments.map((p) => p.pct)).toEqual([20, 50, 25, 5]);
     expect(data.sections[0].production!.monthlyKwh.reduce((a, b) => a + b, 0)).toBeCloseTo(r.annualKwh, 0);
     expect(data.terms.payment.length).toBeLessThan(110);
-    // cover, about, services, solar, scope, production, costing, notes, recent work
+    // cover, about, services, solar, scope, production, costing, 2 notes pages, recent work
     const pdf = await PDFDocument.load(await buildQuotePdf(data, await assets()));
-    expect(pdf.getPageCount()).toBe(9);
+    expect(pdf.getPageCount()).toBe(10);
   });
 
   it('refuses a template that is not the prepared one', async () => {

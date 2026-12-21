@@ -128,6 +128,11 @@ export interface QuoteInput {
   paymentSchedule?: PaymentStage[] | null;
   /** EV charging for the site, costed like a commercial EV job (null = none) */
   ev?: DeveloperEv | null;
+  /**
+   * AC works by REX. false: REX's work ends at the AC isolator and every house type is connected by others;
+   * unset: as each house type's AC connection says.
+   */
+  acWorks?: boolean;
 }
 
 /** EV chargers on a developer quote: the commercial EV costing, included in the total or offered as an optional extra */

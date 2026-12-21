@@ -2,6 +2,7 @@ import { stackLabel } from './batteries';
 import { productName, withCustom } from './custom';
 import { arrayYield, effectivePanels, optionKey, ORIENTATION_LABELS, ROOF_LABELS, splitLabel, type DirectionSplit } from './pricing';
 import type { QuotePdfData, QuoteSection, ScopeRow } from './quotePdf';
+import { notesAndExclusions, type TermsKind } from './terms';
 import type { CommercialInput, CommercialResult } from './commercial';
 import { isThreePhase, priceEvOptions, type EvAddOnResult, type EvInput, type EvResult } from './ev';
 import { SUMMARY_HEADINGS } from './evScope';
@@ -60,6 +61,12 @@ function commonNotes(vatRate: number, settings: Settings, date: Date, extra: str
     `Quotation valid for ${settings.pdf.validityDays} days, until ${longDate(until)}.`,
     ...extra,
   ];
+}
+
+/** The Notes & Exclusions pages for a solar quotation */
+function termsPage(kind: TermsKind, settings: Settings, date: Date, o: { acByOthers?: boolean; g99?: boolean }) {
+  const until = new Date(date.getTime() + settings.pdf.validityDays * 86_400_000);
+  return notesAndExclusions({ kind, validityDays: settings.pdf.validityDays, validUntil: longDate(until), ...o });
 }
 
 const approvals = (g99: boolean): [string, string] => [
@@ -190,7 +197,10 @@ function developerOne(
   const bySku = new Map(all.products.map((p) => [p.sku, p]));
   const t = result.totals;
   const houseTypes = result.houseTypes.filter((h) => h.plots > 0);
-  const inputs = houseTypes.map((h) => input.houseTypes.find((x) => x.id === h.id)!);
+  const inputs = houseTypes.map((h) => input.houseTypes.find((x) => x.id === h.id)!)
+    // AC works switched off for the quote: every house type is connected by others
+    .map((h) => (input.acWorks === false ? { ...h, acConnection: 'contractor' as const } : h));
+  const acByOthers = inputs.every((ht) => (ht.acConnection ?? 'contractor') === 'contractor');
 
   const rows: QuoteSection['rows'] = houseTypes.map((h, i) => {
     const ht = inputs[i];
@@ -249,14 +259,14 @@ function developerOne(
       ? [`${uniq(batteries.map(name)).join(' / ')} or equivalent`, `${uniq(batteries.map((b) => b.capacityKwh ?? 0)).join('/')} kWh capacity`]
       : ['Not included', ''],
     included: [
-      'PV equipment, mounting, DC cabling, isolators and generation meter',
+      'PV equipment, mounting, DC cabling, isolators, generation meter and a wired data cable for monitoring',
       `Installation, testing, commissioning and handover${mcs ? ', MCS certification' : ''}${ev ? (ev.ev.mode === 'included' ? `; EV charging: ${ev.summary}` : `; optional extra: EV charging (${ev.summary}), priced separately`) : ''}`,
     ],
     electrical: (() => {
       const kinds = uniq(inputs.map((ht) => ht.acConnection ?? 'contractor'));
       if (kinds.length === 1 && kinds[0] === 'new_board') return ['New fuse board (mini consumer unit) and AC connection by REX', 'For each unit, as priced'] as [string, string];
       if (kinds.length === 1 && kinds[0] === 'existing_board') return ['AC connection to the existing fuse board by REX', 'For each unit, as priced'] as [string, string];
-      if (kinds.length === 1) return ['AC connection by the main contractor at the AC isolator', 'Work beyond the AC isolator excluded unless itemised'] as [string, string];
+      if (acByOthers) return ['AC works by others: REX\'s work ends at the AC isolator next to each inverter', 'AC cable to the fuse board, connection and any board works by the client\'s electrician'] as [string, string];
       return ['AC connection by REX where priced; otherwise by the main contractor', 'See the cost summary for each house type'] as [string, string];
     })(),
     access: scaffold ? ['Scaffolding included as priced', 'Roof access by REX'] : ['Scaffolding / roof access provided by the client', ''],
@@ -299,9 +309,10 @@ function developerOne(
     }],
     notes: commonNotes(input.vatRate, settings, date, settings.pdf.developer.notes),
     terms: {
-      exclusions: 'None beyond the standard exclusions above.',
+      exclusions: acByOthers ? 'AC works from the AC isolator onwards (AC cable, connection and fuse board works) are by others.' : 'None. Only the items described in the Scope of Works and Cost Summary are included.',
       vat: vatBasis(input.vatRate),
       payment: paymentTerms(result.payments),
+      page: termsPage('developer', settings, date, { acByOthers, g99 }),
     },
   }, input);
 }
@@ -350,7 +361,7 @@ export function residentialPdfData(
           : ['Not included', 'Can be added later'],
         included: [
           'PV equipment, mounting, DC and AC cabling, isolators and generation meter',
-          'Installation, testing, commissioning, monitoring app and handover',
+          'Installation, testing, commissioning, monitoring app (wired data cable to the router) and handover',
           ...evScopeLine(r.ev),
         ] as [string, string],
         electrical: ['Connection to the existing consumer unit', extras.length ? `Also: ${extras.join(', ')}` : 'Consumer unit upgrades excluded unless itemised'],
@@ -447,9 +458,10 @@ export function residentialPdfData(
     comparison,
     notes: commonNotes(input.vatRate, settings, date, settings.pdf.residential.notes),
     terms: {
-      exclusions: extras.length ? `Additional works included: ${extras.join(', ')}.` : 'None beyond the standard exclusions above.',
+      exclusions: `${extras.length ? `Additional works included: ${extras.join(', ')}. ` : ''}No other departures: only the items described in the Scope of Works and Cost Summary are included.`,
       vat: vatBasis(input.vatRate),
       payment: paymentTerms(result.payments),
+      page: termsPage('residential', settings, date, {}),
     },
   }, input);
 }
@@ -500,7 +512,7 @@ export function commercialPdfData(
               : ['Not included', 'The system can be made battery-ready on request'],
           included: [
             'PV equipment, mounting, DC and AC cabling, protection and generation metering',
-            'Structural survey, installation, testing, commissioning, monitoring and handover',
+            'Structural survey, installation, testing, commissioning, monitoring (wired data cable) and handover',
             ...evScopeLine(r.ev),
           ] as [string, string],
           electrical: [
@@ -617,9 +629,10 @@ export function commercialPdfData(
     comparison,
     notes: commonNotes(input.vatRate, settings, date, settings.commercial.pdf.notes),
     terms: {
-      exclusions: 'None beyond the standard exclusions above.',
+      exclusions: 'None. Only the items described in the Scope of Works and Cost Summary are included.',
       vat: vatBasis(input.vatRate),
       payment: paymentTerms(payments),
+      page: termsPage('commercial', settings, date, { g99: true }),
     },
   }, input);
 }

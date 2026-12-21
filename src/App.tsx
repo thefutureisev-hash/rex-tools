@@ -12,6 +12,7 @@ import type { Catalog, ExtraInput, Product, Settings, HouseTypeInput, QuoteInput
 import { calculate, fetchCatalog, fetchSettings, IS_STATIC, uid, uploadPriceList, type User } from './api';
 import { HouseTypeCard } from './components/HouseTypeCard';
 import { developerPdfData, developerTextSummary } from '../shared/quoteDocs';
+import { acWorksOn } from '../shared/pricing';
 import { TextSummaryButton } from './components/TextSummaryButton';
 import { AdminPage } from './components/AdminPage';
 import { ConfirmButton } from './components/ConfirmButton';
@@ -236,6 +237,19 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
                 <input type="checkbox" checked={!!quote.estimate} onChange={(e) => setQuote((q) => ({ ...q, estimate: e.target.checked }))} />
                 {quote.estimate ? 'Estimate, no site visit yet: the quote says assumptions were made and the price may vary slightly' : 'Estimate, no site visit yet (tick to add this note; otherwise the quote is final, subject to DNO approval)'}
               </label>
+              <label className="toggle span2">
+                <input type="checkbox" checked={acWorksOn(quote)} onChange={(e) => {
+                  const on = e.target.checked;
+                  setQuote((q) => ({
+                    ...q, acWorks: on,
+                    // On: connect to the existing fuse board unless a house type says otherwise; off: by others at the isolator
+                    houseTypes: q.houseTypes.map((h) => ({ ...h, acConnection: on ? (h.acConnection && h.acConnection !== 'contractor' ? h.acConnection : 'existing_board') : 'contractor' })),
+                  }));
+                }} />
+                {acWorksOn(quote)
+                  ? 'AC works by REX: AC cable to the fuse board and connection (set the connection for each house type below)'
+                  : 'AC works off: REX stops at the AC isolator; AC cable, connection and board works by others (stated on the quote)'}
+              </label>
               <label className="span2">Satellite panel layout for the quote (optional image)
                 <input type="file" accept="image/png,image/jpeg" onChange={async (e) => {
                   const file = e.target.files?.[0];
@@ -251,6 +265,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
           {quote.houseTypes.map((h, i) => (
             <HouseTypeCard
               key={h.id}
+              acOff={!acWorksOn(quote)}
               value={h}
               used={usedProducts}
               settings={settings}

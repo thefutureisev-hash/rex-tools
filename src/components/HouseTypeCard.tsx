@@ -7,6 +7,8 @@ import type { AcConnection, HouseTypeInput, HouseTypeResult, Orientation, Produc
 import { num, supplierLabel } from '../api';
 
 interface Props {
+  /** AC works switched off for the quote: connected by others at the AC isolator */
+  acOff?: boolean;
   value: HouseTypeInput;
   products: Product[];
   result?: HouseTypeResult;
@@ -23,7 +25,7 @@ const stockLabel = (p: Product) =>
   p.stock === null ? '' : p.stock > 0 ? `, ${p.stock} in stock` : `, out of stock ${p.leadTimeDays}d`;
 const by = <T,>(f: (x: T) => number) => (a: T, b: T) => f(a) - f(b);
 
-export function HouseTypeCard({ value, products, result, onChange, onRemove, onDuplicate, used, settings }: Props) {
+export function HouseTypeCard({ value, products, result, onChange, onRemove, onDuplicate, used, settings, acOff }: Props) {
   const set = <K extends keyof HouseTypeInput>(k: K, v: HouseTypeInput[K]) => onChange({ ...value, [k]: v });
   const panels = products.filter((p) => p.category === 'panel').sort(by((p) => (p.watts ?? 0) * 1e4 + p.costPrice));
   const sup = supplierLabel(products);
@@ -132,8 +134,9 @@ export function HouseTypeCard({ value, products, result, onChange, onRemove, onD
         </label>
         {isCustomSku(value.batterySku) && <ManualFields kind="battery" custom={value.custom} onChange={(c) => set('custom', c)} />}
         <label className="span2">AC connection
-          <select value={value.acConnection ?? 'contractor'} onChange={(e) => set('acConnection', e.target.value as AcConnection)}>
-            <option value="contractor">By main contractor (at the AC isolator)</option>
+          <select value={acOff ? 'contractor' : value.acConnection ?? 'contractor'} disabled={acOff} title={acOff ? 'AC works are switched off for this quote' : undefined}
+            onChange={(e) => set('acConnection', e.target.value as AcConnection)}>
+            <option value="contractor">{acOff ? 'AC works off: by others from the AC isolator' : 'By main contractor (at the AC isolator)'}</option>
             <option value="existing_board">To existing fuse board by REX (+£100 single / £75 per unit)</option>
             <option value="new_board">New fuse board by REX (+£350 single / £250 per unit)</option>
           </select>

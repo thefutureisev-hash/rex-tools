@@ -150,8 +150,8 @@ describe('commercial pricing', () => {
     const pdf = await PDFDocument.load(await buildQuotePdf(data, {
       template: await tpl.save(), regular: await font('Regular'), medium: await font('Medium'), bold: await font('Bold'),
     }));
-    // cover, about, services, solar, 2 × (scope, layout, production, costing), comparison, notes, work
-    expect(pdf.getPageCount()).toBe(4 + 2 * 4 + 3);
+    // cover, about, services, solar, 2 × (scope, layout, production, costing), comparison, 2 notes pages, work
+    expect(pdf.getPageCount()).toBe(4 + 2 * 4 + 4);
   });
 });
 
@@ -321,8 +321,8 @@ describe('battery stacks: a master module, then cheaper slave modules', () => {
     const pdf = await PDFDocument.load(await buildQuotePdf(data, {
       template: await tpl.save(), regular: await font('Regular'), medium: await font('Medium'), bold: await font('Bold'),
     }));
-    // cover, about, services, solar, scope, production, costing (one page), notes, work
-    expect(pdf.getPageCount()).toBe(9);
+    // cover, about, services, solar, scope, production, costing (one page), 2 notes pages, work
+    expect(pdf.getPageCount()).toBe(10);
   });
 });
 

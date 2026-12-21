@@ -111,7 +111,11 @@ export interface QuotePdfData {
   /** Side-by-side summary after the options (several options only) */
   comparison?: { columns: string[]; rows: { label: string; values: string[]; strong?: boolean }[]; notes: string[] };
   notes: string[];
-  terms: { exclusions: string; vat: string; payment: string };
+  terms: {
+    exclusions: string; vat: string; payment: string;
+    /** The Notes & Exclusions page text (replaces the template's printed text) */
+    page?: import('./terms').TermsSection[];
+  };
 }
 
 export interface PdfAssets {
@@ -172,7 +176,8 @@ export async function buildQuotePdf(data: QuotePdfData, assets: PdfAssets): Prom
     await drawCosting(data, s, f, () => copy(P.costing));
   }
   if (data.comparison && data.comparison.columns.length) await drawComparison(data, data.comparison, f, () => copy(P.costing));
-  drawNotes(await copy(P.notes), data, f);
+  if (data.terms.page?.length) await drawTermsPages(data, data.terms.page, f, () => copy(P.notes));
+  else drawNotes(await copy(P.notes), data, f);
   await copy(P.work);
 
   return doc.save();
@@ -382,6 +387,56 @@ function drawNotes(page: PDFPage, d: QuotePdfData, f: Fonts) {
   const line2 = `VAT: ${d.terms.vat}   |   Payment terms: ${d.terms.payment}`;
   text(page, line1, 42, 665, 8.5, f.regular, C.navy, { max: 510 });
   text(page, line2, 42, 677, 8.5, f.regular, C.navy, { max: 510 });
+}
+
+/**
+ * The Notes & Exclusions pages: the template's printed text is covered and replaced with the
+ * quotation's own, flowing onto further pages as needed, with the project-specific box at the end.
+ */
+async function drawTermsPages(d: QuotePdfData, sections: import('./terms').TermsSection[], f: Fonts, newPage: () => Promise<PDFPage>) {
+  const X = 42, W = 511, TOP = 152, BOTTOM = 788;
+  const size = 7.6, lead = 9.6, hSize = 8.6;
+  const fresh = async () => {
+    const pg = await newPage();
+    // Cover the template's text (the title above stays)
+    pg.drawRectangle({ x: pg.getMediaBox().x, y: pageTop(pg) - 796, width: 570, height: 796 - 146, color: C.white });
+    return pg;
+  };
+  let page = await fresh();
+  let y = TOP;
+  const need = (h: number) => y + h > BOTTOM;
+  for (const sec of sections) {
+    const paras = sec.paragraphs.map((p) => wrap(p, f.regular, size, W));
+    // Keep a heading with at least its first three lines
+    if (need(hSize + 6 + Math.min(3, paras[0]?.length ?? 0) * lead)) { page = await fresh(); y = TOP; }
+    text(page, sec.heading, X, y, hSize, f.medium, C.navy);
+    y += hSize + 5;
+    for (const lines of paras) {
+      for (const l of lines) {
+        if (need(lead)) { page = await fresh(); y = TOP; }
+        text(page, l, X, y, size, f.regular, C.body);
+        y += lead;
+      }
+      y += 3;
+    }
+    y += 5;
+  }
+  // Project-specific box
+  const rows = [
+    ['PROJECT-SPECIFIC EXCLUSIONS / DEPARTURES', d.terms.exclusions],
+    ['VAT', d.terms.vat],
+    ['PAYMENT TERMS', d.terms.payment],
+  ].map(([h, v]) => ({ h, lines: wrap(v, f.regular, 8, W - 20) }));
+  const boxH = rows.reduce((t, x) => t + 10 + x.lines.length * 10 + 4, 0) + 12;
+  if (need(boxH + 4)) { page = await fresh(); y = TOP; }
+  roundRect(page, X, y, X + W, y + boxH, { fill: C.tint, border: C.border, r: 6 });
+  let yy = y + 8;
+  for (const x of rows) {
+    text(page, x.h, X + 10, yy, 6.5, f.medium, C.muted);
+    yy += 10;
+    for (const l of x.lines) { text(page, l, X + 10, yy, 8, f.regular, C.navy); yy += 10; }
+    yy += 4;
+  }
 }
 
 /** What the cost summary pages need from a section (EV quotes use them too) */
