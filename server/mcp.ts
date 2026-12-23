@@ -169,6 +169,8 @@ const houseType = z.object({
   phase: z.union([z.literal(1), z.literal(3)]).default(1),
   batterySku: z.string().max(120).optional(),
   inverterSku: z.string().max(120).optional(),
+  acConnection: z.enum(['existing_board', 'new_board', 'contractor']).optional()
+    .describe('AC connection for this house type when REX does the AC works: existing_board (default), new_board (new fuse board), or contractor (by others at the AC isolator)'),
   pricePerPlot: z.number().min(1).max(1_000_000).optional()
     .describe('A selling price per plot ex VAT for this house type the user has agreed (system, battery and scaffolding together), instead of the calculated price'),
   costOverrides: costOverrides.describe(`Our cost per plot for individual lines of this house type, only when the user gives one, by line key: ${COST_KEYS}. The system price per plot comes from REX's developer rates, so change it with pricePerPlot`),
@@ -246,6 +248,8 @@ const developer = z.object({
     newBoard: z.boolean().default(false),
     ...evCommercialJob,
   }).optional().describe('EV chargers for the site, costed like a commercial EV job (applies to every option)'),
+  acWorks: z.boolean().optional()
+    .describe('true (default): REX does the AC works, connecting each house type to its fuse board. false only when the user says the AC works are by others (REX stops at the AC isolator)'),
   discount: discount.optional(), hideDiscount, priceOverride,
   estimate, scopeNotes,
 });
@@ -444,10 +448,12 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
     batterySku: checkSku(products, h.batterySku, ['battery', 'bundle'], 'Battery'),
     inverterSku: checkSku(products, h.inverterSku, ['inverter'], 'Inverter'),
     dcCableMetres: 100, scaffoldPerPlot: 0, ...(h.option ? { option: h.option } : {}),
+    ...(h.acConnection ? { acConnection: h.acConnection } : {}),
     ...(h.pricePerPlot ? { pricePerPlot: h.pricePerPlot } : {}), ...(h.costOverrides ? { costOverrides: h.costOverrides } : {}),
   }));
   const input: QuoteInput = {
     projectType: 'developer', project: { ...d.project, reference: '' }, referenceAuto: true, houseTypes, extras: [],
+    acWorks: d.acWorks ?? true,
     discount: d.discount ?? NO_DISCOUNT, hideDiscount: d.hideDiscount, priceOverride: d.priceOverride ?? null,
     vatRate: 0, estimate: est(d.estimate), scopeNotes: d.scopeNotes ?? '',
     ev: d.ev ? { mode: d.ev.mode, phase: d.ev.phase, mounting: d.ev.mounting, newBoard: d.ev.newBoard, vatRate: null, ...buildEvJob(settings, d.ev) } : null,

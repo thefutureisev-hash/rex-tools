@@ -247,3 +247,14 @@ describe('AI connector: developer house types with their own prices and costs', 
     noInternals(s);
   });
 });
+
+describe('AI connector: developer AC works', () => {
+  const project = { clientName: 'Homes Ltd', contactName: '', siteName: 'Site', siteAddress: '' };
+  const ht = { name: 'Flat', plots: 3, panelCount: 4, roofType: 'flat' as const, orientation: 'E_W' as const, arrays: 1, phase: 1 as const };
+  it('has REX do the AC works unless told otherwise', () => {
+    const on = buildInput({ kind: 'developer', developer: { project, houseTypes: [ht], acWorks: true } } as never, catalog, settings);
+    expect((on.input as import('../shared/types').QuoteInput).acWorks).toBe(true);
+    const off = buildInput({ kind: 'developer', developer: { project, houseTypes: [ht], acWorks: false } } as never, catalog, settings);
+    expect((off.input as import('../shared/types').QuoteInput).acWorks).toBe(false);
+  });
+});

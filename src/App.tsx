@@ -59,6 +59,8 @@ const blankQuote = (): QuoteInput => ({
   extras: [],
   discount: { type: 'percent', value: 0 },
   vatRate: 0,
+  // AC works by REX unless switched off: each house type is connected to the existing board unless set
+  acWorks: true,
 });
 
 function loadDraft(): QuoteInput {
