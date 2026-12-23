@@ -184,7 +184,10 @@ export interface ResidentialOption {
   orientation?: Orientation | null;
   /** An inverter chosen from the price list for this option (unset: matched automatically) */
   inverterSku?: string | null;
+  /** This option's own discount (unset: the quote's discount) */
+  discount?: Discount | null;
 }
+export type Discount = { type: 'percent' | 'amount'; value: number };
 /** @deprecated the old name */
 export type BatteryOption = ResidentialOption;
 
@@ -206,8 +209,10 @@ export interface ResidentialArrangement {
    * inverter for Option A with the extra panels; unset keeps Option A's if it is big enough.
    */
   inverterSku?: string | null;
+  /** This option's own discount (unset: the quote's discount); for an addition, the discount on the extra */
+  discount?: Discount | null;
   /** This arrangement with other batteries */
-  batteryOptions?: { id: string; name?: string; batteryKwh: number; inverterSku?: string | null }[];
+  batteryOptions?: { id: string; name?: string; batteryKwh: number; inverterSku?: string | null; discount?: Discount | null }[];
 }
 
 /** Older quotes kept other panel arrangements among the battery options: move them to arrangements */
@@ -218,7 +223,7 @@ export function normaliseOptions<T extends ResidentialInput>(input: T): T {
     ...input,
     batteryOptions: (input.batteryOptions ?? []).filter((o) => !moved.includes(o)),
     arrangements: [...(input.arrangements ?? []), ...moved.map((o) => ({
-      id: o.id, name: o.name, panelSku: o.panelSku, panelCount: o.panelCount, orientation: o.orientation, batteryKwh: o.batteryKwh, inverterSku: o.inverterSku,
+      id: o.id, name: o.name, panelSku: o.panelSku, panelCount: o.panelCount, orientation: o.orientation, batteryKwh: o.batteryKwh, inverterSku: o.inverterSku, discount: o.discount,
     }))],
   };
 }
@@ -546,7 +551,7 @@ export function priceResidential(
     const a = optionArrangement(norm, o);
     const { panel: _p, ...noPanel } = customRest;
     const { options: _o, mainName: _m, ...r } = priceResidential({
-      ...norm, batteryKwh: Math.max(0, o.batteryKwh || 0), custom: o.panelSku && o.panelSku !== norm.panelSku ? noPanel : customRest,
+      ...norm, discount: o.discount ?? norm.discount, batteryKwh: Math.max(0, o.batteryKwh || 0), custom: o.panelSku && o.panelSku !== norm.panelSku ? noPanel : customRest,
       panelSku: a.panelSku, panelCount: a.panelCount, orientation: a.orientation, split: a.split,
       priceOverride: null, batteryOptions: [], arrangements: [], selfConsumptionPct: null, inverterSku: o.inverterSku || null,
     }, rawCatalog, settings);
@@ -587,7 +592,13 @@ export function priceResidential(
     const addGross = d(both.gross, gross);
     const addKwp = round2(((panel?.watts ?? 0) * extra) / 1000);
     const addCost = both.cost && cost ? d(both.cost.total, cost.total) : null;
-    const addNet = d(both.net, net);
+    // Its own discount (on the extra), or the quote's discount as it falls on Option A with the extra
+    const own = arr.discount;
+    const ownDisc = own ? round2(Math.min(addSub, own.type === 'percent' ? (addSub * own.value) / 100 : own.value)) : 0;
+    const addNet = own ? round2(addSub - ownDisc) : d(both.net, net);
+    const addVat = own ? round2((addNet * input.vatRate) / 100) : d(both.vat, vat);
+    const addGrossV = own ? round2(addNet + addVat) : addGross;
+    const solarVat = both.vatLines.find((v) => v.rate === input.vatRate) ?? { label: `VAT ${input.vatRate}%`, rate: input.vatRate, amount: 0 };
     return {
       ...both, id: arr.id, name: g, batteryKwh: 0, group: arr.id, groupName: g, first: true, relation: 'addition',
       panelSku: input.panelSku, panelCount: extra, orientation: facing, split: null, ownPanels: true,
@@ -598,10 +609,10 @@ export function priceResidential(
         { description: `Additional ${addKwp} kWp solar PV, ${extra} × ${panel?.watts ?? ''}W panels, added to ${groupA}`, amount: addSub },
         ...(upgradePrice > 0 ? [{ description: upgradeText, amount: 0, included: true }] : []),
       ],
-      subtotal: addSub, discount: d(both.discount, discount), net: addNet, vat: d(both.vat, vat),
-      vatLines: both.vatLines.map((v, k) => ({ ...v, amount: d(v.amount, vatLines[k]?.amount ?? 0) })),
-      gross: addGross, optional: [],
-      payments: schedule.map((p) => ({ ...p, amount: round2((addGross * p.pct) / 100) })),
+      subtotal: addSub, discount: own ? ownDisc : d(both.discount, discount), net: addNet, vat: addVat,
+      vatLines: own ? [{ ...solarVat, amount: addVat }] : both.vatLines.map((v, k) => ({ ...v, amount: d(v.amount, vatLines[k]?.amount ?? 0) })),
+      gross: addGrossV, optional: [],
+      payments: schedule.map((p) => ({ ...p, amount: round2((addGrossV * p.pct) / 100) })),
       cost: addCost != null ? {
         total: addCost,
         breakdown: upgradeCost > 0
@@ -619,15 +630,15 @@ export function priceResidential(
     };
   };
   const options: ResidentialOptionResult[] = [
-    ...(norm.batteryOptions ?? []).map((o) => variant({ id: o.id, batteryKwh: o.batteryKwh, inverterSku: o.inverterSku }, variantName(groupA, o.batteryKwh, true, o.name), 'main', groupA, false)),
+    ...(norm.batteryOptions ?? []).map((o) => variant({ id: o.id, batteryKwh: o.batteryKwh, inverterSku: o.inverterSku, discount: o.discount }, variantName(groupA, o.batteryKwh, true, o.name), 'main', groupA, false)),
     ...(norm.arrangements ?? []).flatMap((arr, i) => {
       const g = optionName(arr, i + 1);
       if (arr.relation === 'addition') return [addition(arr, g)];
       const many = (arr.batteryOptions ?? []).length > 0;
       const panels = { panelSku: arr.panelSku, panelCount: arr.panelCount, orientation: arr.orientation };
       return [
-        variant({ id: arr.id, batteryKwh: arr.batteryKwh, inverterSku: arr.inverterSku, ...panels }, variantName(g, arr.batteryKwh, many), arr.id, g, true),
-        ...(arr.batteryOptions ?? []).map((b) => variant({ id: b.id, batteryKwh: b.batteryKwh, inverterSku: b.inverterSku, ...panels }, variantName(g, b.batteryKwh, true, b.name), arr.id, g, false)),
+        variant({ id: arr.id, batteryKwh: arr.batteryKwh, inverterSku: arr.inverterSku, discount: arr.discount, ...panels }, variantName(g, arr.batteryKwh, many), arr.id, g, true),
+        ...(arr.batteryOptions ?? []).map((b) => variant({ id: b.id, batteryKwh: b.batteryKwh, inverterSku: b.inverterSku, discount: b.discount, ...panels }, variantName(g, b.batteryKwh, true, b.name), arr.id, g, false)),
       ];
     }),
   ];

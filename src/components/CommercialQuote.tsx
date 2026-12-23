@@ -2,6 +2,7 @@ import { findExtension } from '../../shared/batteries';
 import { SavingsDialog } from './SavingsDialog';
 import { DAYTIME_USE_DEFAULT } from '../../shared/savings';
 import { SearchSelect } from './SearchSelect';
+import { OptionDiscounts } from './OptionDiscounts';
 import { useDraftImages } from '../useDraftImages';
 import { PriceOverrideField } from './PriceOverrideField';
 import { makePriceLock } from '../../shared/types';
@@ -273,6 +274,13 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
                 </select>
               </div>
             </label>
+            <OptionDiscounts
+              main={q.discount} mainName={q.options[0]?.name || 'Option A'}
+              rows={q.options.slice(1).map((o) => ({
+                id: o.id, name: `${o.name}${o.relation === 'addition' ? ' (in addition)' : ''}`, discount: o.discount ?? null,
+                amount: result?.options.find((r) => r.id === o.id)?.discount,
+              }))}
+              onChange={(id, d) => setQ((x) => ({ ...x, options: x.options.map((o) => (o.id === id ? { ...o, discount: d } : o)) }))} />
             <label className="toggle span2">
               <input type="checkbox" checked={!!q.hideDiscount} onChange={(e) => set('hideDiscount', e.target.checked)} /> Hide the discount on the PDF (prices shown already reduced)
             </label>

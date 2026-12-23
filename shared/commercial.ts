@@ -106,6 +106,8 @@ export interface CommercialOptionInput {
   custom?: CustomProducts;
   /** A final price ex VAT typed in by hand: the lines are adjusted to add up to it, instead of a discount */
   priceOverride?: number | null;
+  /** This option's own discount (unset: the quote's discount) */
+  discount?: { type: 'percent' | 'amount'; value: number } | null;
   /**
    * An optional battery offered within this option (not in its total): priced as the battery plus the
    * step up from the option's inverter to a hybrid, and fitting. Only for options without a battery.
@@ -271,6 +273,7 @@ export function priceCommercialOption(
   const o = { ...raw, panelCount: effectivePanels(raw.panelCount) };
   const warnings: string[] = [];
   if (raw.panelCount < MIN_PANELS) warnings.push(`Minimum ${MIN_PANELS} panels; priced as ${MIN_PANELS}.`);
+  const disc = raw.discount ?? input.discount;
   const bySku = new Map(catalog.products.map((p) => [p.sku, p]));
   const battery = o.batterySku ? bySku.get(o.batterySku) ?? null : null;
   const batteryQty = battery && battery.category !== 'bundle' ? Math.max(1, Math.round(o.batteryQty || 1)) : battery ? 1 : 0;
@@ -357,7 +360,7 @@ export function priceCommercialOption(
     const ex = solarPrice + batteryPrice + (access?.price ?? 0) + extras.reduce((t, x) => t + (x.price || 0), 0);
     const exNet = o.priceOverride && o.priceOverride > 0
       ? o.priceOverride - (evIncluded?.subtotal ?? 0)
-      : ex - (input.discount.type === 'percent' ? (ex * input.discount.value) / 100 : input.discount.value);
+      : ex - (disc.type === 'percent' ? (ex * disc.value) / 100 : disc.value);
     ibgExNet = exNet;
     const contractValue = round2(Math.max(0, exNet) * (1 + input.vatRate / 100));
     const ibgSettings = s.ibg ?? IBG_DEFAULT;
@@ -384,7 +387,7 @@ export function priceCommercialOption(
   const solarSum = () => solarPrice + batteryPrice + (access?.price ?? 0) + extras.reduce((t, x) => t + (x.price || 0), 0) + ibgPrice;
   const sum = () => solarSum() + (evIncluded?.subtotal ?? 0);
   const discountOf = (sub: number) =>
-    round2(Math.min(sub, input.discount.type === 'percent' ? (sub * input.discount.value) / 100 : input.discount.value));
+    round2(Math.min(sub, disc.type === 'percent' ? (sub * disc.value) / 100 : disc.value));
 
   // Minimum profit after the safety net (£ floor, or a share of the price, whichever is more):
   // raise the solar price, quietly
@@ -396,7 +399,7 @@ export function priceCommercialOption(
     const floor = cost + contingency;
     const needNet = Math.max(floor + s.minProfit, floor / (1 - Math.min(90, s.minProfitPct || 0) / 100));
     if (netNow < needNet - 0.005) {
-      const pct = input.discount.type === 'percent' ? Math.min(99, input.discount.value) / 100 : 0;
+      const pct = disc.type === 'percent' ? Math.min(99, disc.value) / 100 : 0;
       topUp = roundUp((needNet - netNow) / (1 - pct), s.rounding);
       solarPrice += topUp;
       warnings.push(`Internal: below the minimum profit (£${s.minProfit.toLocaleString('en-GB')} or ${s.minProfitPct}% of the price) at the standard rate, so £${topUp.toLocaleString('en-GB')} has been added to the solar price.`);

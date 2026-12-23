@@ -388,3 +388,16 @@ describe('insurance-backed guarantee (domestic clients)', () => {
     expect(r.rows.find((x) => x.ibg)!.amount).toBe(330);
   });
 });
+
+describe('a discount for each option', () => {
+  it('uses the quote discount unless an option has its own', () => {
+    const q = quote([option(), option({ id: 'b', name: 'Option B', discount: { type: 'amount', value: 1000 } }), option({ id: 'c', name: 'Option C' })],
+      { discount: { type: 'percent', value: 5 } });
+    const r = priceCommercial(q, catalog, settings);
+    const [a, b, c] = r.options;
+    expect(a.discount).toBeCloseTo(a.subtotal * 0.05, 1);
+    expect(c.discount).toBeCloseTo(c.subtotal * 0.05, 1);
+    expect(b.discount).toBe(1000);
+    expect(b.net).toBeCloseTo(b.subtotal - 1000, 2);
+  });
+});

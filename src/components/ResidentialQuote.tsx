@@ -1,6 +1,7 @@
 import { SavingsDialog } from './SavingsDialog';
 import { DAYTIME_USE_DEFAULT } from '../../shared/savings';
 import { SearchSelect } from './SearchSelect';
+import { OptionDiscounts } from './OptionDiscounts';
 import { useDraftImages } from '../useDraftImages';
 import { PriceOverrideField } from './PriceOverrideField';
 import { makePriceLock } from '../../shared/types';
@@ -365,6 +366,10 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
                 </select>
               </div>
             </label>
+            <OptionDiscounts
+              main={q.discount} mainName={result?.mainName ?? optionName({ name: q.optionName }, 0)}
+              rows={(result?.options ?? []).map((o) => ({ id: o.id, name: o.relation === 'addition' ? `${o.name} (in addition)` : o.name, discount: findOptionDiscount(q, o.id), amount: o.discount }))}
+              onChange={(id, d) => setQ((x) => withOptionDiscount(x, id, d))} />
             <label className="toggle span2">
               <input type="checkbox" checked={!!q.hideDiscount} onChange={(e) => set('hideDiscount', e.target.checked)} /> Hide the discount on the PDF (prices shown already reduced)
             </label>
@@ -533,6 +538,26 @@ type Images = Record<string, Img | undefined>;
 const asImages = (v: Images | Img | null | undefined): Images => (!v ? {} : 'bytes' in v ? { layout: v as Img } : (v as Images));
 const readImage = async (file: File): Promise<Img> =>
   ({ bytes: new Uint8Array(await file.arrayBuffer()), type: file.type === 'image/png' ? 'png' : 'jpg', name: file.name });
+
+type Disc = { type: 'percent' | 'amount'; value: number };
+/** An option's own discount, wherever it sits: Option A's battery options, an arrangement, or an arrangement's battery options */
+function findOptionDiscount(q: ResidentialInput, id: string): Disc | null {
+  for (const o of q.batteryOptions ?? []) if (o.id === id) return o.discount ?? null;
+  for (const a of q.arrangements ?? []) {
+    if (a.id === id) return a.discount ?? null;
+    for (const b of a.batteryOptions ?? []) if (b.id === id) return b.discount ?? null;
+  }
+  return null;
+}
+function withOptionDiscount(q: ResidentialInput, id: string, discount: Disc | null): ResidentialInput {
+  return {
+    ...q,
+    batteryOptions: (q.batteryOptions ?? []).map((o) => (o.id === id ? { ...o, discount } : o)),
+    arrangements: (q.arrangements ?? []).map((a) => (a.id === id ? { ...a, discount } : {
+      ...a, batteryOptions: (a.batteryOptions ?? []).map((b) => (b.id === id ? { ...b, discount } : b)),
+    })),
+  };
+}
 
 type Bat = { id: string; name?: string; batteryKwh: number; inverterSku?: string | null };
 type PickInverter = (p: { value: string | null | undefined; onChange: (v: string | null) => void; kWp: number; hybrid: boolean; orientation?: Orientation | null; auto: string }) => ReactNode;
