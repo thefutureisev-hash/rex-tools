@@ -617,3 +617,17 @@ describe('a price per plot typed in for a house type', () => {
     expect(r.houseTypes[0].warnings.join(' ')).toMatch(/below the minimum/);
   });
 });
+
+describe('AC works on a developer quote', () => {
+  const sec = (q: QuoteInput) => developerPdfData(q, priceQuote(q, catalog, settings), settings, catalog).sections[0].scope!.rows;
+  it('connects house types to the existing board when AC works are on, and says so on the PDF', () => {
+    const q = quote([house(), house({ id: 'h2', name: 'Type B' })], { acWorks: true });
+    expect(sec(q).electrical[0]).toMatch(/existing fuse board by REX/);
+    const r = priceQuote(q, catalog, settings);
+    expect(r.houseTypes[0].lines.some((l) => l.key === 'ac-connection')).toBe(true);
+  });
+  it('says AC works are by others only when they are switched off', () => {
+    expect(sec(quote([house({ acConnection: 'new_board' })], { acWorks: false })).electrical[0]).toMatch(/AC works by others/);
+    expect(sec(quote([house({ acConnection: 'new_board' })], { acWorks: true })).electrical[0]).toMatch(/New fuse board/);
+  });
+});

@@ -295,6 +295,8 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
               const first = q.houseTypes[0];
               const h = newHouseType(q.houseTypes.length + 1, first?.panelSku && !isCustomSku(first.panelSku) ? first.panelSku : firstPanel);
               if (first && isCustomSku(first.panelSku) && first.custom?.panel) { h.panelSku = customSku(h.id, 'panel'); h.custom = { panel: { ...first.custom.panel } }; }
+              // With AC works on, a new house type is connected by REX like the first one (or to the existing board)
+              if (acWorksOn(q)) h.acConnection = first?.acConnection && first.acConnection !== 'contractor' ? first.acConnection : 'existing_board';
               return { ...q, houseTypes: [...q.houseTypes, h] };
             })}
           >+ Add house type</button>

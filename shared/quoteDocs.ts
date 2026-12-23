@@ -1,6 +1,6 @@
 import { stackLabel } from './batteries';
 import { productName, withCustom } from './custom';
-import { arrayYield, effectivePanels, optionKey, ORIENTATION_LABELS, ROOF_LABELS, splitLabel, type DirectionSplit } from './pricing';
+import { acConnectionOf, arrayYield, effectivePanels, optionKey, ORIENTATION_LABELS, ROOF_LABELS, splitLabel, type DirectionSplit } from './pricing';
 import type { QuotePdfData, QuoteSection, ScopeRow } from './quotePdf';
 import { notesAndExclusions, type TermsKind } from './terms';
 import type { CommercialInput, CommercialResult } from './commercial';
@@ -198,8 +198,8 @@ function developerOne(
   const t = result.totals;
   const houseTypes = result.houseTypes.filter((h) => h.plots > 0);
   const inputs = houseTypes.map((h) => input.houseTypes.find((x) => x.id === h.id)!)
-    // AC works switched off for the quote: every house type is connected by others
-    .map((h) => (input.acWorks === false ? { ...h, acConnection: 'contractor' as const } : h));
+    // As priced: AC works off = by others for every house type; on = existing board unless set
+    .map((h) => ({ ...h, acConnection: acConnectionOf(input, h) }));
   const acByOthers = inputs.every((ht) => (ht.acConnection ?? 'contractor') === 'contractor');
 
   const rows: QuoteSection['rows'] = houseTypes.map((h, i) => {
@@ -259,7 +259,9 @@ function developerOne(
       ? [`${uniq(batteries.map(name)).join(' / ')} or equivalent`, `${uniq(batteries.map((b) => b.capacityKwh ?? 0)).join('/')} kWh capacity`]
       : ['Not included', ''],
     included: [
-      'PV equipment, mounting, DC cabling, isolators, generation meter and a wired data cable for monitoring',
+      acByOthers
+        ? 'PV equipment, mounting, DC cabling, isolators, generation meter and a wired data cable for monitoring'
+        : 'PV equipment, mounting, DC and AC cabling, isolators, generation meter and a wired data cable for monitoring',
       `Installation, testing, commissioning and handover${mcs ? ', MCS certification' : ''}${ev ? (ev.ev.mode === 'included' ? `; EV charging: ${ev.summary}` : `; optional extra: EV charging (${ev.summary}), priced separately`) : ''}`,
     ],
     electrical: (() => {

@@ -1,6 +1,7 @@
 import { customWarnings, productName, withCustom } from './custom';
 import { priceEvCommercial } from './evCommercial';
 import type {
+  AcConnection,
   AvailabilityRow,
   DeveloperEvResult,
   RoofType,
@@ -464,6 +465,13 @@ export function priceDeveloperEv(input: QuoteInput, settings: Settings): Develop
 }
 
 /** Whether REX does any AC works on a developer quote (the switch, or else any house type connected by REX) */
+/**
+ * Each house type's AC connection as quoted: AC works off = by others at the AC isolator for every
+ * house type; AC works on = to the existing fuse board unless a house type says otherwise
+ */
+export const acConnectionOf = (q: Pick<QuoteInput, 'acWorks'>, h: Pick<HouseTypeInput, 'acConnection'>): AcConnection =>
+  q.acWorks === false ? 'contractor' : h.acConnection ?? (q.acWorks ? 'existing_board' : 'contractor');
+
 export const acWorksOn = (q: Pick<QuoteInput, 'acWorks' | 'houseTypes'>) =>
   q.acWorks ?? q.houseTypes.some((h) => (h.acConnection ?? 'contractor') !== 'contractor');
 
@@ -471,8 +479,8 @@ function priceOne(rawInput: QuoteInput, rawCatalog: Catalog, settings: Settings)
   const catalog = withCustom(rawCatalog, rawInput.houseTypes.map((h) => ({ id: h.id, custom: h.custom, phase: h.phase })));
   const input: QuoteInput = { ...rawInput, houseTypes: rawInput.houseTypes.map((h) => ({
     ...h, panelCount: effectivePanels(h.panelCount),
-    // AC works switched off: connected by others at the AC isolator
-    ...(rawInput.acWorks === false ? { acConnection: 'contractor' as const } : {}),
+    // AC works off: connected by others at the AC isolator; on: to the existing board unless set
+    acConnection: acConnectionOf(rawInput, h),
   })) };
   const plots = input.houseTypes.reduce((s, h) => s + Math.max(0, h.plots), 0);
   const labourDiscountPct = input.labourDiscountPct ?? multiPlotDiscount(plots, settings);

@@ -139,7 +139,7 @@ export function HouseTypeCard({ value, products, result, onChange, onRemove, onD
         </label>
         {isCustomSku(value.batterySku) && <ManualFields kind="battery" custom={value.custom} onChange={(c) => set('custom', c)} />}
         <label className="span2">AC connection
-          <select value={acOff ? 'contractor' : value.acConnection ?? 'contractor'} disabled={acOff} title={acOff ? 'AC works are switched off for this quote' : undefined}
+          <select value={acOff ? 'contractor' : value.acConnection ?? 'existing_board'} disabled={acOff} title={acOff ? 'AC works are switched off for this quote' : undefined}
             onChange={(e) => set('acConnection', e.target.value as AcConnection)}>
             <option value="contractor">{acOff ? 'AC works off: by others from the AC isolator' : 'By main contractor (at the AC isolator)'}</option>
             <option value="existing_board">To existing fuse board by REX (+£100 single / £75 per unit)</option>
