@@ -587,8 +587,9 @@ export function priceResidential(
       kWp: addKwp, annualKwh: d(both.annualKwh, annualKwh),
       inverter: upgraded ? upInv : null, inverterName: upgraded ? both.inverterName : null, inverterChosen: upgraded && !!arr.inverterSku,
       lines: [
-        { description: `Additional ${addKwp} kWp solar PV, ${extra} × ${panel?.watts ?? ''}W panels, added to ${groupA}`, amount: d(addSub, upgradePrice) },
-        ...(upgradePrice > 0 ? [{ description: upgradeText, amount: upgradePrice }] : []),
+        // The bigger inverter is in the addition's price, listed as included (its own price is not shown)
+        { description: `Additional ${addKwp} kWp solar PV, ${extra} × ${panel?.watts ?? ''}W panels, added to ${groupA}`, amount: addSub },
+        ...(upgradePrice > 0 ? [{ description: upgradeText, amount: 0, included: true }] : []),
       ],
       subtotal: addSub, discount: d(both.discount, discount), net: addNet, vat: d(both.vat, vat),
       vatLines: both.vatLines.map((v, k) => ({ ...v, amount: d(v.amount, vatLines[k]?.amount ?? 0) })),

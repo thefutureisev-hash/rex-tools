@@ -254,7 +254,7 @@ describe('panel arrangement options', () => {
     expect(g.gross).toBeGreaterThan(0);
     expect(g.lines).toEqual([
       expect.objectContaining({ description: expect.stringMatching(/^Additional 1\.8 kWp solar PV, 4 × 450W panels/) }),
-      expect.objectContaining({ description: expect.stringMatching(/^Inverter upgrade to 5 kW /), amount: up }),
+      expect.objectContaining({ description: expect.stringMatching(/^Inverter upgrade to 5 kW /), amount: 0, included: true }),
     ]);
     expect(g.cost!.total).toBeCloseTo(both.cost!.total - r.cost!.total, 2);
     const d = residentialPdfData(q, r, settings, catalog);
@@ -365,9 +365,10 @@ describe('inverters for each option', () => {
     const g = r.options[0];
     expect(g.inverter).not.toBeNull();
     expect(g.inverter!.sku).not.toBe(small.sku);
-    const up = g.lines.find((l) => /^Inverter upgrade/.test(l.description))!;
-    expect(up.amount).toBe(Math.round((g.inverter!.costPrice - small.costPrice) * (1 + settings.markup.inverter / 100) * 100) / 100);
-    expect(Math.round(g.lines.reduce((t, l) => t + l.amount, 0) * 100) / 100).toBe(g.subtotal);
+    // The upgrade is listed as included: its price is in the addition's line, not shown on its own
+    expect(g.lines.find((l) => /^Inverter upgrade/.test(l.description))).toMatchObject({ amount: 0, included: true });
+    const up = { amount: Math.round((g.inverter!.costPrice - small.costPrice) * (1 + settings.markup.inverter / 100) * 100) / 100 };
+    expect(g.lines[0].amount).toBe(g.subtotal);
     expect(g.cost!.breakdown.find((l) => l.key === 'addition-inverter')!.amount).toBe(Math.round((g.inverter!.costPrice - small.costPrice) * 100) / 100);
     expect(g.warnings.join(' ')).toMatch(/too small with the extra panels/);
     // Without the upgrade, the addition costs less

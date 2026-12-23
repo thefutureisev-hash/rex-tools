@@ -638,7 +638,7 @@ function ArrangementCard({ a, index, q, setQ, result, panels, sup, image, setIma
               ? `Automatic (${mainName}'s if big enough${first?.inverter ? `; needs ${first.inverter.acKw} kW` : ''})`
               : `Automatic (${first?.inverter?.acKw ? `${first.inverter.acKw} kW hybrid` : first?.inverterName ?? 'sized to the array'})`,
           })}
-          {add && first && first.lines.length > 1 && <span className="small muted">Includes {first.lines[1].description.toLowerCase()}: {money(first.lines[1].amount)} ex VAT</span>}
+          {add && first && first.lines.length > 1 && <span className="small muted">Includes {first.lines[1].description.toLowerCase()} (shown as included on the quote)</span>}
         </label>
         <label>{add ? `Adds to ${mainName}` : 'Total'}<input value={first ? `${add ? '+ ' : ''}${money(first.gross)}` : ''} readOnly tabIndex={-1} /></label>
         {add && <p className="span2 small muted">Same panel as {mainName}, on another roof face. Priced as {mainName} with these panels added, less {mainName} on its own, plus any bigger inverter the extra panels need; it goes with whichever battery option is chosen.</p>}
