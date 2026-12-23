@@ -1,6 +1,6 @@
 import { type CustomProducts, customSku, customWarnings, productName, withCustom } from './custom';
 import { optionalExtra, priceEvAddOn, splitVat, type EvAddOn, type EvAddOnResult } from './ev';
-import { arrayYield, effectivePanels, inverterFits, MIN_PANELS, priceQuote, round2, scaleLinesTo, type DirectionSplit } from './pricing';
+import { arrayYield, dcCableReels, effectivePanels, inverterFits, MIN_PANELS, priceQuote, round2, scaleLinesTo, type DirectionSplit } from './pricing';
 import { DAYTIME_USE_DEFAULT, estimateSavings, type Savings } from './savings';
 import type { Catalog, Orientation, PaymentStage, Product, Settings } from './types';
 
@@ -134,6 +134,8 @@ export interface ResidentialInput {
   custom?: CustomProducts;
   /** An inverter chosen from the price list for Option A (unset: matched automatically) */
   inverterSku?: string | null;
+  /** DC cable needed, metres (unset: the standard allowance); bought in 100 m reels. More than the standard adds to the price */
+  dcCableMetres?: number | null;
   /** Payment stages for this quote; null = the default residential schedule */
   paymentSchedule?: PaymentStage[] | null;
   /** Name of Option A, the panel arrangement above (default "Option A") */
@@ -395,6 +397,11 @@ export function priceResidential(
   // those are listed underneath without a price.
   let lines: ResidentialLine[] = [];
   const bundled: ResidentialLine[] = [];
+  // DC cable typed in: extra reels over the standard allowance go into the solar price (cost plus the electrical markup)
+  const dcTyped = input.dcCableMetres && input.dcCableMetres > 0 ? Math.round(input.dcCableMetres) : null;
+  const autoReels = dcCableReels(input.panelCount, s.cost.dcCableMetres, settings);
+  const extraReels = dcTyped ? Math.max(0, Math.ceil(dcTyped / 100) - autoReels) : 0;
+  const cablePrice = round2(extraReels * settings.electrical.dcCablePer100m * (1 + (settings.markup.electrical ?? 0) / 100));
   let bundledPrice = 0;
   if (input.batteryKwh > 0) {
     bundledPrice += round2((input.batteryKwh / 5) * system.batteryPer5kWh);
@@ -409,7 +416,7 @@ export function priceResidential(
     lines.push({
       description: `${kWp} kWp solar PV, ${input.panelCount} × ${panel?.watts ?? ''}W panels, ${roofLabel(input)}${system.solarUplift ? `, ${system.label}` : ''}`,
       // Scaffolding not needed: taken off the solar price itself, not shown to the client as a deduction
-      amount: round2(solarPrice(kWp, input.roof, s, system.solarUplift, flatShare(input)) - (input.scaffoldNeeded ? 0 : s.scaffoldDeduction) + bundledPrice),
+      amount: round2(solarPrice(kWp, input.roof, s, system.solarUplift, flatShare(input)) - (input.scaffoldNeeded ? 0 : s.scaffoldDeduction) + bundledPrice + cablePrice),
     });
     lines.push(...bundled);
   } else if (bundledPrice) {
@@ -473,7 +480,7 @@ export function priceResidential(
       houseTypes: [{
         id: 'r', name: '', plots: 1, panelSku: input.panelSku, panelCount,
         roofType, orientation: ori, arrays: ori === 'E_W' && roofType !== 'flat' ? 2 : 1, phase: 1,
-        batterySku: null, inverterSku: input.custom?.inverter ? customSku('r', 'inverter') : hybrid?.sku ?? null, dcCableMetres: s.cost.dcCableMetres,
+        batterySku: null, inverterSku: input.custom?.inverter ? customSku('r', 'inverter') : hybrid?.sku ?? null, dcCableMetres: dcTyped ?? s.cost.dcCableMetres, dcCableExact: !!dcTyped,
         scaffoldPerPlot: input.scaffoldNeeded ? s.cost.scaffold : 0, custom: input.custom,
       }],
       extras: [], discount: { type: 'percent', value: 0 }, vatRate: 0, labourDiscountPct: 0,

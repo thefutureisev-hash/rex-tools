@@ -67,6 +67,8 @@ export interface HouseTypeInput {
   inverterSku: string | null;
   /** Estimated DC cable per plot, metres */
   dcCableMetres: number;
+  /** Use dcCableMetres as the length (in whole reels) even when it is less than the per-panel allowance */
+  dcCableExact?: boolean;
   /** Scaffolding / access cost per plot, our cost (0 when not needed) */
   scaffoldPerPlot: number;
   /** Who does the AC connection; default: the main contractor */

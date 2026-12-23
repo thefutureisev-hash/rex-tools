@@ -69,6 +69,7 @@ const residential = z.object({
   roof: z.enum(['pitched', 'flat', 'mixed']).default('pitched').describe('mixed: some panels on a pitched roof and some on a flat roof (give flatPanels)'),
   flatPanels: z.number().int().min(0).max(100).optional().describe('Mixed roof: how many of the panels are on the flat roof'),
   flatOrientation: z.enum(['S', 'E_W']).optional().describe('Mixed roof: flat-roof panels facing south (default) or east/west'),
+  dcCableMetres: z.number().int().min(10).max(2000).optional().describe('DC cable needed in metres, only if the design or survey gives it; leave out for the standard allowance'),
   orientation: orientation.optional(),
   batteryKwh: z.number().min(0).max(100).default(0).describe('Battery size in kWh; 0 for none'),
   systemTypeId: z.string().max(40).optional().describe('Battery system family; leave out for the standard one'),
@@ -303,7 +304,7 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
     const input: ResidentialInput = {
       client: r.client, reference: '', referenceAuto: true,
       panelSku: checkSku(products, r.panelSku, ['panel'], 'Panel') ?? defaultPanel(products),
-      panelCount: r.panelCount, roof: r.roof, flatPanels: r.roof === 'mixed' ? r.flatPanels ?? null : null, flatOrientation: r.roof === 'mixed' ? r.flatOrientation ?? null : null, orientation: r.orientation ?? 'S', systemTypeId: r.systemTypeId ?? types[0]?.id ?? 'standard',
+      panelCount: r.panelCount, roof: r.roof, flatPanels: r.roof === 'mixed' ? r.flatPanels ?? null : null, flatOrientation: r.roof === 'mixed' ? r.flatOrientation ?? null : null, dcCableMetres: r.dcCableMetres ?? null, orientation: r.orientation ?? 'S', systemTypeId: r.systemTypeId ?? types[0]?.id ?? 'standard',
       batteryKwh: r.batteryKwh, scaffoldNeeded: r.scaffoldNeeded,
       inverterSku: checkSku(products, r.inverterSku, ['inverter'], 'Inverter'),
       extras: (r.extras ?? []).map((e) => ({ id: uid(), description: e.description, price: 0 })),

@@ -13,7 +13,7 @@ import { ScopeNotes } from './ScopeNotes';
 import { EvAddOnCard, evOverride } from './EvAddOnCard';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { normaliseOptions, OPTION_LETTERS, optionName, variantName, type ResidentialArrangement, type ResidentialOptionResult, RESIDENTIAL_SAVINGS, solarPrice, withRoofDefaults, type ResidentialInput, type ResidentialResult, type ResidentialSettings } from '../../shared/residential';
-import { ORIENTATION_LABELS } from '../../shared/pricing';
+import { dcCableReels, ORIENTATION_LABELS } from '../../shared/pricing';
 import { residentialPdfData, residentialTextSummary } from '../../shared/quoteDocs';
 import { TextSummaryButton } from './TextSummaryButton';
 import type { Catalog, Orientation, Product, Settings } from '../../shared/types';
@@ -195,6 +195,12 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
                 </label>
               </>
             )}
+            <label title="Bought in 100 m reels. More than the standard allowance adds the extra reels to the price (cost plus markup); blank uses the standard">DC cable (m)
+              <input type="number" min={10} step={10} value={q.dcCableMetres ?? ''}
+                placeholder={settings ? `Standard (${dcCableReels(q.panelCount, settings.residential.cost.dcCableMetres, settings) * 100} m)` : 'Standard'}
+                onChange={(e) => set('dcCableMetres', e.target.value === '' ? null : Math.max(0, +e.target.value))} />
+              {q.dcCableMetres ? <span className="small muted">{Math.ceil(q.dcCableMetres / 100)} × 100 m reel{Math.ceil(q.dcCableMetres / 100) === 1 ? '' : 's'}</span> : null}
+            </label>
             <label>Scaffolding
               <div className="seg">
                 <button type="button" className={q.scaffoldNeeded ? 'on' : ''} onClick={() => set('scaffoldNeeded', true)}>Needed</button>

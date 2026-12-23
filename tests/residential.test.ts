@@ -388,6 +388,23 @@ describe('inverters for each option', () => {
   });
 });
 
+describe('DC cable length', () => {
+  it('costs the cable typed in, in whole reels, and adds reels over the standard to the price', () => {
+    const base = priceResidential(input({ panelCount: 10 }), catalog, settings);
+    const longer = priceResidential(input({ panelCount: 10, dcCableMetres: 250 }), catalog, settings);
+    const cable = (r: typeof base) => r.cost!.breakdown.find((l) => l.key === 'dc-cable')!;
+    expect(cable(longer).description).toBe('DC solar cable – 250 m, 3 × 100 m reels');
+    const autoReels = Math.round(cable(base).amount / settings.electrical.dcCablePer100m);
+    const extra = 3 - autoReels;
+    expect(cable(longer).amount).toBe(3 * settings.electrical.dcCablePer100m);
+    expect(longer.lines[0].amount - base.lines[0].amount).toBeCloseTo(extra * settings.electrical.dcCablePer100m * (1 + settings.markup.electrical / 100), 2);
+    // Less than the standard: costed as typed, price unchanged
+    const shorter = priceResidential(input({ panelCount: 20, dcCableMetres: 80 }), catalog, settings);
+    expect(cable(shorter).description).toBe('DC solar cable – 80 m, 1 × 100 m reel');
+    expect(shorter.lines[0].amount).toBe(priceResidential(input({ panelCount: 20 }), catalog, settings).lines[0].amount);
+  });
+});
+
 describe('mixed pitched and flat roofs', () => {
   it('puts the flat-roof uplift on the flat share and mounts each part on its own roof', () => {
     const pitched = priceResidential(input({ panelCount: 12, roof: 'pitched' }), catalog, settings);

@@ -285,8 +285,9 @@ export function priceHouseType(
   // Electrical (to the AC isolator; anything further is entered as an extra)
   if (ht.panelCount > 0) {
     // DC cable, bought in whole 100 m reels: one reel per so many panels, or the run typed in if longer
-    const reels = dcCableReels(ht.panelCount, ht.dcCableMetres, settings);
-    if (reels > 0) lines.push(line(settings, 'electrical', `DC solar cable – ${reels} × 100 m reel${reels === 1 ? '' : 's'}`, reels, settings.electrical.dcCablePer100m, undefined, 'dc-cable'));
+    const exact = ht.dcCableExact && ht.dcCableMetres > 0;
+    const reels = exact ? Math.ceil(ht.dcCableMetres / 100) : dcCableReels(ht.panelCount, ht.dcCableMetres, settings);
+    if (reels > 0) lines.push(line(settings, 'electrical', `DC solar cable – ${exact ? `${ht.dcCableMetres} m, ` : ''}${reels} × 100 m reel${reels === 1 ? '' : 's'}`, reels, settings.electrical.dcCablePer100m, undefined, 'dc-cable'));
     lines.push(line(settings, 'electrical', 'DC isolator, generation meter, AC isolator & cabling', 1, settings.electrical.fixedPerPlot, undefined, 'electrical'));
   }
 
