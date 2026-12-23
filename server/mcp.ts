@@ -6,11 +6,11 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import * as z from 'zod';
 import { priceCommercial, type CommercialInput, type CommercialOptionInput } from '../shared/commercial';
-import { priceQuote } from '../shared/pricing';
+import { lineKey, priceQuote } from '../shared/pricing';
 import { withRoofDefaults, priceResidential, type ResidentialInput } from '../shared/residential';
 import { priceEv, priceEvOptions, type EvAddOn, type EvInput } from '../shared/ev';
 import { priceEvCommercial, priceEvCommercialOptions, type EvCommercialInput, type EvCommercialOption } from '../shared/evCommercial';
-import type { Catalog, HouseTypeInput, Product, QuoteInput, Settings } from '../shared/types';
+import type { Catalog, HouseTypeInput, Line, Product, QuoteInput, Settings } from '../shared/types';
 import type { PublicUser } from './auth';
 import { baseUrl, bearerUser, resourceMetadataUrl, type Grant } from './oauth';
 import type { SavedQuote } from './quotes';
@@ -40,7 +40,7 @@ Use it to turn project information (drawings, roof plans, design reports such as
   - "ev-commercial": EV chargers only, for a business site. Give the chargers and the quantities of materials, labour days and groundworks; REX's reviewer sets any costs not in the price list, so the price is provisional.
 - Use search_products to find SKUs: panels, inverters, batteries, bundles, EV chargers (category "ev_charger") and EV installation materials (category "ev_material"). Leave a SKU out to let the quote builder choose (it picks a sensible panel and inverter).
 - Use price_draft to check the result before saving, then create_draft_quote. Only fill in what the project information supports; put assumptions and anything uncertain in notesForReviewer.
-- Never invent client contact details. Prices come from REX's pricing rules. Only when the user tells you to (or the project information states an agreed price) set a discount ("discount", or per option), a final price ex VAT ("priceOverride", which replaces the calculated price and any discount) or the price of an extra; never invent one, and say what you set in notesForReviewer.
+- Never invent client contact details. Prices come from REX's pricing rules. Only when the user tells you to (or the project information states an agreed price) set a discount ("discount", or per option), a final price ex VAT ("priceOverride", which replaces the calculated price and any discount), a price per plot for a developer house type ("pricePerPlot"), our cost for individual lines ("costOverrides", by line key) or the price of an extra; never invent one, and say what you set in notesForReviewer.
 - Drafts are not sent to anyone. A person reviews, edits and issues the quote.`;
 
 // ---------- input schemas (a simplified version of the quote builder's form) ----------
@@ -61,6 +61,10 @@ const priceOverride = z.number().min(1).max(100_000_000).optional()
 const batteryOption = z.union([z.number().min(0).max(100), z.object({ batteryKwh: z.number().min(0).max(100), discount: discount.optional() })]);
 const bk = (b: number | { batteryKwh: number }) => (typeof b === 'number' ? b : b.batteryKwh);
 const bd = (b: number | { discount?: { type: 'percent' | 'amount'; value: number } }) => (typeof b === 'number' ? undefined : b.discount);
+
+const COST_KEYS = 'panels, inverter, battery, mounting, arrays (extra arrays), ballast, dc-cable, electrical, labour, battery-install, access, ac-connection';
+const costOverrides = z.record(z.string().max(80), z.number().min(0).max(10_000_000)).optional()
+  .describe(`Our cost for individual lines, only when the user gives one, by line key: ${COST_KEYS}. Replaces REX's standard cost for that line; priced lines are re-priced at REX's markup. A key that does not apply is reported in warnings`);
 
 const evChargerId = z.string().max(120).describe('EV charger id from search_products (category ev_charger)');
 const evAddOn = z.object({
@@ -125,6 +129,7 @@ const commercialOption = z.object({
   relation: z.enum(['alternative', 'addition']).optional().describe('After the first option: an alternative to it (default) or an addition to it'),
   discount: discount.optional().describe('This option\'s own discount; leave out to use the quote\'s discount'),
   priceOverride: priceOverride.describe('A final price ex VAT for this option the user has agreed'),
+  costOverrides,
   extras: z.array(z.object({ description: z.string().max(200), price: z.number().min(0).max(10_000_000).optional().describe('Price ex VAT if the user gives one; leave out for REX to price') })).max(10).optional()
     .describe('Extra works on this option'),
 });
@@ -161,6 +166,9 @@ const houseType = z.object({
   phase: z.union([z.literal(1), z.literal(3)]).default(1),
   batterySku: z.string().max(120).optional(),
   inverterSku: z.string().max(120).optional(),
+  pricePerPlot: z.number().min(1).max(1_000_000).optional()
+    .describe('A selling price per plot ex VAT for this house type the user has agreed (system, battery and scaffolding together), instead of the calculated price'),
+  costOverrides: costOverrides.describe(`Our cost per plot for individual lines of this house type, only when the user gives one, by line key: ${COST_KEYS}. The system price per plot comes from REX's developer rates, so change it with pricePerPlot`),
   option: z.enum(['A', 'B', 'C', 'D', 'E', 'F']).optional()
     .describe('Option letter (default A). House types with the same letter are added together; different letters are alternatives the client chooses between, each with its own total.'),
 });
@@ -375,6 +383,7 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
         ...(i > 0 && o.relation ? { relation: o.relation } : {}),
         ...(i > 0 && o.discount ? { discount: o.discount } : {}),
         ...(o.priceOverride ? { priceOverride: o.priceOverride } : {}),
+        ...(o.costOverrides ? { costOverrides: o.costOverrides } : {}),
       };
     });
     const input: CommercialInput = {
@@ -431,6 +440,7 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
     batterySku: checkSku(products, h.batterySku, ['battery', 'bundle'], 'Battery'),
     inverterSku: checkSku(products, h.inverterSku, ['inverter'], 'Inverter'),
     dcCableMetres: 100, scaffoldPerPlot: 0, ...(h.option ? { option: h.option } : {}),
+    ...(h.pricePerPlot ? { pricePerPlot: h.pricePerPlot } : {}), ...(h.costOverrides ? { costOverrides: h.costOverrides } : {}),
   }));
   const input: QuoteInput = {
     projectType: 'developer', project: { ...d.project, reference: '' }, referenceAuto: true, houseTypes, extras: [],
@@ -450,6 +460,14 @@ const clean = (w: string[]) => {
   return w.some((x) => /below the minimum|minimum profit/i.test(x)) ? [...out, BELOW_MIN] : out;
 };
 const r0 = (n: number) => Math.round(n);
+
+/** Cost line keys given that match no line (only the keys and line names, no amounts) */
+function unknownKeys(ov: Record<string, number> | undefined, lines: Line[]): string[] {
+  if (!ov) return [];
+  const keys = new Set(lines.map(lineKey));
+  const bad = Object.keys(ov).filter((k) => !keys.has(k));
+  return bad.length ? [`Line key ${bad.map((k) => `"${k}"`).join(', ')} not found; keys here: ${[...keys].map((k) => `"${k}"`).join(', ')}.`] : [];
+}
 
 export function summarise(kind: Kind, input: unknown, catalog: Catalog, settings: Settings) {
   const name = (sku: string | null | undefined) => (sku ? catalog.products.find((p) => p.sku === sku)?.name ?? sku : null);
@@ -486,6 +504,7 @@ export function summarise(kind: Kind, input: unknown, catalog: Catalog, settings
           inverter: o.inverter?.name ?? null, battery: o.battery ? `${o.batteryQty} × ${o.battery.name}` : null,
           annualKwh: r0(o.savings.annualKwh), annualSaving: r0(o.savings.annualSaving), paybackYears: o.savings.paybackYears,
           rows: o.rows.map((x) => ({ description: x.description, amount: x.amount })),
+          lineKeyWarnings: unknownKeys(i.options.find((x) => x.id === o.id)?.costOverrides, o.costLines),
           discount: o.discount || undefined, net: o.net, vat: o.vat, total: o.gross,
           optionalExtras: o.optional.map((x) => ({ description: x.description, total: x.total })), warnings: clean(o.warnings),
         })),
@@ -531,7 +550,8 @@ export function summarise(kind: Kind, input: unknown, catalog: Catalog, settings
     summary: {
       houseTypes: r.houseTypes.map((h, n) => ({
         name: h.name, plots: h.plots, kWp: h.kWp, panel: name(i.houseTypes[n]?.panelSku), inverter: h.inverter?.name ?? null,
-        annualKwhPerPlot: r0(h.annualKwhPerPlot), pricePerPlot: h.sellPerPlot, price: h.sellTotal, warnings: clean(h.warnings),
+        annualKwhPerPlot: r0(h.annualKwhPerPlot), pricePerPlot: h.sellPerPlot, price: h.sellTotal,
+        warnings: [...clean(h.warnings), ...unknownKeys(i.houseTypes.find((x) => x.id === h.id)?.costOverrides, h.lines)],
       })),
       plots: r.totals.plots, kWp: r.totals.kWp, net: r.totals.net, vat: r.totals.vat, total: r.totals.gross,
       ...(r.ev ? {

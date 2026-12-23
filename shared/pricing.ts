@@ -356,8 +356,9 @@ export function priceHouseType(
   }
 
   const costPerPlot = round2(lines.reduce((s, l) => s + l.cost, 0));
+  const fixedPrice = ht.pricePerPlot && ht.pricePerPlot > 0 && ht.panelCount > 0 ? ht.pricePerPlot : null;
   // Minimum profit per unit (after the safety net): raise the unit price if this house type falls short
-  if (dp?.minUnitProfit && ht.panelCount > 0) {
+  if (!fixedPrice && dp?.minUnitProfit && ht.panelCount > 0) {
     const pkg = lines.find((l) => l.category === 'package')!;
     const sell = lines.reduce((t, l) => t + l.sell, 0);
     const profit = sell - costPerPlot * (1 + (dp.contingencyPct ?? 0) / 100);
@@ -365,6 +366,25 @@ export function priceHouseType(
       const roundTo = dp.topUpRounding || 1;
       unitTopUp = Math.ceil((dp.minUnitProfit - profit) / roundTo) * roundTo;
       pkg.sell = round2(pkg.sell + unitTopUp);
+    }
+  }
+  // A price per plot typed in: the system package takes up the difference from the other priced lines
+  if (fixedPrice) {
+    let pkg = lines.find((l) => l.category === 'package');
+    if (!pkg) {
+      pkg = { description: `Solar PV system – ${ht.panelCount} panels`, category: 'package', qty: 1, unitCost: 0, cost: 0, sell: 0 };
+      for (const l of lines) if (l.category !== 'battery' && l.category !== 'access' && l.category !== 'connection') l.sell = 0;
+      lines.unshift(pkg);
+    }
+    const others = lines.reduce((t, l) => t + (l === pkg ? 0 : l.sell), 0);
+    if (fixedPrice < others) {
+      for (const l of lines) if (l !== pkg) l.sell = round2((l.sell * fixedPrice) / others);
+      pkg.sell = 0;
+    } else pkg.sell = round2(fixedPrice - others);
+    volumeDiscount = 0;
+    const profit = fixedPrice - costPerPlot * (1 + (dp?.contingencyPct ?? 0) / 100);
+    if (dp?.minUnitProfit && profit < dp.minUnitProfit) {
+      warnings.push(`Internal: at the price per plot entered, profit after the safety net is £${Math.round(profit).toLocaleString('en-GB')}, below the minimum of £${dp.minUnitProfit.toLocaleString('en-GB')} per plot.`);
     }
   }
   const sellPerPlot = round2(lines.reduce((s, l) => s + l.sell, 0));
@@ -493,7 +513,8 @@ function priceOne(rawInput: QuoteInput, rawCatalog: Catalog, settings: Settings)
   const minProfit = settings.developerPricing?.minProjectProfit ?? 0;
   const roundTo = settings.developerPricing?.topUpRounding || 1;
   let topUp = 0;
-  const pricedUnits = houseTypes.filter((h) => h.plots > 0 && h.lines.some((l) => l.category === 'package'));
+  // House types with a price per plot typed in keep it
+  const pricedUnits = houseTypes.filter((h, i) => h.plots > 0 && !(input.houseTypes[i].pricePerPlot! > 0) && h.lines.some((l) => l.category === 'package'));
   const unitCount = pricedUnits.reduce((n, h) => n + h.plots, 0);
   if (!override && minProfit > 0 && unitCount > 0 && net - cost - contingency < minProfit) {
     const perUnit = Math.ceil((minProfit - (net - cost - contingency)) / unitCount / roundTo) * roundTo;

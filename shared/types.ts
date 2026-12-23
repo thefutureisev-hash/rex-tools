@@ -75,6 +75,8 @@ export interface HouseTypeInput {
   acConnection?: AcConnection;
   /** Manual cost per line (per plot), by line key, replacing the standard cost */
   costOverrides?: Record<string, number>;
+  /** A selling price per plot ex VAT typed in for this house type (its system, battery and access together), instead of the calculated one */
+  pricePerPlot?: number | null;
   /** Panel / inverter / battery typed in by hand (used when the SKU is custom:<id>:<kind>) */
   custom?: import('./custom').CustomProducts;
   /**

@@ -227,3 +227,23 @@ describe('AI connector: discounts and prices set when instructed', () => {
     noInternals(s);
   });
 });
+
+describe('AI connector: developer house types with their own prices and costs', () => {
+  const project = { clientName: 'Homes Ltd', contactName: '', siteName: 'Site', siteAddress: '' };
+  const ht = (o: Record<string, unknown>) => ({ name: 'Type', plots: 5, panelCount: 8, roofType: 'pitched_tile' as const, orientation: 'S' as const, arrays: 1, phase: 1 as const, ...o });
+  it('sets a price per plot for one house type and a line cost for another', () => {
+    const base = buildInput({ kind: 'developer', developer: { project, houseTypes: [ht({ name: 'A' }), ht({ name: 'B', panelCount: 12 })] } }, catalog, settings);
+    const b0 = summarise(base.kind, base.input, catalog, settings).summary as { houseTypes: { pricePerPlot: number }[] };
+    const { kind, input } = buildInput({ kind: 'developer', developer: { project, houseTypes: [
+      ht({ name: 'A', pricePerPlot: 4321 }),
+      ht({ name: 'B', panelCount: 12, costOverrides: { labour: 1500, nonsense: 5 } }),
+    ] } }, catalog, settings);
+    const d = input as import('../shared/types').QuoteInput;
+    expect(d.houseTypes[1].costOverrides).toEqual({ labour: 1500, nonsense: 5 });
+    const s = summarise(kind, input, catalog, settings).summary as { houseTypes: { pricePerPlot: number; warnings: string[] }[] };
+    expect(s.houseTypes[0].pricePerPlot).toBeCloseTo(4321, 2);
+    expect(s.houseTypes[1].pricePerPlot).toBeGreaterThanOrEqual(b0.houseTypes[1].pricePerPlot);
+    expect(s.houseTypes[1].warnings.join(' ')).toMatch(/"nonsense" not found/);
+    noInternals(s);
+  });
+});

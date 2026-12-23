@@ -601,3 +601,19 @@ describe('developer options from house type names', () => {
     expect(r.warnings).toContain('Option B has no plots, so it is priced at £0: set its number of plots.');
   });
 });
+
+describe('a price per plot typed in for a house type', () => {
+  it('sets that house type to the price, leaving the others calculated', () => {
+    const base = priceQuote(quote([house(), house({ id: 'h2', name: 'Type B', panelCount: 12 })]), catalog, settings);
+    const r = priceQuote(quote([house({ pricePerPlot: 5000 }), house({ id: 'h2', name: 'Type B', panelCount: 12 })]), catalog, settings);
+    expect(r.houseTypes[0].sellPerPlot).toBeCloseTo(5000, 2);
+    expect(r.houseTypes[0].sellTotal).toBeCloseTo(50000, 2);
+    expect(r.houseTypes[1].sellPerPlot).toBeCloseTo(base.houseTypes[1].sellPerPlot, 2);
+  });
+  it('includes a battery in the price per plot and warns when below the minimum', () => {
+    const bat = products.find((p) => p.category === 'battery')!;
+    const r = priceQuote(quote([house({ batterySku: bat.sku, pricePerPlot: 1000 })]), catalog, settings);
+    expect(r.houseTypes[0].sellPerPlot).toBeCloseTo(1000, 2);
+    expect(r.houseTypes[0].warnings.join(' ')).toMatch(/below the minimum/);
+  });
+});

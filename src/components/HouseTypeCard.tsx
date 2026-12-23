@@ -110,6 +110,11 @@ export function HouseTypeCard({ value, products, result, onChange, onRemove, onD
         <label>Scaffolding per plot (£ cost)
           <input type="number" min={0} value={value.scaffoldPerPlot || ''} placeholder="0 if not needed" onChange={(e) => set('scaffoldPerPlot', +e.target.value)} />
         </label>
+        <label title="This house type's selling price per plot ex VAT (system, battery and scaffolding together), instead of the calculated price">Price per plot (£ ex VAT, optional)
+          <input type="number" min={0} value={value.pricePerPlot || ''}
+            placeholder={result ? `Calculated: £${num(Math.round(result.sellPerPlot))}` : 'Calculated'}
+            onChange={(e) => set('pricePerPlot', e.target.value === '' ? null : Math.max(0, +e.target.value))} />
+        </label>
 
         <label className="span2">Battery
           <SearchSelect value={selectValue(value.batterySku)} onChange={(e) => onChange(choose(value, value.id, 'battery', e.target.value, 'batterySku'))}>
