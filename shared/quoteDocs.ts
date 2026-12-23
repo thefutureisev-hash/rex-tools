@@ -371,7 +371,7 @@ export function residentialPdfData(
         ] as [string, string],
         electrical: ['Connection to the existing consumer unit', extras.length ? `Also: ${extras.join(', ')}` : 'Consumer unit upgrades excluded unless itemised'],
         access: input.scaffoldNeeded ? ['Scaffolding included', 'Roof access by REX'] : ['Scaffolding not required', ''],
-        approvals: ['G98 notification to the DNO and MCS certification by REX', 'Planning permission is not normally needed for home solar'],
+        approvals: ['G98/G99 notification to the DNO and MCS certification by REX', 'Planning permission is not normally needed for home solar'],
       },
       footnote: 'subject to site survey, roof condition, final layout and DNO acceptance.',
     },
