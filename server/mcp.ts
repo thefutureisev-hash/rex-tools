@@ -40,7 +40,7 @@ Use it to turn project information (drawings, roof plans, design reports such as
   - "ev-commercial": EV chargers only, for a business site. Give the chargers and the quantities of materials, labour days and groundworks; REX's reviewer sets any costs not in the price list, so the price is provisional.
 - Use search_products to find SKUs: panels, inverters, batteries, bundles, EV chargers (category "ev_charger") and EV installation materials (category "ev_material"). Leave a SKU out to let the quote builder choose (it picks a sensible panel and inverter).
 - Use price_draft to check the result before saving, then create_draft_quote. Only fill in what the project information supports; put assumptions and anything uncertain in notesForReviewer.
-- Never invent client contact details. Prices are set by REX's pricing rules: you cannot set prices or discounts.
+- Never invent client contact details. Prices come from REX's pricing rules. Only when the user tells you to (or the project information states an agreed price) set a discount ("discount", or per option), a final price ex VAT ("priceOverride", which replaces the calculated price and any discount) or the price of an extra; never invent one, and say what you set in notesForReviewer.
 - Drafts are not sent to anyone. A person reviews, edits and issues the quote.`;
 
 // ---------- input schemas (a simplified version of the quote builder's form) ----------
@@ -49,6 +49,18 @@ const orientation = z.enum(['S', 'SE_SW', 'E_W', 'E', 'W', 'N']).describe('S sou
 const notes = z.string().max(4000).optional().describe('For the REX reviewer: sources used, assumptions, anything to check. Not shown to the client.');
 const scopeNotes = z.string().max(2000).optional().describe('Extra scope of works text printed on the quote (client-facing). Leave out unless the project clearly needs it.');
 const estimate = z.boolean().optional().describe('true (default) when there has been no site visit yet, so the quote says assumptions were made');
+
+const discount = z.object({
+  type: z.enum(['percent', 'amount']).describe('percent off, or £ off (ex VAT)'),
+  value: z.number().min(0).max(1_000_000),
+}).describe('A discount, only when the user asks for one');
+const hideDiscount = z.boolean().optional().describe('true: the PDF shows prices already reduced instead of a separate discount line');
+const priceOverride = z.number().min(1).max(100_000_000).optional()
+  .describe('A final price ex VAT the user has agreed: the lines are adjusted to add up to it, instead of the calculated price and any discount');
+/** A battery size, or a battery size with its own discount */
+const batteryOption = z.union([z.number().min(0).max(100), z.object({ batteryKwh: z.number().min(0).max(100), discount: discount.optional() })]);
+const bk = (b: number | { batteryKwh: number }) => (typeof b === 'number' ? b : b.batteryKwh);
+const bd = (b: number | { discount?: { type: 'percent' | 'amount'; value: number } }) => (typeof b === 'number' ? undefined : b.discount);
 
 const evChargerId = z.string().max(120).describe('EV charger id from search_products (category ev_charger)');
 const evAddOn = z.object({
@@ -75,7 +87,7 @@ const residential = z.object({
   systemTypeId: z.string().max(40).optional().describe('Battery system family; leave out for the standard one'),
   inverterSku: z.string().max(120).optional().describe('An inverter from search_products (category inverter), only if the project specifies one; leave out to match automatically'),
   optionName: z.string().max(80).optional().describe('Name of Option A (the panels above) when there are options, e.g. "Option A – front roof"'),
-  batteryOptions: z.array(z.number().min(0).max(100)).max(4).optional().describe('Option A with other battery sizes (kWh), each priced separately, e.g. [5, 10]'),
+  batteryOptions: z.array(batteryOption).max(4).optional().describe('Option A with other battery sizes (kWh), each priced separately, e.g. [5, 10]; give {batteryKwh, discount} for one with its own discount'),
   options: z.array(z.object({
     name: z.string().max(80).optional().describe('e.g. "Option B – front and rear roofs"; default Option B, C…'),
     relation: z.enum(['alternative', 'addition']).optional().describe('alternative (default): a separate option (OR). addition: extra panels added to Option A (AND), priced as the extra; give the number of extra panels and their facing, no panel or battery'),
@@ -83,11 +95,14 @@ const residential = z.object({
     panelCount: z.number().int().min(2).max(100).optional().describe('Number of panels; leave out for the same as Option A'),
     orientation: orientation.optional().describe('Facing; leave out for the same as Option A'),
     batteryKwh: z.number().min(0).max(100).optional().describe('Battery size in kWh, 0 for none; leave out for the same as Option A'),
-    batteryOptions: z.array(z.number().min(0).max(100)).max(4).optional().describe('This arrangement with other battery sizes (kWh)'),
+    batteryOptions: z.array(batteryOption).max(4).optional().describe('This arrangement with other battery sizes (kWh); {batteryKwh, discount} for one with its own discount'),
+    discount: discount.optional().describe('This option\'s own discount (for an addition, off the extra price); leave out to use the quote\'s discount'),
     inverterSku: z.string().max(120).optional().describe('An inverter for this option (search_products, category inverter), only if the project specifies one; for an addition, the inverter for Option A with the extra panels. Leave out to match automatically'),
   })).max(3).optional().describe('Option B, C…: other panel arrangements (e.g. a second roof layout from the design), each priced separately with its own battery options'),
   scaffoldNeeded: z.boolean().default(true),
-  extras: z.array(z.object({ description: z.string().max(200) })).max(10).optional().describe('Extras the project asks for (e.g. bird protection); REX prices them'),
+  extras: z.array(z.object({ description: z.string().max(200), price: z.number().min(0).max(1_000_000).optional().describe('Price ex VAT, only if the user gives one; leave out for REX to price') })).max(10).optional().describe('Extras the project asks for (e.g. bird protection)'),
+  discount: discount.optional().describe('Discount on Option A (and every option without its own)'),
+  hideDiscount, priceOverride: priceOverride.describe('A final price ex VAT for Option A the user has agreed (replaces the calculated price and discount)'),
   annualUsageKwh: z.number().min(0).max(100000).optional().describe("The household's annual electricity use, if known"),
   importRate: z.number().min(0).max(2).optional().describe('Their electricity price, £/kWh, if known'),
   exportRate: z.number().min(0).max(2).optional().describe('Their export rate, £/kWh, if known'),
@@ -108,6 +123,10 @@ const commercialOption = z.object({
   annualKwh: z.number().min(0).max(10_000_000).optional().describe('Annual generation from a design report (e.g. Pylon), if given'),
   dcCableMetres: z.number().min(0).max(5000).optional(),
   relation: z.enum(['alternative', 'addition']).optional().describe('After the first option: an alternative to it (default) or an addition to it'),
+  discount: discount.optional().describe('This option\'s own discount; leave out to use the quote\'s discount'),
+  priceOverride: priceOverride.describe('A final price ex VAT for this option the user has agreed'),
+  extras: z.array(z.object({ description: z.string().max(200), price: z.number().min(0).max(10_000_000).optional().describe('Price ex VAT if the user gives one; leave out for REX to price') })).max(10).optional()
+    .describe('Extra works on this option'),
 });
 
 const commercial = z.object({
@@ -120,6 +139,9 @@ const commercial = z.object({
   phase: z.union([z.literal(1), z.literal(3)]).default(3),
   options: z.array(commercialOption).min(1).max(6),
   accessNotes: z.string().max(300).optional().describe('Scaffolding / access needs, for the reviewer to price'),
+  accessPrice: z.number().min(0).max(1_000_000).optional().describe('Price ex VAT for scaffolding / access, only if the user gives one'),
+  discount: discount.optional().describe('Discount on every option without its own'),
+  hideDiscount,
   ibg: z.boolean().optional().describe('Domestic client (a large home system priced as commercial): add an insurance-backed guarantee. Leave out for business clients'),
   annualUsageKwh: z.number().min(0).max(100_000_000).optional(),
   importRate: z.number().min(0).max(2).optional(),
@@ -152,8 +174,9 @@ const ev = z.object({
   }),
   chargerId: evChargerId.optional().describe('Leave out for the default charger'),
   qty: z.number().int().min(1).max(20).default(1),
-  extras: z.array(z.object({ description: z.string().max(200) })).max(10).optional().describe('Extra works (e.g. longer cable run, groundworks); standard REX extras are priced, others are left for the reviewer'),
-  alternatives: z.array(z.object({ chargerId: evChargerId, qty: z.number().int().min(1).max(20).optional(), name: z.string().max(80).optional() })).max(4).optional()
+  extras: z.array(z.object({ description: z.string().max(200), price: z.number().min(0).max(1_000_000).optional().describe('Price ex VAT if the user gives one') })).max(10).optional().describe('Extra works (e.g. longer cable run, groundworks); standard REX extras are priced, others are left for the reviewer unless a price is given'),
+  discount: discount.optional(), hideDiscount, priceOverride,
+  alternatives: z.array(z.object({ chargerId: evChargerId, qty: z.number().int().min(1).max(20).optional(), name: z.string().max(80).optional(), priceOverride })).max(4).optional()
     .describe('Other chargers to offer instead of the main one, as Option B, C…'),
   estimate, scopeNotes,
 });
@@ -165,13 +188,16 @@ const evCommercialJob = {
     description: z.string().max(120).describe('e.g. "Electrician" or "Electrician\'s mate"'),
     unit: z.string().max(20).default('day'),
     qty: z.number().min(0).max(1000),
+    rate: z.number().min(0).max(100_000).optional().describe('Rate per unit, only if the user gives one; leave out for REX\'s standard rate'),
   })).max(10).optional(),
   groundworks: z.array(z.object({
     surface: z.string().max(40).describe('grass, tarmac, concrete, block paving…'),
     metres: z.number().min(0).max(10000),
     description: z.string().max(200).optional(),
+    ratePerMetre: z.number().min(0).max(100_000).optional().describe('Only if the user gives one'),
   })).max(10).optional(),
-  otherWorks: z.array(z.object({ description: z.string().max(200) })).max(10).optional().describe('Other works the reviewer will price (e.g. new supply, DNO application)'),
+  otherWorks: z.array(z.object({ description: z.string().max(200), cost: z.number().min(0).max(10_000_000).optional().describe('Only if the user gives one; otherwise the reviewer prices it') })).max(10).optional().describe('Other works (e.g. new supply, DNO application)'),
+  priceOverride,
 };
 const evCommercial = z.object({
   client: z.object({
@@ -190,6 +216,7 @@ const evCommercial = z.object({
     relation: z.enum(['alternative', 'addition']).default('alternative'),
     ...evCommercialJob,
   })).max(4).optional().describe('Further options: instead of the main job (alternative) or on top of it (addition)'),
+  discount: discount.optional(), hideDiscount,
   estimate, scopeNotes,
 });
 
@@ -208,6 +235,7 @@ const developer = z.object({
     newBoard: z.boolean().default(false),
     ...evCommercialJob,
   }).optional().describe('EV chargers for the site, costed like a commercial EV job (applies to every option)'),
+  discount: discount.optional(), hideDiscount, priceOverride,
   estimate, scopeNotes,
 });
 
@@ -264,8 +292,9 @@ function buildEvAddOn(settings: Settings, e: { chargerId?: string; qty: number; 
 }
 
 type EvJob = { chargers: { chargerId: string; qty: number }[]; materials?: { materialId: string; qty: number }[];
-  labour?: { description: string; unit: string; qty: number }[]; groundworks?: { surface: string; metres: number; description?: string }[];
-  otherWorks?: { description: string }[] };
+  labour?: { description: string; unit: string; qty: number; rate?: number }[]; groundworks?: { surface: string; metres: number; description?: string; ratePerMetre?: number }[];
+  otherWorks?: { description: string; cost?: number }[]; priceOverride?: number };
+const NO_DISCOUNT = { type: 'percent' as const, value: 0 };
 
 /** A commercial EV job from quantities: costs come from the price list and settings, anything else is left at 0 for the reviewer */
 function buildEvJob(settings: Settings, j: EvJob) {
@@ -280,15 +309,15 @@ function buildEvJob(settings: Settings, j: EvJob) {
     }),
     labour: (j.labour ?? []).map((l) => {
       const preset = s.labourPresets.find((p) => p.description.toLowerCase() === l.description.trim().toLowerCase());
-      return { id: uid(), description: l.description, unit: l.unit, qty: l.qty, rate: preset?.rate ?? 0 };
+      return { id: uid(), description: l.description, unit: l.unit, qty: l.qty, rate: l.rate ?? preset?.rate ?? 0 };
     }),
     groundworks: (j.groundworks ?? []).map((g) => {
       const surf = s.surfaces.find((x) => x.id === g.surface.toLowerCase() || x.label.toLowerCase().includes(g.surface.toLowerCase()));
-      return { id: uid(), surface: surf?.id ?? g.surface, description: g.description, method: 'perMetre' as const, metres: g.metres, rate: surf?.ratePerMetre ?? 0, cost: 0 };
+      return { id: uid(), surface: surf?.id ?? g.surface, description: g.description, method: 'perMetre' as const, metres: g.metres, rate: g.ratePerMetre ?? surf?.ratePerMetre ?? 0, cost: 0 };
     }),
-    other: (j.otherWorks ?? []).map((o) => ({ id: uid(), description: o.description, cost: 0 })),
+    other: (j.otherWorks ?? []).map((o) => ({ id: uid(), description: o.description, cost: o.cost ?? 0 })),
     profit: { mode: 'perCharger' as const, value: s.profitPerCharger },
-    priceOverride: null,
+    priceOverride: j.priceOverride ?? null,
   };
 }
 
@@ -307,20 +336,21 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
       panelCount: r.panelCount, roof: r.roof, flatPanels: r.roof === 'mixed' ? r.flatPanels ?? null : null, flatOrientation: r.roof === 'mixed' ? r.flatOrientation ?? null : null, dcCableMetres: r.dcCableMetres ?? null, orientation: r.orientation ?? 'S', systemTypeId: r.systemTypeId ?? types[0]?.id ?? 'standard',
       batteryKwh: r.batteryKwh, scaffoldNeeded: r.scaffoldNeeded,
       inverterSku: checkSku(products, r.inverterSku, ['inverter'], 'Inverter'),
-      extras: (r.extras ?? []).map((e) => ({ id: uid(), description: e.description, price: 0 })),
-      discount: { type: 'percent', value: 0 }, vatRate: 0, estimate: est(r.estimate), scopeNotes: r.scopeNotes ?? '',
+      extras: (r.extras ?? []).map((e) => ({ id: uid(), description: e.description, price: e.price ?? 0 })),
+      discount: r.discount ?? NO_DISCOUNT, hideDiscount: r.hideDiscount, priceOverride: r.priceOverride ?? null,
+      vatRate: 0, estimate: est(r.estimate), scopeNotes: r.scopeNotes ?? '',
       optionName: r.optionName,
-      batteryOptions: (r.batteryOptions ?? []).filter((k) => k !== r.batteryKwh).map((k) => ({ id: uid(), batteryKwh: k })),
+      batteryOptions: (r.batteryOptions ?? []).filter((b) => bk(b) !== r.batteryKwh).map((b) => ({ id: uid(), batteryKwh: bk(b), discount: bd(b) ?? null })),
       arrangements: (r.options ?? []).map((o) => {
         const batteryKwh = o.batteryKwh ?? r.batteryKwh;
         if (o.relation === 'addition') {
-          return { id: uid(), name: o.name, relation: 'addition' as const, batteryKwh: 0, panelSku: null, panelCount: o.panelCount ?? null, orientation: o.orientation ?? null, batteryOptions: [], inverterSku: checkSku(products, o.inverterSku, ['inverter'], 'Option inverter') };
+          return { id: uid(), name: o.name, relation: 'addition' as const, batteryKwh: 0, panelSku: null, panelCount: o.panelCount ?? null, orientation: o.orientation ?? null, batteryOptions: [], inverterSku: checkSku(products, o.inverterSku, ['inverter'], 'Option inverter'), discount: o.discount ?? null };
         }
         return {
           id: uid(), name: o.name, batteryKwh,
           panelSku: checkSku(products, o.panelSku, ['panel'], 'Option panel'), panelCount: o.panelCount ?? null, orientation: o.orientation ?? null,
-          inverterSku: checkSku(products, o.inverterSku, ['inverter'], 'Option inverter'),
-          batteryOptions: (o.batteryOptions ?? []).filter((k) => k !== batteryKwh).map((k) => ({ id: uid(), batteryKwh: k })),
+          inverterSku: checkSku(products, o.inverterSku, ['inverter'], 'Option inverter'), discount: o.discount ?? null,
+          batteryOptions: (o.batteryOptions ?? []).filter((b) => bk(b) !== batteryKwh).map((b) => ({ id: uid(), batteryKwh: bk(b), discount: bd(b) ?? null })),
         };
       }),
       annualUsageKwh: r.annualUsageKwh ?? null, importRate: r.importRate ?? null, exportRate: r.exportRate ?? null,
@@ -340,16 +370,21 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
         panelCount: o.panelCount, roofType: o.roofType, orientation: o.orientation, arrays: o.arrays,
         batterySku, batteryQty: batterySku ? o.batteryQty ?? 1 : 1,
         inverterSku: checkSku(products, o.inverterSku, ['inverter'], 'Inverter'),
-        dcCableMetres: o.dcCableMetres ?? 150, annualKwh: o.annualKwh ?? null, selfConsumptionPct: null, extras: [],
+        dcCableMetres: o.dcCableMetres ?? 150, annualKwh: o.annualKwh ?? null, selfConsumptionPct: null,
+        extras: (o.extras ?? []).map((x) => ({ id: uid(), description: x.description, cost: 0, price: x.price ?? 0 })),
         ...(i > 0 && o.relation ? { relation: o.relation } : {}),
+        ...(i > 0 && o.discount ? { discount: o.discount } : {}),
+        ...(o.priceOverride ? { priceOverride: o.priceOverride } : {}),
       };
     });
     const input: CommercialInput = {
       project: { ...c.project, reference: '' }, referenceAuto: true, phase: c.phase, options,
-      access: { description: 'Scaffolding / access', cost: 0, price: null, separate: false },
+      access: { description: 'Scaffolding / access', cost: 0, price: c.accessPrice ?? null, separate: false },
       importRate: c.importRate ?? settings.commercial.importRate, exportRate: c.exportRate ?? settings.commercial.exportRate,
       annualUsageKwh: c.annualUsageKwh ?? null, ev: buildEvAddOn(settings, c.ev),
-      discount: { type: 'percent', value: 0 }, vatRate: 20, estimate: est(c.estimate), scopeNotes: c.scopeNotes ?? '',
+      // Option A's own discount is the quote's discount
+      discount: c.options[0]?.discount ?? c.discount ?? NO_DISCOUNT, hideDiscount: c.hideDiscount,
+      vatRate: 20, estimate: est(c.estimate), scopeNotes: c.scopeNotes ?? '',
       ...(c.ibg ? { ibg: true } : {}),
     };
     return { kind: 'commercial', input };
@@ -362,11 +397,13 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
       chargerId: checkCharger(settings, e.chargerId) ?? settings.ev.chargers[0]?.id ?? '', qty: e.qty,
       extras: (e.extras ?? []).map((x) => {
         const p = presets.find((y) => y.description.toLowerCase() === x.description.trim().toLowerCase());
-        return { id: uid(), description: x.description, cost: p?.cost ?? 0, price: p?.price ?? 0 };
+        return { id: uid(), description: x.description, cost: p?.cost ?? 0, price: x.price ?? p?.price ?? 0 };
       }),
-      discount: { type: 'percent', value: 0 }, vatRate: settings.ev.vatRate, estimate: est(e.estimate), scopeNotes: e.scopeNotes ?? '',
+      discount: e.discount ?? NO_DISCOUNT, hideDiscount: e.hideDiscount, priceOverride: e.priceOverride ?? null,
+      vatRate: settings.ev.vatRate, estimate: est(e.estimate), scopeNotes: e.scopeNotes ?? '',
       options: (e.alternatives ?? []).map((o, i) => ({
         id: uid(), name: o.name?.trim() || `Option ${LETTERS[i + 1] ?? i + 2}`, chargerId: checkCharger(settings, o.chargerId)!, qty: o.qty ?? e.qty, relation: 'alternative' as const,
+        priceOverride: o.priceOverride ?? null,
       })),
     };
     return { kind: 'ev', input };
@@ -377,7 +414,8 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
     const input: EvCommercialInput = {
       client: e.client, reference: '', referenceAuto: true, phase: e.phase, mounting: e.mounting, newBoard: e.newBoard,
       ...main,
-      discount: { type: 'percent', value: 0 }, vatRate: settings.evCommercial.vatRate, estimate: est(e.estimate), scopeNotes: e.scopeNotes ?? '',
+      discount: e.discount ?? NO_DISCOUNT, hideDiscount: e.hideDiscount,
+      vatRate: settings.evCommercial.vatRate, estimate: est(e.estimate), scopeNotes: e.scopeNotes ?? '',
       options: (e.options ?? []).map((o, i): EvCommercialOption => ({
         id: uid(), name: o.name?.trim() || `Option ${LETTERS[i + 1] ?? i + 2}`, relation: o.relation, ...buildEvJob(settings, o),
       })),
@@ -396,7 +434,8 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
   }));
   const input: QuoteInput = {
     projectType: 'developer', project: { ...d.project, reference: '' }, referenceAuto: true, houseTypes, extras: [],
-    discount: { type: 'percent', value: 0 }, vatRate: 0, estimate: est(d.estimate), scopeNotes: d.scopeNotes ?? '',
+    discount: d.discount ?? NO_DISCOUNT, hideDiscount: d.hideDiscount, priceOverride: d.priceOverride ?? null,
+    vatRate: 0, estimate: est(d.estimate), scopeNotes: d.scopeNotes ?? '',
     ev: d.ev ? { mode: d.ev.mode, phase: d.ev.phase, mounting: d.ev.mounting, newBoard: d.ev.newBoard, vatRate: null, ...buildEvJob(settings, d.ev) } : null,
   };
   return { kind: 'developer', input };
@@ -405,7 +444,11 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
 // ---------- client-facing price summaries (no costs, margins or profit) ----------
 
 const INTERNAL = /internal|cost|profit|margin|safety net/i;
-const clean = (w: string[]) => w.filter((x) => !INTERNAL.test(x));
+const BELOW_MIN = 'The price or discount set is below REX\'s minimum for this job (or an option): the reviewer must approve it.';
+const clean = (w: string[]) => {
+  const out = w.filter((x) => !INTERNAL.test(x));
+  return w.some((x) => /below the minimum|minimum profit/i.test(x)) ? [...out, BELOW_MIN] : out;
+};
 const r0 = (n: number) => Math.round(n);
 
 export function summarise(kind: Kind, input: unknown, catalog: Catalog, settings: Settings) {
@@ -419,14 +462,15 @@ export function summarise(kind: Kind, input: unknown, catalog: Catalog, settings
       summary: {
         panel: name(i.panelSku), panelCount: i.panelCount, kWp: r.kWp, annualKwh: r0(r.annualKwh), batteryKwh: i.batteryKwh,
         lines: r.lines.map((l) => ({ description: l.description, amount: l.amount })),
-        net: r.net, vat: r.vat, total: r.gross, ...sv(r),
+        discount: r.discount || undefined, net: r.net, vat: r.vat, total: r.gross, ...sv(r),
         mainOption: r.mainName,
         options: r.options.map((o) => ({
           name: o.name, arrangement: o.groupName, inAddition: o.relation === 'addition' || undefined, panel: name(o.panelSku), panelCount: o.panelCount, orientation: o.orientation, kWp: o.kWp, annualKwh: r0(o.annualKwh),
-          batteryKwh: o.batteryKwh, total: o.gross, ...sv(o),
+          batteryKwh: o.batteryKwh, discount: o.discount || undefined, net: o.net, total: o.gross, ...sv(o),
         })),
         optionalExtras: r.optional.map((o) => ({ description: o.description, total: o.total })),
-        warnings: clean(r.warnings),
+        // A price or discount that leaves the job at a loss is flagged, with no figures
+        warnings: [...clean(r.warnings), ...([r, ...r.options].some((o) => o.margin != null && o.margin < 0) ? [BELOW_MIN] : [])],
       },
     };
   }
@@ -442,7 +486,7 @@ export function summarise(kind: Kind, input: unknown, catalog: Catalog, settings
           inverter: o.inverter?.name ?? null, battery: o.battery ? `${o.batteryQty} × ${o.battery.name}` : null,
           annualKwh: r0(o.savings.annualKwh), annualSaving: r0(o.savings.annualSaving), paybackYears: o.savings.paybackYears,
           rows: o.rows.map((x) => ({ description: x.description, amount: x.amount })),
-          net: o.net, vat: o.vat, total: o.gross,
+          discount: o.discount || undefined, net: o.net, vat: o.vat, total: o.gross,
           optionalExtras: o.optional.map((x) => ({ description: x.description, total: x.total })), warnings: clean(o.warnings),
         })),
         warnings: clean(r.warnings),

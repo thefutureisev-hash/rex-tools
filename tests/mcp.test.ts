@@ -171,3 +171,59 @@ describe('AI connector: EV charging', () => {
     noInternals(s);
   });
 });
+
+describe('AI connector: discounts and prices set when instructed', () => {
+  const client = { name: 'A Client', address: '1 Example Road', phone: '', email: '' };
+  it('applies a residential discount, per-option discounts and a priced extra', () => {
+    const { kind, input } = buildInput({
+      kind: 'residential',
+      residential: {
+        client, panelCount: 10, roof: 'pitched', batteryKwh: 5, scaffoldNeeded: true,
+        discount: { type: 'percent', value: 10 }, hideDiscount: true,
+        batteryOptions: [{ batteryKwh: 10, discount: { type: 'amount', value: 500 } }],
+        options: [{ panelCount: 14, discount: { type: 'percent', value: 0 } }],
+        extras: [{ description: 'Pigeon mesh', price: 350 }],
+      },
+    }, catalog, settings);
+    const r = input as import('../shared/residential').ResidentialInput;
+    expect(r.discount).toEqual({ type: 'percent', value: 10 });
+    expect(r.hideDiscount).toBe(true);
+    expect(r.extras.find((x) => x.description === 'Pigeon mesh')?.price).toBe(350);
+    const s = summarise(kind, input, catalog, settings).summary as { discount?: number; options: { discount?: number; batteryKwh: number; name: string }[] };
+    expect(s.discount).toBeGreaterThan(0);
+    expect(s.options.find((o) => o.batteryKwh === 10)?.discount).toBe(500);
+    expect(s.options.find((o) => o.name.startsWith('Option B'))?.discount).toBeUndefined();
+    noInternals(s);
+  });
+
+  it('sets a final price, and flags one below the minimum without giving figures', () => {
+    const { kind, input } = buildInput({
+      kind: 'residential', residential: { client, panelCount: 10, roof: 'pitched', batteryKwh: 0, scaffoldNeeded: true, priceOverride: 1000 },
+    }, catalog, settings);
+    const s = summarise(kind, input, catalog, settings);
+    expect((s.summary as { net: number }).net).toBeCloseTo(1000, 0);
+    expect(JSON.stringify(s)).toMatch(/reviewer must approve/);
+    noInternals(s);
+  });
+
+  it('gives commercial options their own discount and final price', () => {
+    const { kind, input } = buildInput({
+      kind: 'commercial',
+      commercial: {
+        project: { clientName: 'Example Ltd', contactName: '', siteName: 'Site', siteAddress: '' }, phase: 3,
+        options: [
+          { panelCount: 60, roofType: 'flat', orientation: 'S', arrays: 1, discount: { type: 'percent', value: 5 } },
+          { panelCount: 80, roofType: 'flat', orientation: 'S', arrays: 1, priceOverride: 40000, extras: [{ description: 'Bird mesh', price: 900 }] },
+        ],
+        accessPrice: 2500,
+      },
+    }, catalog, settings);
+    const c = input as import('../shared/commercial').CommercialInput;
+    expect(c.discount).toEqual({ type: 'percent', value: 5 });
+    expect(c.access.price).toBe(2500);
+    const s = summarise(kind, input, catalog, settings).summary as { options: { discount?: number; net: number }[] };
+    expect(s.options[0].discount).toBeGreaterThan(0);
+    expect(s.options[1].net).toBeCloseTo(40000, 0);
+    noInternals(s);
+  });
+});
