@@ -54,6 +54,10 @@ export const C = {
 /** Rows of the "Scope of Works" page, in the template's order */
 export const SCOPE_ROWS = ['address', 'roof', 'modules', 'inverter', 'battery', 'included', 'electrical', 'access', 'approvals'] as const;
 export type ScopeRow = (typeof SCOPE_ROWS)[number];
+export const SCOPE_LABEL: Record<ScopeRow, string> = {
+  address: 'Project address', roof: 'Roof & mounting', modules: 'Solar modules', inverter: 'Inverter(s)', battery: 'Battery storage',
+  included: 'Included works', electrical: 'Electrical connection', access: 'Site access', approvals: 'Approvals',
+};
 
 /** One priced system: its scope, optional layout and production pages, and its costing */
 export interface QuoteSection {
@@ -274,6 +278,12 @@ function drawCover(page: PDFPage, d: QuotePdfData, f: Fonts) {
 function drawScope(page: PDFPage, d: QuoteSection, f: Fonts) {
   text(page, d.scope.heading, 42, 205.5, 16, f.bold, C.heading, { max: 505 });
   const tops = [246.2, 289.0, 331.7, 374.5, 417.3, 460.0, 502.8, 545.6, 588.3];
+  // The template prints the row labels in a heavy bold font, underlined, which looks too strong next to
+  // the rest of the quote: cover them with the page background and set them in the quote's own font
+  SCOPE_ROWS.forEach((key, i) => {
+    page.drawRectangle({ x: 39, y: pageTop(page) - tops[i] - 14, width: 134, height: 16, color: rgb(245 / 255, 247 / 255, 244 / 255) });
+    text(page, SCOPE_LABEL[key], 42, tops[i] + 1, 9.5, f.medium, C.heading, { max: 128 });
+  });
   SCOPE_ROWS.forEach((key, i) => {
     // Each row has room for three lines before the next one starts
     const lines = (d.scope.rows[key] as string[]).filter(Boolean).flatMap((x) => wrap(x, f.regular, 9.5, 375)).slice(0, 3);
