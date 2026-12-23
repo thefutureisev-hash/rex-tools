@@ -2,6 +2,7 @@ import { PriceOverrideField } from './components/PriceOverrideField';
 import { useDraftImages } from './useDraftImages';
 import { makePriceLock } from '../shared/types';
 import { PriceLockBanner } from './components/PriceLockBanner';
+import { UpdateBanner } from './components/UpdateBanner';
 import { customSku, isCustomSku } from '../shared/custom';
 import { useQuoteNumber } from './reference';
 import { makeQuotePdf } from './pdf';
@@ -204,6 +205,7 @@ export default function App({ user, onSignOut }: { user: User; onSignOut: () => 
           </div>
         )}
       </header>
+      {!IS_STATIC && <UpdateBanner />}
 
       {error && <p className="error">{error}</p>}
       {notice && <p className="notice" onClick={() => setNotice('')}>{notice}</p>}

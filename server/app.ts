@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { priceQuote } from '../shared/pricing';
 import { priceCommercial, type CommercialInput } from '../shared/commercial';
 import { priceResidential, type ResidentialInput } from '../shared/residential';
-import type { QuoteInput } from '../shared/types';
+import type { Catalog, PriceLock, QuoteInput, Settings } from '../shared/types';
 import {
   addUser, listUsers, login, logout, me, removeUser, requireAdmin, requireUser, setPassword, setRole, setup,
 } from './auth';
@@ -30,7 +30,17 @@ app.set('trust proxy', 1); // behind Hostinger's proxy: real client IPs and HTTP
 // Saved quotes can carry site plan images, so they get a larger limit
 const smallJson = express.json({ limit: '1mb' });
 const largeJson = express.json({ limit: '25mb' });
-app.use((req, res, next) => (req.path.startsWith('/api/quotes/') ? largeJson : smallJson)(req, res, next));
+// Saved quotes, and quotes priced with their locked price list, can be large
+app.use((req, res, next) => (req.path.startsWith('/api/quotes/') || req.path.endsWith('/calculate') ? largeJson : smallJson)(req, res, next));
+
+/** The price list and settings to price with: a saved quote's locked ones, else the current ones */
+async function pricesFor(input: { priceLock?: PriceLock | null }): Promise<[Catalog, Settings]> {
+  const lock = input.priceLock;
+  if (lock && lock.catalog && Array.isArray(lock.catalog.products) && lock.settings && typeof lock.settings === 'object') {
+    return [lock.catalog, lock.settings];
+  }
+  return Promise.all([getCatalog(), getSettings()]);
+}
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
@@ -108,7 +118,7 @@ app.post('/api/residential/calculate', async (req, res) => {
     res.status(400).json({ error: 'Invalid quote input' });
     return;
   }
-  const [catalog, settings] = await Promise.all([getCatalog(), getSettings()]);
+  const [catalog, settings] = await pricesFor(input);
   res.json(priceResidential(input, catalog, settings));
 });
 
@@ -118,7 +128,7 @@ app.post('/api/commercial/calculate', async (req, res) => {
     res.status(400).json({ error: 'Invalid quote input' });
     return;
   }
-  const [catalog, settings] = await Promise.all([getCatalog(), getSettings()]);
+  const [catalog, settings] = await pricesFor(input);
   res.json(priceCommercial(input, catalog, settings));
 });
 
@@ -128,7 +138,7 @@ app.post('/api/quote/calculate', async (req, res) => {
     res.status(400).json({ error: 'Invalid quote input' });
     return;
   }
-  const [catalog, settings] = await Promise.all([getCatalog(), getSettings()]);
+  const [catalog, settings] = await pricesFor(input);
   res.json(priceQuote(input, catalog, settings));
 });
 

@@ -65,12 +65,13 @@ const offlineError = (e: unknown) => e instanceof OfflineError;
 /** Price on the server; if it can't be reached, price here with the same rules */
 async function priceRemoteOrLocal<I, R>(path: string, input: I, local: (i: I, c: Catalog, s: Settings) => R): Promise<R> {
   if (staticData) return local(input, staticData.catalog, staticData.settings);
-  // A saved quote with locked prices is priced here, with the prices it was saved with
+  // A saved quote with locked prices is priced with the prices it was saved with: on the server
+  // (which prices it with those prices and the latest pricing rules), or here when offline
   const lock = (input as { priceLock?: PriceLock | null }).priceLock;
-  if (lock?.catalog) return local(input, lock.catalog, lock.settings);
   try {
     return await api<R>(path, { json: input });
   } catch (e) {
+    if (offlineError(e) && lock?.catalog) return local(input, lock.catalog, lock.settings);
     if (offlineError(e) && lastCatalog && lastSettings) return local(input, lastCatalog, lastSettings);
     throw e;
   }

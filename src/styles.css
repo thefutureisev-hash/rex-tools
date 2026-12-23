@@ -241,6 +241,8 @@ a.button:hover { filter: brightness(1.1); }
 select.add-material { width: auto; max-width: 100%; }
 .role-select { width: auto; padding: 4px 8px; }
 .price-lock { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; background: #fef9e7; border: 1px solid #f3dc8b; color: #6b5310; border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-size: 13px; }
+.update-banner { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; background: #e8f3ec; border-bottom: 1px solid #b9dcc5; color: #14532d; padding: 10px 24px; font-size: 14px; }
+.update-banner button { background: #14532d; color: #fff; border: 0; border-radius: 8px; padding: 6px 14px; cursor: pointer; font-weight: 600; }
 .price-override .row { display: flex; gap: 8px; align-items: center; }
 
 .charger-line { display: grid; grid-template-columns: 1fr 70px 90px 24px; gap: 8px; align-items: center; margin-bottom: 6px; }
