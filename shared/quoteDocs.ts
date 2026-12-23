@@ -541,14 +541,16 @@ export function commercialPdfData(
                   `${r.upgrade.inverter ? `With a ${num(r.upgrade.inverter.acKw ?? 0, 1)} kW hybrid inverter in place of the inverter above; ` : ''}priced separately, not in the total`]
               : ['Not included', 'The system can be made battery-ready on request'],
           included: [
-            'PV equipment, mounting, DC and AC cabling, protection and generation metering',
+            input.acWorks === false ? 'PV equipment, mounting, DC cabling, AC isolator and generation metering' : 'PV equipment, mounting, DC and AC cabling, protection and generation metering',
             'Structural survey, installation, testing, commissioning, monitoring (wired data cable) and handover',
             ...evScopeLine(r.ev),
           ] as [string, string],
-          electrical: [
-            'Connection to the existing distribution board, with AC isolation and protection',
-            extras.length ? `Also: ${extras.join(', ')}` : 'Board upgrades or submains excluded unless itemised',
-          ],
+          electrical: input.acWorks === false
+            ? ['AC works by others: REX\'s work ends at the AC isolator next to the inverter', `AC cabling, protection and connection to the distribution board by the client\'s electrician${extras.length ? `; also: ${extras.join(', ')}` : ''}`]
+            : [
+              'Connection to the existing distribution board, with AC isolation and protection',
+              extras.length ? `Also: ${extras.join(', ')}` : 'Board upgrades or submains excluded unless itemised',
+            ],
           access: accessRow
             ? [`${accessRow.description} included as priced`, 'Arranged by REX']
             : accessIncluded
@@ -659,10 +661,12 @@ export function commercialPdfData(
     comparison,
     notes: commonNotes(input.vatRate, settings, date, settings.commercial.pdf.notes),
     terms: {
-      exclusions: 'None. Only the items described in the Scope of Works and Cost Summary are included.',
+      exclusions: input.acWorks === false
+        ? 'AC works from the AC isolator onwards (AC cabling, protection, connection and any distribution board works) are by others.'
+        : 'None. Only the items described in the Scope of Works and Cost Summary are included.',
       vat: vatBasis(input.vatRate),
       payment: paymentTerms(payments),
-      page: termsPage('commercial', settings, date, { g99: true }),
+      page: termsPage('commercial', settings, date, { g99: true, acByOthers: input.acWorks === false }),
     },
   }, input);
 }

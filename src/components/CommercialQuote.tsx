@@ -165,6 +165,12 @@ export function CommercialQuote({ catalog, settings, incoming }: { catalog: Cata
                 {q.estimate ? 'Estimate, no site visit yet: the quote says assumptions were made and the price may vary slightly' : 'Estimate, no site visit yet (tick to add this note; otherwise the quote is final, subject to DNO approval)'}
               </label>
               <label className="toggle span2">
+                <input type="checkbox" checked={q.acWorks !== false} onChange={(e) => set('acWorks', e.target.checked)} />
+                {q.acWorks !== false
+                  ? 'AC works by REX: AC cabling, protection and connection to the distribution board (included in the price)'
+                  : 'AC works off: REX stops at the AC isolator; AC works by others (stated on the quote) and their cost is taken off the price'}
+              </label>
+              <label className="toggle span2">
                 <input type="checkbox" checked={!!q.ibg} onChange={(e) => set('ibg', e.target.checked)} />
                 {q.ibg
                   ? `Domestic client: insurance-backed guarantee (IBG) added to each option at cost, ${ibgSet.pct}% of the contract value incl. VAT, minimum £${ibgSet.min}${ibgSet.poaOver ? `; over £${ibgSet.poaOver.toLocaleString('en-GB')} it's price on application (budgeted at ${ibgSet.poaPct}%)` : ''}`

@@ -175,6 +175,8 @@ export interface CommercialInput {
    * at cost, as its own line. Off for business clients unless their contract asks for one.
    */
   ibg?: boolean;
+  /** AC works by REX (default). false: REX stops at the AC isolator, the AC works are by others and their cost is taken off the price */
+  acWorks?: boolean;
 }
 
 export interface CommercialRow { description: string; detail?: string; amount: number; qty?: number; unit?: number; ev?: boolean; ibg?: boolean }
@@ -293,7 +295,15 @@ export function priceCommercialOption(
   if (battery && batteryQty > 1) costStack(costLines, battery, batteryQty, batteryExtension, productName);
   const batteryKwh = battery ? stackKwh(battery, batteryQty, batteryExtension) : 0;
   const engineLines = costLines.length;
-  const ac = acWorksFor(full.kWp, s);
+  // AC works off: not in our costs, and what they would have cost comes off the price
+  const acOff = input.acWorks === false;
+  const ac = acOff ? [] : acWorksFor(full.kWp, s);
+  let acDeduct = 0;
+  if (acOff) {
+    const lines: Line[] = acWorksFor(full.kWp, s).map((c) => ({ description: c.description, category: 'labour', qty: 1, unitCost: c.cost, cost: c.cost, sell: 0, key: c.description }));
+    applyCostOverrides(lines, o.costOverrides, engineSettings);
+    acDeduct = round2(lines.reduce((t, l) => t + l.cost, 0));
+  }
   for (const c of [...ac, ...s.projectCosts]) {
     costLines.push({ description: c.description, category: 'labour', qty: 1, unitCost: c.cost, cost: c.cost, sell: 0, key: c.description });
   }
@@ -323,7 +333,7 @@ export function priceCommercialOption(
 
   // ----- selling price -----
   const ratePerKwp = round2(commercialRate(kWp, s));
-  let solarPrice = kWp > 0 ? commercialSolarPrice(kWp, s) : 0;
+  let solarPrice = kWp > 0 ? Math.max(0, commercialSolarPrice(kWp, s) - acDeduct) : 0;
   const batteryPrice = battery ? roundUp((batteryCost * (1 + s.contingencyPct / 100)) / (1 - s.batteryMarginPct / 100), s.rounding) : 0;
   // Access and EV charging belong to the main options; an addition shares them
   const accessOn = !isAddition && (input.access.cost > 0 || (input.access.price ?? 0) > 0);
@@ -421,7 +431,7 @@ export function priceCommercialOption(
   if (kWp > 0) {
     rows.push({
       description: `Solar PV system – ${kWp.toFixed(2)} kWp`,
-      detail: `${o.panelCount} × ${panel?.watts ?? ''}W panels, ${inverter ? `${productName(inverter)}` : 'inverter'}, mounting, cabling, installation and commissioning; structural survey, G99 application and MCS certification included`,
+      detail: `${o.panelCount} × ${panel?.watts ?? ''}W panels, ${inverter ? `${productName(inverter)}` : 'inverter'}, mounting, ${acOff ? 'DC cabling to the AC isolator (AC works by others)' : 'cabling'}, installation and commissioning; structural survey, G99 application and MCS certification included`,
       amount: solarPrice,
     });
   }

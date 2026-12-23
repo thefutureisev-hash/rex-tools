@@ -147,6 +147,7 @@ const commercial = z.object({
   accessPrice: z.number().min(0).max(1_000_000).optional().describe('Price ex VAT for scaffolding / access, only if the user gives one'),
   discount: discount.optional().describe('Discount on every option without its own'),
   hideDiscount,
+  acWorks: z.boolean().optional().describe('false: AC works by others (REX stops at the AC isolator), and their cost comes off the price. Leave out when REX does the AC works'),
   ibg: z.boolean().optional().describe('Domestic client (a large home system priced as commercial): add an insurance-backed guarantee. Leave out for business clients'),
   annualUsageKwh: z.number().min(0).max(100_000_000).optional(),
   importRate: z.number().min(0).max(2).optional(),
@@ -395,6 +396,7 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
       discount: c.options[0]?.discount ?? c.discount ?? NO_DISCOUNT, hideDiscount: c.hideDiscount,
       vatRate: 20, estimate: est(c.estimate), scopeNotes: c.scopeNotes ?? '',
       ...(c.ibg ? { ibg: true } : {}),
+      ...(c.acWorks === false ? { acWorks: false } : {}),
     };
     return { kind: 'commercial', input };
   }

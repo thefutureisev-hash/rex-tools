@@ -401,3 +401,20 @@ describe('a discount for each option', () => {
     expect(b.net).toBeCloseTo(b.subtotal - 1000, 2);
   });
 });
+
+describe('AC works by others', () => {
+  it('takes the AC works cost off the price and out of our costs, and says so on the quote', () => {
+    // No minimum-profit top-up, so only the AC works make the difference
+    const st = { ...settings, commercial: { ...cs, minProfit: 0, minProfitPct: 0 } } as Settings;
+    const on = priceCommercial(quote([option()]), catalog, st).options[0];
+    const offQ = quote([option()], { acWorks: false });
+    const off = priceCommercial(offQ, catalog, st).options[0];
+    const ac = acWorksFor(on.kWp, cs).reduce((t, c) => t + c.cost, 0);
+    expect(ac).toBeGreaterThan(0);
+    const solar = (r: typeof on) => r.rows.find((x) => x.description.startsWith('Solar PV'))!.amount;
+    expect(solar(on) - solar(off)).toBeCloseTo(ac, 0);
+    expect(off.costLines.some((l) => /AC electrical/.test(l.description))).toBe(false);
+    const pdf = commercialPdfData(offQ, priceCommercial(offQ, catalog, settings), settings);
+    expect(JSON.stringify(pdf)).toMatch(/AC works by others/);
+  });
+});
