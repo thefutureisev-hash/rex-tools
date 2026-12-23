@@ -8,6 +8,9 @@ export interface OptionDiscountRow {
   discount?: Discount | null;
   /** The option's discount in £ as priced, to show */
   amount?: number;
+  /** Its final price ex VAT typed in, and the price ex VAT as calculated */
+  price?: number | null;
+  calculated?: number;
 }
 
 const label = (d: Discount) => (d.type === 'percent' ? `${d.value}%` : money(d.value));
@@ -16,19 +19,22 @@ const label = (d: Discount) => (d.type === 'percent' ? `${d.value}%` : money(d.v
  * Each option's own discount: blank uses the main discount above, a value gives the option
  * its own (percent or £). Shown under the main discount when the quote has other options.
  */
-export function OptionDiscounts({ rows, main, mainName, onChange }: {
+export function OptionDiscounts({ rows, main, mainName, onChange, onPrice }: {
   rows: OptionDiscountRow[];
   main: Discount;
   /** The main option's name, e.g. "Option A" */
   mainName: string;
   onChange: (id: string, d: Discount | null) => void;
+  /** Given: each option can also have a final price ex VAT typed in */
+  onPrice?: (id: string, price: number | null) => void;
 }) {
   if (!rows.length) return null;
   return (
-    <div className="span2 option-discounts">
-      <b className="small">Discount per option</b>
-      <span className="small muted"> The discount above is for {mainName}; leave an option blank to use the same, or give it its own.</span>
+    <div className="span2 option-discounts" style={onPrice ? { gridColumn: "1 / -1" } : undefined}>
+      <b className="small">{onPrice ? 'Discount or price per option' : 'Discount per option'}</b>
+      <span className="small muted"> The discount{onPrice ? ' and final price' : ''} above {onPrice ? 'are' : 'is'} for {mainName}; leave an option blank to use the same discount, or give it its own{onPrice ? ', or type its final price ex VAT (this replaces its calculated price and discount)' : ''}.</span>
       <table className="lines">
+        {onPrice && <thead><tr><th></th><th className="n">Discount</th><th></th><th className="n">Final price ex VAT</th></tr></thead>}
         <tbody>
           {rows.map((r) => (
             <tr key={r.id}>
@@ -46,6 +52,13 @@ export function OptionDiscounts({ rows, main, mainName, onChange }: {
                 </div>
               </td>
               <td className="n small muted">{r.amount ? `−${money(r.amount)}` : ''}</td>
+              {onPrice && (
+                <td className="n">
+                  <input type="number" min={0} step="any" aria-label={`Final price for ${r.name}`} value={r.price || ''}
+                    placeholder={r.calculated != null ? money(r.calculated) : "Calculated"} title="Blank: the calculated price (shown)"
+                    onChange={(e) => onPrice(r.id, e.target.value === '' || +e.target.value <= 0 ? null : +e.target.value)} />
+                </td>
+              )}
             </tr>
           ))}
         </tbody>

@@ -410,6 +410,29 @@ describe('a discount for each option', () => {
   });
 });
 
+describe('a final price for each option', () => {
+  it('prices battery options, other arrangements and additions at the price typed in', () => {
+    const q = input({ panelCount: 10, batteryKwh: 0, priceOverride: 6000,
+      batteryOptions: [{ id: 'a5', batteryKwh: 5, priceOverride: 9000 }, { id: 'a10', batteryKwh: 10 }],
+      arrangements: [
+        { id: 'B', panelCount: 14, batteryKwh: 0, priceOverride: 7500, batteryOptions: [{ id: 'b5', batteryKwh: 5, priceOverride: 10500 }] },
+        { id: 'G', relation: 'addition', panelCount: 4, batteryKwh: 0, priceOverride: 1200 },
+      ] });
+    const r = priceResidential(q, catalog, settings);
+    const by = (id: string) => r.options.find((o) => o.id === id)!;
+    expect(r.net).toBeCloseTo(6000, 2);
+    expect(by('a5').net).toBeCloseTo(9000, 2);
+    expect(by('a5').discount).toBe(0);
+    expect(by('a10').net).not.toBeCloseTo(9000, 0);
+    expect(by('B').net).toBeCloseTo(7500, 2);
+    expect(by('b5').net).toBeCloseTo(10500, 2);
+    const g = by('G');
+    expect(g.net).toBeCloseTo(1200, 2);
+    expect(g.lines[0].amount).toBeCloseTo(1200, 2);
+    expect(g.gross).toBeCloseTo(1200 * (1 + q.vatRate / 100), 2);
+  });
+});
+
 describe('DC cable length', () => {
   it('costs the cable typed in, in whole reels, and adds reels over the standard to the price', () => {
     const base = priceResidential(input({ panelCount: 10 }), catalog, settings);

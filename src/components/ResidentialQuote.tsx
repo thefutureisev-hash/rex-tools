@@ -356,7 +356,8 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
         <section className="card">
           <h2>Discount, VAT &amp; payment terms</h2>
           <div className="grid">
-            <PriceOverrideField value={q.priceOverride} onChange={(v) => set('priceOverride', v)} calculated={result?.net} />
+            <PriceOverrideField value={q.priceOverride} onChange={(v) => set('priceOverride', v)} calculated={result?.net}
+              label={result?.options.length ? `Final price ex VAT for ${result.mainName} (optional)` : undefined} />
             <label>Discount
               <div className="row">
                 <input type="number" min={0} value={q.discount.value} onChange={(e) => set('discount', { ...q.discount, value: +e.target.value })} />
@@ -368,8 +369,15 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
             </label>
             <OptionDiscounts
               main={q.discount} mainName={result?.mainName ?? optionName({ name: q.optionName }, 0)}
-              rows={(result?.options ?? []).map((o) => ({ id: o.id, name: o.relation === 'addition' ? `${o.name} (in addition)` : o.name, discount: findOptionDiscount(q, o.id), amount: o.discount }))}
-              onChange={(id, d) => setQ((x) => withOptionDiscount(x, id, d))} />
+              rows={(result?.options ?? []).map((o) => {
+                const price = findOption(q, o.id)?.priceOverride ?? null;
+                return {
+                  id: o.id, name: o.relation === 'addition' ? `${o.name} (in addition)` : o.name, discount: findOption(q, o.id)?.discount ?? null,
+                  amount: o.discount, price, calculated: price ? undefined : o.net,
+                };
+              })}
+              onChange={(id, d) => setQ((x) => withOption(x, id, { discount: d }))}
+              onPrice={(id, v) => setQ((x) => withOption(x, id, { priceOverride: v }))} />
             <label className="toggle span2">
               <input type="checkbox" checked={!!q.hideDiscount} onChange={(e) => set('hideDiscount', e.target.checked)} /> Hide the discount on the PDF (prices shown already reduced)
             </label>
@@ -540,21 +548,22 @@ const readImage = async (file: File): Promise<Img> =>
   ({ bytes: new Uint8Array(await file.arrayBuffer()), type: file.type === 'image/png' ? 'png' : 'jpg', name: file.name });
 
 type Disc = { type: 'percent' | 'amount'; value: number };
-/** An option's own discount, wherever it sits: Option A's battery options, an arrangement, or an arrangement's battery options */
-function findOptionDiscount(q: ResidentialInput, id: string): Disc | null {
-  for (const o of q.batteryOptions ?? []) if (o.id === id) return o.discount ?? null;
+type OptionPricing = { discount?: Disc | null; priceOverride?: number | null };
+/** An option's own discount and price, wherever it sits: Option A's battery options, an arrangement, or an arrangement's battery options */
+function findOption(q: ResidentialInput, id: string): OptionPricing | null {
+  for (const o of q.batteryOptions ?? []) if (o.id === id) return o;
   for (const a of q.arrangements ?? []) {
-    if (a.id === id) return a.discount ?? null;
-    for (const b of a.batteryOptions ?? []) if (b.id === id) return b.discount ?? null;
+    if (a.id === id) return a;
+    for (const b of a.batteryOptions ?? []) if (b.id === id) return b;
   }
   return null;
 }
-function withOptionDiscount(q: ResidentialInput, id: string, discount: Disc | null): ResidentialInput {
+function withOption(q: ResidentialInput, id: string, change: OptionPricing): ResidentialInput {
   return {
     ...q,
-    batteryOptions: (q.batteryOptions ?? []).map((o) => (o.id === id ? { ...o, discount } : o)),
-    arrangements: (q.arrangements ?? []).map((a) => (a.id === id ? { ...a, discount } : {
-      ...a, batteryOptions: (a.batteryOptions ?? []).map((b) => (b.id === id ? { ...b, discount } : b)),
+    batteryOptions: (q.batteryOptions ?? []).map((o) => (o.id === id ? { ...o, ...change } : o)),
+    arrangements: (q.arrangements ?? []).map((a) => (a.id === id ? { ...a, ...change } : {
+      ...a, batteryOptions: (a.batteryOptions ?? []).map((b) => (b.id === id ? { ...b, ...change } : b)),
     })),
   };
 }

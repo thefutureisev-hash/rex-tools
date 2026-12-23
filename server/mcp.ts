@@ -58,9 +58,10 @@ const hideDiscount = z.boolean().optional().describe('true: the PDF shows prices
 const priceOverride = z.number().min(1).max(100_000_000).optional()
   .describe('A final price ex VAT the user has agreed: the lines are adjusted to add up to it, instead of the calculated price and any discount');
 /** A battery size, or a battery size with its own discount */
-const batteryOption = z.union([z.number().min(0).max(100), z.object({ batteryKwh: z.number().min(0).max(100), discount: discount.optional() })]);
+const batteryOption = z.union([z.number().min(0).max(100), z.object({ batteryKwh: z.number().min(0).max(100), discount: discount.optional(), priceOverride })]);
 const bk = (b: number | { batteryKwh: number }) => (typeof b === 'number' ? b : b.batteryKwh);
 const bd = (b: number | { discount?: { type: 'percent' | 'amount'; value: number } }) => (typeof b === 'number' ? undefined : b.discount);
+const bp = (b: number | { priceOverride?: number }) => (typeof b === 'number' ? null : b.priceOverride ?? null);
 
 const COST_KEYS = 'panels, inverter, battery, mounting, arrays (extra arrays), ballast, dc-cable, electrical, labour, battery-install, access, ac-connection';
 const costOverrides = z.record(z.string().max(80), z.number().min(0).max(10_000_000)).optional()
@@ -101,6 +102,7 @@ const residential = z.object({
     batteryKwh: z.number().min(0).max(100).optional().describe('Battery size in kWh, 0 for none; leave out for the same as Option A'),
     batteryOptions: z.array(batteryOption).max(4).optional().describe('This arrangement with other battery sizes (kWh); {batteryKwh, discount} for one with its own discount'),
     discount: discount.optional().describe('This option\'s own discount (for an addition, off the extra price); leave out to use the quote\'s discount'),
+    priceOverride: priceOverride.describe('A final price ex VAT for this option the user has agreed (for an addition, the price of the extra)'),
     inverterSku: z.string().max(120).optional().describe('An inverter for this option (search_products, category inverter), only if the project specifies one; for an addition, the inverter for Option A with the extra panels. Leave out to match automatically'),
   })).max(3).optional().describe('Option B, C…: other panel arrangements (e.g. a second roof layout from the design), each priced separately with its own battery options'),
   scaffoldNeeded: z.boolean().default(true),
@@ -349,17 +351,17 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
       discount: r.discount ?? NO_DISCOUNT, hideDiscount: r.hideDiscount, priceOverride: r.priceOverride ?? null,
       vatRate: 0, estimate: est(r.estimate), scopeNotes: r.scopeNotes ?? '',
       optionName: r.optionName,
-      batteryOptions: (r.batteryOptions ?? []).filter((b) => bk(b) !== r.batteryKwh).map((b) => ({ id: uid(), batteryKwh: bk(b), discount: bd(b) ?? null })),
+      batteryOptions: (r.batteryOptions ?? []).filter((b) => bk(b) !== r.batteryKwh).map((b) => ({ id: uid(), batteryKwh: bk(b), discount: bd(b) ?? null, priceOverride: bp(b) })),
       arrangements: (r.options ?? []).map((o) => {
         const batteryKwh = o.batteryKwh ?? r.batteryKwh;
         if (o.relation === 'addition') {
-          return { id: uid(), name: o.name, relation: 'addition' as const, batteryKwh: 0, panelSku: null, panelCount: o.panelCount ?? null, orientation: o.orientation ?? null, batteryOptions: [], inverterSku: checkSku(products, o.inverterSku, ['inverter'], 'Option inverter'), discount: o.discount ?? null };
+          return { id: uid(), name: o.name, relation: 'addition' as const, batteryKwh: 0, panelSku: null, panelCount: o.panelCount ?? null, orientation: o.orientation ?? null, batteryOptions: [], inverterSku: checkSku(products, o.inverterSku, ['inverter'], 'Option inverter'), discount: o.discount ?? null, priceOverride: o.priceOverride ?? null };
         }
         return {
           id: uid(), name: o.name, batteryKwh,
           panelSku: checkSku(products, o.panelSku, ['panel'], 'Option panel'), panelCount: o.panelCount ?? null, orientation: o.orientation ?? null,
-          inverterSku: checkSku(products, o.inverterSku, ['inverter'], 'Option inverter'), discount: o.discount ?? null,
-          batteryOptions: (o.batteryOptions ?? []).filter((b) => bk(b) !== batteryKwh).map((b) => ({ id: uid(), batteryKwh: bk(b), discount: bd(b) ?? null })),
+          inverterSku: checkSku(products, o.inverterSku, ['inverter'], 'Option inverter'), discount: o.discount ?? null, priceOverride: o.priceOverride ?? null,
+          batteryOptions: (o.batteryOptions ?? []).filter((b) => bk(b) !== batteryKwh).map((b) => ({ id: uid(), batteryKwh: bk(b), discount: bd(b) ?? null, priceOverride: bp(b) })),
         };
       }),
       annualUsageKwh: r.annualUsageKwh ?? null, importRate: r.importRate ?? null, exportRate: r.exportRate ?? null,
