@@ -5,12 +5,14 @@ import { money } from '../api';
  * "Final price ex VAT": a price typed in by hand that the quote is set to, instead of
  * a discount. Blank = the calculated price.
  */
-export function PriceOverrideField({ value, onChange, calculated, label = 'Final price ex VAT (optional)' }: {
+export function PriceOverrideField({ value, onChange, calculated, label = 'Final price ex VAT (optional)', beforeDiscount }: {
   value: number | null | undefined;
   onChange: (v: number | null) => void;
   /** The calculated price, shown as the placeholder */
   calculated?: number;
   label?: string;
+  /** The discount applies to the price typed in (it is the price before discount) */
+  beforeDiscount?: boolean;
 }) {
   const [draft, setDraft] = useState(value ? String(value) : '');
   useEffect(() => setDraft(value ? String(value) : ''), [value]);
@@ -32,7 +34,9 @@ export function PriceOverrideField({ value, onChange, calculated, label = 'Final
         {value ? <button type="button" className="link" onClick={() => onChange(null)}>Clear</button> : null}
       </div>
       <span className="small muted">
-        {value ? 'Lines are adjusted to add up to this price; no discount line. Discount is ignored.' : 'Type a price to set the quote to it instead of using a discount.'}
+        {beforeDiscount
+          ? (value ? 'Lines are adjusted to add up to this price; the discount below comes off it.' : 'Type a price (higher or lower than calculated) to set the quote to it; the discount below then comes off it.')
+          : (value ? 'Lines are adjusted to add up to this price; no discount line. Discount is ignored.' : 'Type a price to set the quote to it instead of using a discount.')}
       </span>
     </label>
   );

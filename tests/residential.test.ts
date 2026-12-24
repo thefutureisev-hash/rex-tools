@@ -433,6 +433,36 @@ describe('a final price for each option', () => {
   });
 });
 
+describe('a price and a discount together', () => {
+  it('takes the discount off a price typed in (higher than calculated), for Option A and each option', () => {
+    const calc = priceResidential(input({ panelCount: 10, batteryKwh: 0 }), catalog, settings);
+    const up = Math.round(calc.subtotal + 1000);
+    const q = input({ panelCount: 10, batteryKwh: 0, priceOverride: up, discount: { type: 'percent', value: 10 }, discountAfterPrice: true,
+      batteryOptions: [{ id: 'a5', batteryKwh: 5, priceOverride: 9000, discount: { type: 'amount', value: 500 } }, { id: 'a10', batteryKwh: 10, priceOverride: 12000 }],
+      arrangements: [
+        { id: 'G', relation: 'addition', panelCount: 4, batteryKwh: 0, priceOverride: 1200 },
+        { id: 'H', relation: 'addition', panelCount: 6, batteryKwh: 0, priceOverride: 2000, discount: { type: 'amount', value: 200 } },
+      ] });
+    const r = priceResidential(q, catalog, settings);
+    const by = (id: string) => r.options.find((o) => o.id === id)!;
+    expect(r.subtotal).toBeCloseTo(up, 2);
+    expect(r.discount).toBeCloseTo(up * 0.1, 2);
+    expect(r.net).toBeCloseTo(up * 0.9, 2);
+    expect(by('a5').subtotal).toBeCloseTo(9000, 2);
+    expect(by('a5').net).toBeCloseTo(8500, 2);
+    expect(by('a10').net).toBeCloseTo(10800, 2); // the quote's 10%
+    expect(by('G').subtotal).toBeCloseTo(1200, 2);
+    expect(by('G').net).toBeCloseTo(1080, 2);
+    expect(by('H').net).toBeCloseTo(1800, 2);
+    expect(by('H').gross).toBeCloseTo(1800 * (1 + q.vatRate / 100), 2);
+  });
+  it('keeps older quotes (no discountAfterPrice) at the price typed in, ignoring the discount', () => {
+    const r = priceResidential(input({ panelCount: 10, priceOverride: 7000, discount: { type: 'percent', value: 10 } }), catalog, settings);
+    expect(r.net).toBeCloseTo(7000, 2);
+    expect(r.discount).toBe(0);
+  });
+});
+
 describe('DC cable length', () => {
   it('costs the cable typed in, in whole reels, and adds reels over the standard to the price', () => {
     const base = priceResidential(input({ panelCount: 10 }), catalog, settings);

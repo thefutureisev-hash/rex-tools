@@ -119,8 +119,11 @@ export interface ResidentialInput {
   estimate?: boolean;
   /** Optional free text added to the scope of works on the PDF */
   scopeNotes?: string;
-  /** A final price ex VAT typed in by hand: the lines are adjusted to add up to it, instead of a discount */
+  /** A final price ex VAT typed in by hand: the lines are adjusted to add up to it */
   priceOverride?: number | null;
+  /** The discounts apply to a price typed in (it is the price before discount). Unset on quotes made
+   *  before this: there a price typed in replaced the discount, and they keep their price. */
+  discountAfterPrice?: boolean;
   /** The reference is the next quote number, not yet taken (it is when saved or a PDF is made) */
   referenceAuto?: boolean;
   /** The price list and settings this quote was saved with; while set, it is priced with them */
@@ -441,7 +444,8 @@ export function priceResidential(
   let evSubtotal = ev?.mode === 'included' ? ev.subtotal : 0;
   let mainSubtotal = solarSubtotal;
 
-  // A final price typed in replaces the calculated one (and any discount)
+  // A final price typed in replaces the calculated one; the discount then applies to it
+  // (on older quotes, without discountAfterPrice, it also replaced the discount)
   const override = input.priceOverride && input.priceOverride > 0 ? input.priceOverride : null;
   if (override) {
     lines = scaleLinesTo(lines, override);
@@ -449,7 +453,7 @@ export function priceResidential(
     mainSubtotal = round2(lines.filter((l) => !l.ev).reduce((t, l) => t + l.amount, 0));
   }
   const subtotal = round2(lines.reduce((t, l) => t + l.amount, 0));
-  const discount = override ? 0 : round2(Math.min(
+  const discount = override && !input.discountAfterPrice ? 0 : round2(Math.min(
     subtotal,
     input.discount.type === 'percent' ? (subtotal * input.discount.value) / 100 : input.discount.value,
   ));
@@ -599,13 +603,18 @@ export function priceResidential(
     const addCost = both.cost && cost ? d(both.cost.total, cost.total) : null;
     // Its own discount (on the extra), or the quote's discount as it falls on Option A with the extra
     // A price typed in for the extra replaces it (and any discount)
+    // (with discountAfterPrice: the price is before discount, and its own discount, or the quote's % discount, applies to it)
     const fixed = arr.priceOverride && arr.priceOverride > 0 ? round2(arr.priceOverride) : null;
-    const own = fixed ? { type: 'amount' as const, value: 0 } : arr.discount;
-    const ownDisc = own ? round2(Math.min(addSub, own.type === 'percent' ? (addSub * own.value) / 100 : own.value)) : 0;
-    const addNet = fixed ?? (own ? round2(addSub - ownDisc) : d(both.net, net));
+    const noDisc = { type: 'amount' as const, value: 0 };
+    const own = !fixed ? arr.discount
+      : !input.discountAfterPrice ? noDisc
+      : arr.discount ?? (input.discount.type === 'percent' ? input.discount : noDisc);
+    const base = fixed ?? addSub;
+    const ownDisc = own ? round2(Math.min(base, own.type === 'percent' ? (base * own.value) / 100 : own.value)) : 0;
+    const addNet = own ? round2(base - ownDisc) : d(both.net, net);
     const addVat = own ? round2((addNet * input.vatRate) / 100) : d(both.vat, vat);
     const addGrossV = own ? round2(addNet + addVat) : addGross;
-    const shownSub = fixed ?? addSub;
+    const shownSub = base;
     const solarVat = both.vatLines.find((v) => v.rate === input.vatRate) ?? { label: `VAT ${input.vatRate}%`, rate: input.vatRate, amount: 0 };
     return {
       ...both, id: arr.id, name: g, batteryKwh: 0, group: arr.id, groupName: g, first: true, relation: 'addition',

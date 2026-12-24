@@ -40,6 +40,7 @@ const blank = (panelSku = ''): ResidentialInput => ({
   scaffoldNeeded: true,
   extras: [],
   discount: { type: 'percent', value: 0 },
+  discountAfterPrice: true,
   vatRate: 0,
 });
 
@@ -356,12 +357,13 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
         <section className="card">
           <h2>Discount, VAT &amp; payment terms</h2>
           <div className="grid">
-            <PriceOverrideField value={q.priceOverride} onChange={(v) => set('priceOverride', v)} calculated={result?.net}
-              label={result?.options.length ? `Final price ex VAT for ${result.mainName} (optional)` : undefined} />
+            <PriceOverrideField value={q.priceOverride} onChange={(v) => setQ((x) => ({ ...x, priceOverride: v, discountAfterPrice: true }))}
+              calculated={q.discountAfterPrice ? result?.subtotal : result?.net} beforeDiscount={!!q.discountAfterPrice}
+              label={`Price ex VAT${result?.options.length ? ` for ${result.mainName}` : ''}${q.discountAfterPrice ? ', before discount' : ''} (optional)`} />
             <label>Discount
               <div className="row">
-                <input type="number" min={0} value={q.discount.value} onChange={(e) => set('discount', { ...q.discount, value: +e.target.value })} />
-                <select value={q.discount.type} onChange={(e) => set('discount', { ...q.discount, type: e.target.value as 'percent' | 'amount' })}>
+                <input type="number" min={0} value={q.discount.value} onChange={(e) => setQ((x) => ({ ...x, discount: { ...x.discount, value: +e.target.value }, discountAfterPrice: true }))} />
+                <select value={q.discount.type} onChange={(e) => setQ((x) => ({ ...x, discount: { ...x.discount, type: e.target.value as 'percent' | 'amount' }, discountAfterPrice: true }))}>
                   <option value="percent">%</option>
                   <option value="amount">£</option>
                 </select>
@@ -373,11 +375,12 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
                 const price = findOption(q, o.id)?.priceOverride ?? null;
                 return {
                   id: o.id, name: o.relation === 'addition' ? `${o.name} (in addition)` : o.name, discount: findOption(q, o.id)?.discount ?? null,
-                  amount: o.discount, price, calculated: price ? undefined : o.net,
+                  amount: o.discount, price, calculated: price ? undefined : q.discountAfterPrice ? o.subtotal : o.net,
                 };
               })}
-              onChange={(id, d) => setQ((x) => withOption(x, id, { discount: d }))}
-              onPrice={(id, v) => setQ((x) => withOption(x, id, { priceOverride: v }))} />
+              beforeDiscount={!!q.discountAfterPrice}
+              onChange={(id, d) => setQ((x) => ({ ...withOption(x, id, { discount: d }), discountAfterPrice: true }))}
+              onPrice={(id, v) => setQ((x) => ({ ...withOption(x, id, { priceOverride: v }), discountAfterPrice: true }))} />
             <label className="toggle span2">
               <input type="checkbox" checked={!!q.hideDiscount} onChange={(e) => set('hideDiscount', e.target.checked)} /> Hide the discount on the PDF (prices shown already reduced)
             </label>

@@ -40,7 +40,7 @@ Use it to turn project information (drawings, roof plans, design reports such as
   - "ev-commercial": EV chargers only, for a business site. Give the chargers and the quantities of materials, labour days and groundworks; REX's reviewer sets any costs not in the price list, so the price is provisional.
 - Use search_products to find SKUs: panels, inverters, batteries, bundles, EV chargers (category "ev_charger") and EV installation materials (category "ev_material"). Leave a SKU out to let the quote builder choose (it picks a sensible panel and inverter).
 - Use price_draft to check the result before saving, then create_draft_quote. Only fill in what the project information supports; put assumptions and anything uncertain in notesForReviewer.
-- Never invent client contact details. Prices come from REX's pricing rules. Only when the user tells you to (or the project information states an agreed price) set a discount ("discount", or per option), a final price ex VAT ("priceOverride", which replaces the calculated price and any discount), a price per plot for a developer house type ("pricePerPlot"), our cost for individual lines ("costOverrides", by line key) or the price of an extra; never invent one, and say what you set in notesForReviewer.
+- Never invent client contact details. Prices come from REX's pricing rules. Only when the user tells you to (or the project information states an agreed price) set a discount ("discount", or per option), a price ex VAT ("priceOverride", which replaces the calculated price; on residential quotes the discount then comes off it, so both can be set; on other quote types it also replaces the discount), a price per plot for a developer house type ("pricePerPlot"), our cost for individual lines ("costOverrides", by line key) or the price of an extra; never invent one, and say what you set in notesForReviewer.
 - Drafts are not sent to anyone. A person reviews, edits and issues the quote.`;
 
 // ---------- input schemas (a simplified version of the quote builder's form) ----------
@@ -102,13 +102,13 @@ const residential = z.object({
     batteryKwh: z.number().min(0).max(100).optional().describe('Battery size in kWh, 0 for none; leave out for the same as Option A'),
     batteryOptions: z.array(batteryOption).max(4).optional().describe('This arrangement with other battery sizes (kWh); {batteryKwh, discount} for one with its own discount'),
     discount: discount.optional().describe('This option\'s own discount (for an addition, off the extra price); leave out to use the quote\'s discount'),
-    priceOverride: priceOverride.describe('A final price ex VAT for this option the user has agreed (for an addition, the price of the extra)'),
+    priceOverride: priceOverride.describe('A price ex VAT for this option the user has agreed, before its discount (for an addition, the price of the extra); higher or lower than calculated'),
     inverterSku: z.string().max(120).optional().describe('An inverter for this option (search_products, category inverter), only if the project specifies one; for an addition, the inverter for Option A with the extra panels. Leave out to match automatically'),
   })).max(3).optional().describe('Option B, C…: other panel arrangements (e.g. a second roof layout from the design), each priced separately with its own battery options'),
   scaffoldNeeded: z.boolean().default(true),
   extras: z.array(z.object({ description: z.string().max(200), price: z.number().min(0).max(1_000_000).optional().describe('Price ex VAT, only if the user gives one; leave out for REX to price') })).max(10).optional().describe('Extras the project asks for (e.g. bird protection)'),
   discount: discount.optional().describe('Discount on Option A (and every option without its own)'),
-  hideDiscount, priceOverride: priceOverride.describe('A final price ex VAT for Option A the user has agreed (replaces the calculated price and discount)'),
+  hideDiscount, priceOverride: priceOverride.describe('A price ex VAT for Option A the user has agreed, before discount: replaces the calculated price (higher or lower), and the discount comes off it'),
   annualUsageKwh: z.number().min(0).max(100000).optional().describe("The household's annual electricity use, if known"),
   importRate: z.number().min(0).max(2).optional().describe('Their electricity price, £/kWh, if known'),
   exportRate: z.number().min(0).max(2).optional().describe('Their export rate, £/kWh, if known'),
@@ -352,7 +352,7 @@ export function buildInput(a: QuoteArgs, catalog: Catalog, settings: Settings): 
       batteryKwh: r.batteryKwh, scaffoldNeeded: r.scaffoldNeeded,
       inverterSku: checkSku(products, r.inverterSku, ['inverter'], 'Inverter'),
       extras: (r.extras ?? []).map((e) => ({ id: uid(), description: e.description, price: e.price ?? 0 })),
-      discount: r.discount ?? NO_DISCOUNT, hideDiscount: r.hideDiscount, priceOverride: r.priceOverride ?? null,
+      discount: r.discount ?? NO_DISCOUNT, hideDiscount: r.hideDiscount, priceOverride: r.priceOverride ?? null, discountAfterPrice: true,
       vatRate: 0, estimate: est(r.estimate), scopeNotes: r.scopeNotes ?? '',
       optionName: r.optionName,
       batteryOptions: (r.batteryOptions ?? []).filter((b) => bk(b) !== r.batteryKwh).map((b) => ({ id: uid(), batteryKwh: bk(b), discount: bd(b) ?? null, priceOverride: bp(b) })),
