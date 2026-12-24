@@ -1,4 +1,5 @@
 import fontkit from '@pdf-lib/fontkit';
+import { discountLabel } from './discountLabel';
 import { PDFDocument, type PDFPage, rgb } from 'pdf-lib';
 import {
   accentBar, C, drawCosting as drawSolarCosting, drawNotesBlock, type Fonts, hex, hline, money, pageTop, type PdfAssets, roundRect, text, wrap,
@@ -65,6 +66,7 @@ export interface EvPdfData {
   rows: { description: string; detail?: string; qty: number | string; amount: number }[];
   subtotal: number;
   discount: number;
+  discountPct?: number | null;
   vatRate: number;
   vat: number;
   total: number;
@@ -86,7 +88,7 @@ export interface EvPdfData {
   comparison?: { columns: string[]; rows: { label: string; values: string[]; strong?: boolean }[]; notes: string[] };
 }
 
-export type EvCosting = Pick<EvPdfData, 'rows' | 'subtotal' | 'discount' | 'vatRate' | 'vat' | 'total' | 'payments' | 'costingTitle' | 'costingSubtitle'> & { costingLabel: string };
+export type EvCosting = Pick<EvPdfData, 'rows' | 'subtotal' | 'discount' | 'discountPct' | 'vatRate' | 'vat' | 'total' | 'payments' | 'costingTitle' | 'costingSubtitle'> & { costingLabel: string };
 
 const grey = hex('#5c6b64');
 const pageGreen = rgb(27 / 255, 123 / 255, 52 / 255);
@@ -249,7 +251,7 @@ function drawCosting(page: PDFPage, d: EvPdfData, f: Fonts) {
   // Totals
   const rows: [string, string][] = [
     ['Subtotal ex VAT', money(d.subtotal)],
-    ['Discount', d.discount ? `−${money(d.discount)}` : 'N/A'],
+    [discountLabel(d.discountPct), d.discount ? `−${money(d.discount)}` : 'N/A'],
     [`VAT ${d.vatRate}%`, money(d.vat)],
   ];
   rows.forEach(([l, v], i) => {
@@ -344,7 +346,7 @@ async function buildV3(d: EvPdfData, f: Fonts, doc: PDFDocument, copy: (i: numbe
   for (const c of [d, ...(d.moreCostings ?? [])]) {
     await drawSolarCosting(project, {
       rows: c.rows.map((r) => ({ ...r, unit: typeof r.qty === 'number' && r.qty > 0 ? r.amount / r.qty : r.amount })),
-      subtotal: c.subtotal, discount: c.discount, vatRate: c.vatRate, vat: c.vat, total: c.total, payments: c.payments,
+      subtotal: c.subtotal, discount: c.discount, discountPct: c.discountPct, vatRate: c.vatRate, vat: c.vat, total: c.total, payments: c.payments,
       option: c.costingTitle ? { title: c.costingTitle, subtitle: c.costingSubtitle } : undefined,
       listOnly: d.listOnly,
     }, f, () => copy(P.costing));

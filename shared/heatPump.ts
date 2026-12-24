@@ -90,6 +90,8 @@ export interface HeatPumpResult {
   lines: ClientLine[];
   subtotal: number;
   discount: number;
+  /** The discount as a percentage, when it was given as one (null for a £ discount or none) */
+  discountPct?: number | null;
   net: number;
   vat: number;
   gross: number;
@@ -199,7 +201,7 @@ export function priceHeatPump(input: HeatPumpInput, s: HeatPumpSettings): HeatPu
 
   const profit = round2(net - totalCost);
   return {
-    heatLossKw, heatLossEstimated: estimated, unit, cylinder, lines, subtotal, discount, net, vat, gross, grant, clientPays, payments,
+    heatLossKw, heatLossEstimated: estimated, unit, cylinder, lines, subtotal, discount, discountPct: discount > 0 && input.discount.type === 'percent' ? input.discount.value : null, net, vat, gross, grant, clientPays, payments,
     costLines, cost: totalCost, profit, profitPct: net > 0 ? round2((profit / net) * 100) : 0, warnings,
   };
 }

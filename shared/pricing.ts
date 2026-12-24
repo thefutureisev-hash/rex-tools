@@ -638,6 +638,7 @@ function priceOne(rawInput: QuoteInput, rawCatalog: Catalog, settings: Settings)
       cost: totalCost,
       subtotal,
       discount,
+      discountPct: discount > 0 && input.discount.type === 'percent' ? input.discount.value : null,
       net,
       vat,
       gross,

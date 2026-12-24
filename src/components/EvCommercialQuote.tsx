@@ -1,4 +1,5 @@
 import { EvJobEditor } from './EvJobEditor';
+import { discountLabel } from '../../shared/discountLabel';
 import { useDraftImages } from '../useDraftImages';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { chargerBand } from '../../shared/ev';
@@ -252,7 +253,7 @@ export function EvCommercialQuote({ settings, incoming }: { settings: Settings |
             </table>
             <div className="totals">
               {view.discount > 0 && <div><span>Subtotal</span><span>{money(view.subtotal)}</span></div>}
-              {view.discount > 0 && <div className="good"><span>Discount</span><span>−{money(view.discount)}</span></div>}
+              {view.discount > 0 && <div className="good"><span>{discountLabel(view.discountPct)}</span><span>−{money(view.discount)}</span></div>}
               <div><span>Net</span><span>{money(view.net)}</span></div>
               <div><span>VAT ({q.vatRate}%)</span><span>{money(view.vat)}</span></div>
               <div className="grand"><span>Total</span><span>{money(view.gross)}</span></div>

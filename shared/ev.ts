@@ -130,6 +130,8 @@ export interface EvResult {
   lines: { description: string; detail?: string; qty: number; unit: number; amount: number }[];
   subtotal: number;
   discount: number;
+  /** The discount as a percentage, when it was given as one (null for a £ discount or none) */
+  discountPct?: number | null;
   net: number;
   vat: number;
   gross: number;
@@ -211,7 +213,7 @@ export function priceEv(input: EvInput, s: EvSettings): EvResult {
   }
   if (extras.some((x) => x.price && !x.cost)) warnings.push('Some extras have no cost entered, so profit is overstated.');
   return {
-    charger, qty, lines, subtotal, discount, net, vat, gross, payments,
+    charger, qty, lines, subtotal, discount, discountPct: discount > 0 && input.discount.type === 'percent' ? input.discount.value : null, net, vat, gross, payments,
     costLines, profitPerCharger, standardProfit, materialsTotal: jobMaterials, cost, profit,
     profitPct: net > 0 ? round2((profit / net) * 100) : 0,
     warnings,

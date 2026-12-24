@@ -332,6 +332,8 @@ export interface QuoteResult {
     cost: number;
     subtotal: number;
     discount: number;
+    /** The discount as a percentage, when it was given as one (null for a £ discount or none) */
+    discountPct?: number | null;
     net: number;
     vat: number;
     gross: number;

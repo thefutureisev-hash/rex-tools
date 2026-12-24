@@ -301,7 +301,7 @@ function developerOne(
       : undefined,
     rows,
     subtotal: t.subtotal,
-    discount: t.discount,
+    discount: t.discount, discountPct: t.discountPct,
     vatRate: input.vatRate,
     vat: t.vat,
     vatLines,
@@ -413,7 +413,7 @@ export function residentialPdfData(
     vatLines: r.vatLines.length > 1 ? r.vatLines : undefined,
     optional: r.optional,
     subtotal: r.subtotal,
-    discount: r.discount,
+    discount: r.discount, discountPct: r.discountPct,
     vatRate: input.vatRate,
     vat: r.vat,
     total: r.gross,
@@ -600,7 +600,7 @@ export function commercialPdfData(
       vatLines: r.vatLines.length > 1 ? r.vatLines : undefined,
       optional: r.optional,
       subtotal: r.subtotal,
-      discount: r.discount,
+      discount: r.discount, discountPct: r.discountPct,
       vatRate: input.vatRate,
       vat: r.vat,
       total: r.gross,
@@ -712,9 +712,9 @@ export function evPdfData(input: EvInput, result: EvResult, settings: Settings, 
       total = round2(subtotal + vat);
       payments = payments.map((p) => ({ ...p, amount: Math.round(total * p.pct) / 100 }));
     }
-    return { rows, subtotal, discount, vatRate: input.vatRate, vat, total, payments };
+    return { rows, subtotal, discount, discountPct: discount ? r.discountPct ?? null : null, vatRate: input.vatRate, vat, total, payments };
   };
-  const { rows, subtotal, discount, vat, total, payments } = costing(result);
+  const { rows, subtotal, discount, discountPct, vat, total, payments } = costing(result);
   // Further options, each on its own cost page
   const mainName = input.name || 'Option A';
   const others = priceEvOptions(input, settings.ev);
@@ -787,6 +787,7 @@ export function evPdfData(input: EvInput, result: EvResult, settings: Settings, 
     rows,
     subtotal,
     discount,
+    discountPct,
     vatRate: input.vatRate,
     vat,
     total,
@@ -846,7 +847,7 @@ export function evCommercialPdfData(input: EvCommercialInput, result: EvCommerci
       total = Math.round((subtotal + vat) * 100) / 100;
       payments = payments.map((p) => ({ ...p, amount: Math.round(total * p.pct) / 100 }));
     }
-    return { rows: itemRows(r, parts), subtotal, discount, vatRate: input.vatRate, vat, total, payments };
+    return { rows: itemRows(r, parts), subtotal, discount, discountPct: discount ? r.discountPct ?? null : null, vatRate: input.vatRate, vat, total, payments };
   };
   const main = costing(result, input);
   const label = (name: string, relation: 'alternative' | 'addition') => (relation === 'addition' ? `${name} (in addition)` : `${name} (alternative to ${mainName})`);

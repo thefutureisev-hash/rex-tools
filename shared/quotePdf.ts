@@ -1,4 +1,5 @@
 import fontkit from '@pdf-lib/fontkit';
+import { discountLabel } from './discountLabel';
 import { PDFDocument, type PDFFont, type PDFPage, rgb, type RGB } from 'pdf-lib';
 
 /**
@@ -89,6 +90,8 @@ export interface QuoteSection {
   rows: { description: string; detail?: string; qty: number; unit: number; amount: number; included?: boolean }[];
   subtotal: number;
   discount: number;
+  /** The discount as a percentage, when given as one: shown next to the word Discount */
+  discountPct?: number | null;
   vatRate: number;
   vat: number;
   /** VAT by rate, when parts of the quote are at different rates (e.g. EV charging at 20%) */
@@ -450,7 +453,7 @@ async function drawTermsPages(d: QuotePdfData, sections: import('./terms').Terms
 }
 
 /** What the cost summary pages need from a section (EV quotes use them too) */
-export type CostingSection = Pick<QuoteSection, 'title' | 'subtotal' | 'discount' | 'vatRate' | 'vat' | 'vatLines' | 'total' | 'payments' | 'optional'> & {
+export type CostingSection = Pick<QuoteSection, 'title' | 'subtotal' | 'discount' | 'discountPct' | 'vatRate' | 'vat' | 'vatLines' | 'total' | 'payments' | 'optional'> & {
   rows: { description: string; detail?: string; qty: number | string; unit: number; amount: number; included?: boolean }[];
   /** A large option name beside the heading, e.g. "Option B", with a line under it */
   option?: { title: string; subtitle?: string };
@@ -523,7 +526,7 @@ export async function drawCosting(d: Pick<QuotePdfData, 'projectName' | 'contact
   // Notes + totals block, optional extras, then the payment schedule. They stay on this page when
   // they fit, tightened a little if need be; otherwise only the parts that don't fit move on.
   const totals: [string, number][] = [['Subtotal ex VAT', s.subtotal]];
-  if (s.discount) totals.push(['Discount', -s.discount]);
+  if (s.discount) totals.push([discountLabel(s.discountPct), -s.discount]);
   if (s.vatLines?.length) for (const v of s.vatLines) totals.push([v.label, v.amount]);
   else totals.push([`VAT (${s.vatRate}%)`, s.vat]);
   const optional = s.optional ?? [];

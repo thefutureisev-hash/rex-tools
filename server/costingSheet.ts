@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { discountLabel } from '../shared/discountLabel';
 import type { EvCharger } from '../shared/ev';
 import type { Line } from '../shared/types';
 import type { PricedQuote } from './quotePdfs';
@@ -62,7 +63,7 @@ function developer(p: Extract<PricedQuote, { kind: 'developer' }>): Section[] {
       figures: [
         ['Plots', t.plots, 'num'], ['System size, kWp', t.kWp, 'num'], ['Annual generation, kWh', t.annualKwh, 'num'],
         ['Cost', t.cost], ['Safety net on costs', t.contingency],
-        ['Price before discount', t.subtotal], ['Discount', t.discount ? -t.discount : 0],
+        ['Price before discount', t.subtotal], [discountLabel(t.discountPct), t.discount ? -t.discount : 0],
         ...(t.solarNet !== undefined && t.solarNet !== t.net ? [['Solar price ex VAT', t.solarNet] as Figure] : []),
         ['Price ex VAT', t.net], ['VAT', t.vat], ['Total inc VAT', t.gross],
         ['Margin (price less cost)', t.margin], ['Margin %', t.marginPct, 'pct'],
@@ -84,7 +85,7 @@ function residential(p: Extract<PricedQuote, { kind: 'residential' }>): Section[
     ],
     figures: [
       ['Cost', r.cost?.total ?? null], ...(r.ev ? [['EV charging cost', r.ev.cost] as Figure] : []),
-      ['Price before discount', r.subtotal], ['Discount', r.discount ? -r.discount : 0],
+      ['Price before discount', r.subtotal], [discountLabel(r.discountPct), r.discount ? -r.discount : 0],
       ['Price ex VAT', r.net], ['VAT', r.vat], ['Total inc VAT', r.gross],
       ['Margin (price less cost)', r.margin], ['Margin %', r.marginPct, 'pct'],
     ],
@@ -101,7 +102,7 @@ function commercial(p: Extract<PricedQuote, { kind: 'commercial' }>): Section[] 
     figures: [
       ['Cost', o.cost], ['Safety net on costs', o.contingency],
       ...(o.ibg ? [['Insurance-backed guarantee', o.ibg.amount] as Figure] : []),
-      ['Price before discount', o.subtotal], ['Discount', o.discount ? -o.discount : 0],
+      ['Price before discount', o.subtotal], [discountLabel(o.discountPct), o.discount ? -o.discount : 0],
       ['Price ex VAT', o.net], ['VAT', o.vat], ['Total inc VAT', o.gross],
       ['Margin (price less cost)', o.net - o.cost], ['Margin %', pct(o.net - o.cost, o.net), 'pct'],
       ['Profit (after safety net)', o.profit], ['Profit %', o.profitPct, 'pct'],
@@ -120,7 +121,7 @@ function ev(p: Extract<PricedQuote, { kind: 'ev' }>): Section[] {
       ...(r.materialsTotal ? [{ item: 'Materials (itemised, whole job)', cost: r.materialsTotal }] : []),
     ],
     figures: [
-      ['Cost', r.cost], ['Price before discount', r.subtotal], ['Discount', r.discount ? -r.discount : 0],
+      ['Cost', r.cost], ['Price before discount', r.subtotal], [discountLabel(r.discountPct), r.discount ? -r.discount : 0],
       ['Price ex VAT', r.net], ['VAT', r.vat], ['Total inc VAT', r.gross],
       ['Profit per charger', r.profitPerCharger], ['Profit', r.profit], ['Profit %', r.profitPct, 'pct'],
     ],
@@ -139,7 +140,7 @@ function evCommercial(p: Extract<PricedQuote, { kind: 'ev-commercial' }>): Secti
       ...q.other.filter((o) => o.description || o.cost).map((o) => ({ item: o.description || 'Other', cost: o.cost })),
     ],
     figures: [
-      ['Cost', r.cost], ['Price before discount', r.subtotal], ['Discount', r.discount ? -r.discount : 0],
+      ['Cost', r.cost], ['Price before discount', r.subtotal], [discountLabel(r.discountPct), r.discount ? -r.discount : 0],
       ['Price ex VAT', r.net], ['VAT', r.vat], ['Total inc VAT', r.gross],
       ['Profit', r.profit], ['Profit %', r.profitPct, 'pct'], ['Uplift on cost %', r.upliftPct, 'pct'], ['Profit per charger', r.profitEach],
     ],
@@ -155,7 +156,7 @@ function plugIn(p: Extract<PricedQuote, { kind: 'plug-in' }>): Section[] {
       qty: l.qty, unitCost: l.cost, cost: l.totalCost,
     })),
     figures: [
-      ['Cost', r.cost], ['Price before discount', r.subtotal], ['Discount', r.discount ? -r.discount : 0],
+      ['Cost', r.cost], ['Price before discount', r.subtotal], [discountLabel(r.discountPct), r.discount ? -r.discount : 0],
       ['Price ex VAT', r.net], ['VAT', r.vat], ['Total inc VAT', r.gross],
       ['Margin (price less cost)', r.profit], ['Margin %', r.profitPct, 'pct'],
     ],

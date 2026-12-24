@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from 'react';
+import { discountLabel } from '../../shared/discountLabel';
 import type { Catalog, Line, QuoteResult } from '../../shared/types';
 import { IS_STATIC, money, num } from '../api';
 import { CostInput } from './CostInput';
@@ -170,7 +171,7 @@ export function Results({ result: full, catalog, onRefresh, onUpload, uploading,
         {result.ev?.mode === 'included' && t.solarNet != null && <div className="small muted"><span>Solar {t.discount > 0 ? '(after discount)' : ''}</span><span>{money(t.solarNet)}</span></div>}
         {result.ev?.mode === 'included' && <div className="small muted"><span>EV charging</span><span>{money(result.ev.result.net)}</span></div>}
         <div><span>Subtotal</span><span>{money(t.subtotal)}</span></div>
-        {t.discount > 0 && <div className="good"><span>Discount</span><span>−{money(t.discount)}</span></div>}
+        {t.discount > 0 && <div className="good"><span>{discountLabel(t.discountPct)}</span><span>−{money(t.discount)}</span></div>}
         <div><span>Net</span><span>{money(t.net)}</span></div>
         <div><span>VAT ({t.net ? Math.round((t.vat / t.net) * 100) : 0}%)</span><span>{money(t.vat)}</span></div>
         <div className="grand"><span>Total</span><span>{money(t.gross)}</span></div>

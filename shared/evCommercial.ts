@@ -99,6 +99,8 @@ export interface EvCommercialResult {
   lines: ClientLine[];
   subtotal: number;
   discount: number;
+  /** The discount as a percentage, when it was given as one (null for a £ discount or none) */
+  discountPct?: number | null;
   net: number;
   vat: number;
   gross: number;
@@ -200,7 +202,7 @@ export function priceEvCommercial(input: EvCommercialInput, ev: EvSettings, s: E
     warnings.push(`Internal: profit is £${Math.round(profit).toLocaleString('en-GB')} (£${Math.round(profit / n).toLocaleString('en-GB')} per charger), below £${s.profitPerCharger} per charger.`);
   }
   return {
-    chargers: n, chargerLines, costs, cost, plannedProfit, lines, subtotal, discount, net, vat, gross, payments,
+    chargers: n, chargerLines, costs, cost, plannedProfit, lines, subtotal, discount, discountPct: discount > 0 && input.discount.type === 'percent' ? input.discount.value : null, net, vat, gross, payments,
     profit, profitPct: net > 0 ? round2((profit / net) * 100) : 0, upliftPct: cost > 0 ? round2((profit / cost) * 100) : 0,
     profitEach: n ? round2(profit / n) : 0, minProfit, warnings,
   };

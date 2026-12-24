@@ -1,4 +1,5 @@
 import { findExtension } from '../../shared/batteries';
+import { discountLabel } from '../../shared/discountLabel';
 import { SavingsDialog } from './SavingsDialog';
 import { DAYTIME_USE_DEFAULT } from '../../shared/savings';
 import { SearchSelect } from './SearchSelect';
@@ -395,7 +396,7 @@ function OptionResult({ r, internal, onOverride }: { r: CommercialOptionResult; 
       </table>
       <div className="totals">
         {r.discount > 0 && <div><span>Subtotal</span><span>{money(r.subtotal)}</span></div>}
-        {r.discount > 0 && <div className="good"><span>Discount</span><span>−{money(r.discount)}</span></div>}
+        {r.discount > 0 && <div className="good"><span>{discountLabel(r.discountPct)}</span><span>−{money(r.discount)}</span></div>}
         <div><span>Net</span><span>{money(r.net)}</span></div>
         {r.vatLines.map((v) => <div key={v.label}><span>{v.label}</span><span>{money(v.amount)}</span></div>)}
         <div className="grand"><span>Total</span><span>{money(r.gross)}</span></div>

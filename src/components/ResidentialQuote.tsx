@@ -1,4 +1,5 @@
 import { SavingsDialog } from './SavingsDialog';
+import { discountLabel } from '../../shared/discountLabel';
 import { DAYTIME_USE_DEFAULT } from '../../shared/savings';
 import { SearchSelect } from './SearchSelect';
 import { OptionDiscounts } from './OptionDiscounts';
@@ -476,7 +477,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
             </table>
             <div className="totals">
               {result.discount > 0 && <div><span>Subtotal</span><span>{money(result.subtotal)}</span></div>}
-              {result.discount > 0 && <div className="good"><span>Discount</span><span>−{money(result.discount)}</span></div>}
+              {result.discount > 0 && <div className="good"><span>{discountLabel(result.discountPct)}</span><span>−{money(result.discount)}</span></div>}
               <div><span>Net</span><span>{money(result.net)}</span></div>
               {result.vatLines.map((v) => <div key={v.label}><span>{v.label}</span><span>{money(v.amount)}</span></div>)}
               <div className="grand"><span>Total</span><span>{money(result.gross)}</span></div>

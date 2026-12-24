@@ -456,6 +456,25 @@ describe('a price and a discount together', () => {
     expect(by('H').net).toBeCloseTo(1800, 2);
     expect(by('H').gross).toBeCloseTo(1800 * (1 + q.vatRate / 100), 2);
   });
+  it('gives the discount percentage for the costing, only when the discount is a percentage', () => {
+    const q = input({ panelCount: 10, batteryKwh: 0, discount: { type: 'percent', value: 12.5 },
+      batteryOptions: [{ id: 'a5', batteryKwh: 5, discount: { type: 'amount', value: 300 } }, { id: 'a10', batteryKwh: 10 }],
+      arrangements: [{ id: 'G', relation: 'addition', panelCount: 4, batteryKwh: 0, discount: { type: 'percent', value: 5 } }] });
+    const r = priceResidential(q, catalog, settings);
+    const by = (id: string) => r.options.find((o) => o.id === id)!;
+    expect(r.discountPct).toBe(12.5);
+    expect(by('a5').discountPct).toBeNull();
+    expect(by('a10').discountPct).toBe(12.5);
+    expect(by('G').discountPct).toBe(5);
+    expect(priceResidential(input({ panelCount: 10, discount: { type: 'amount', value: 100 } }), catalog, settings).discountPct).toBeNull();
+    expect(priceResidential(input({ panelCount: 10 }), catalog, settings).discountPct).toBeNull();
+  });
+  it('passes the percentage to every costing page of the PDF', () => {
+    const q = input({ panelCount: 10, batteryKwh: 0, discount: { type: 'percent', value: 10 },
+      batteryOptions: [{ id: 'a5', batteryKwh: 5, discount: { type: 'amount', value: 300 } }] });
+    const data = residentialPdfData(q, priceResidential(q, catalog, settings), settings, catalog);
+    expect(data.sections.map((x) => x.discountPct ?? null)).toEqual([10, null]);
+  });
   it('keeps older quotes (no discountAfterPrice) at the price typed in, ignoring the discount', () => {
     const r = priceResidential(input({ panelCount: 10, priceOverride: 7000, discount: { type: 'percent', value: 10 } }), catalog, settings);
     expect(r.net).toBeCloseTo(7000, 2);

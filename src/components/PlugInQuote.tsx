@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { discountLabel } from '../../shared/discountLabel';
 import type { EvMaterial } from '../../shared/ev';
 import { BRAND_LABEL, fromPreset, pricePlugIn, unitPriceOf, type PlugInBrand, type PlugInInput, type PlugInLine, type PlugInPreset } from '../../shared/plugIn';
 import { plugInPdfData } from '../../shared/plugInDocs';
@@ -197,7 +198,7 @@ export function PlugInQuote({ settings, incoming }: { settings: Settings | null;
             </table>
             <div className="totals">
               {result.discount > 0 && <div><span>Subtotal</span><span>{money(result.subtotal)}</span></div>}
-              {result.discount > 0 && <div className="good"><span>Discount</span><span>−{money(result.discount)}</span></div>}
+              {result.discount > 0 && <div className="good"><span>{discountLabel(result.discountPct)}</span><span>−{money(result.discount)}</span></div>}
               <div><span>Net</span><span>{money(result.net)}</span></div>
               <div><span>VAT ({q.vatRate}%)</span><span>{money(result.vat)}</span></div>
               <div className="grand"><span>Total</span><span>{money(result.gross)}</span></div>

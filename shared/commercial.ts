@@ -202,6 +202,8 @@ export interface CommercialOptionResult {
   rows: CommercialRow[];
   subtotal: number;
   discount: number;
+  /** The discount as a percentage, when it was given as one (null for a £ discount or none) */
+  discountPct?: number | null;
   net: number;
   vat: number;
   vatLines: { label: string; rate: number; amount: number }[];
@@ -543,7 +545,7 @@ export function priceCommercialOption(
   return {
     id: o.id, name: o.name, relation: isAddition ? 'addition' : 'alternative', kWp, panelCount: o.panelCount, panel, inverter, battery, batteryQty,
     batteryExtension, batteryKwh, ratePerKwp, ibg,
-    rows, subtotal, discount, net, vat, vatLines, gross, payments, ev, optional,
+    rows, subtotal, discount, discountPct: discount > 0 && disc.type === 'percent' ? disc.value : null, net, vat, vatLines, gross, payments, ev, optional,
     costLines, cost, contingency, profit, profitPct: net > 0 ? round2((profit / net) * 100) : 0, topUp,
     savings, upgrade,
     warnings,

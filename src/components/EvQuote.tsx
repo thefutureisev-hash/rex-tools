@@ -1,4 +1,5 @@
 import { SearchSelect } from './SearchSelect';
+import { discountLabel } from '../../shared/discountLabel';
 import { useDraftImages } from '../useDraftImages';
 import { PriceOverrideField } from './PriceOverrideField';
 import { makePriceLock } from '../../shared/types';
@@ -276,7 +277,7 @@ export function EvQuote({ settings, incoming }: { settings: Settings | null; inc
             </table>
             <div className="totals">
               {result.discount > 0 && <div><span>Subtotal</span><span>{money(result.subtotal)}</span></div>}
-              {result.discount > 0 && <div className="good"><span>Discount</span><span>−{money(result.discount)}</span></div>}
+              {result.discount > 0 && <div className="good"><span>{discountLabel(result.discountPct)}</span><span>−{money(result.discount)}</span></div>}
               <div><span>Net</span><span>{money(result.net)}</span></div>
               <div><span>VAT ({q.vatRate}%)</span><span>{money(result.vat)}</span></div>
               <div className="grand"><span>Total</span><span>{money(result.gross)}</span></div>

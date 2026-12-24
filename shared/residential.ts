@@ -303,6 +303,8 @@ export interface ResidentialResult {
   lines: ResidentialLine[];
   subtotal: number;
   discount: number;
+  /** The discount as a percentage, when it was given as one (null for a £ discount or none) */
+  discountPct?: number | null;
   net: number;
   vat: number;
   /** VAT by rate (solar and EV charging differ) */
@@ -627,6 +629,7 @@ export function priceResidential(
         ...(upgradePrice > 0 ? [{ description: upgradeText, amount: 0, included: true }] : []),
       ],
       subtotal: shownSub, discount: own ? ownDisc : d(both.discount, discount), net: addNet, vat: addVat,
+      discountPct: own ? (ownDisc > 0 && own.type === 'percent' ? own.value : null) : both.discountPct,
       vatLines: own ? [{ ...solarVat, amount: addVat }] : both.vatLines.map((v, k) => ({ ...v, amount: d(v.amount, vatLines[k]?.amount ?? 0) })),
       gross: addGrossV, optional: [],
       payments: schedule.map((p) => ({ ...p, amount: round2((addGrossV * p.pct) / 100) })),
@@ -677,7 +680,7 @@ export function priceResidential(
   if (input.annualUsageKwh && annualKwh > input.annualUsageKwh * 1.5) warnings.push('The system generates much more than the home uses in a year; most of the extra is exported at the lower export rate.');
   return {
     options, mainName: variantName(groupA, input.batteryKwh, aMany), inverter: hybrid, inverterChosen: !!chosen, inverterSkuUsed, savings,
-    kWp, annualKwh, inverterName, lines, subtotal, discount, net, vat, vatLines, gross, payments, ev, optional, cost, margin,
+    kWp, annualKwh, inverterName, lines, subtotal, discount, discountPct: discount > 0 && input.discount.type === 'percent' ? input.discount.value : null, net, vat, vatLines, gross, payments, ev, optional, cost, margin,
     marginPct: cost && net > 0 ? round2(((net - cost.total) / net) * 100) : null,
     warnings,
   };

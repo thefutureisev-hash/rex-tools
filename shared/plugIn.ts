@@ -91,6 +91,8 @@ export interface PlugInResult {
   cost: number;
   subtotal: number;
   discount: number;
+  /** The discount as a percentage, when it was given as one (null for a £ discount or none) */
+  discountPct?: number | null;
   net: number;
   vat: number;
   gross: number;
@@ -150,7 +152,7 @@ export function pricePlugIn(input: PlugInInput, s: PlugInSettings): PlugInResult
   if (Math.abs(schedule.reduce((t, p) => t + p.pct, 0) - 100) > 0.01) warnings.push('Payment stages do not add up to 100%.');
   const profit = round2(net - cost);
   if (cost > 0 && profit < 0) warnings.push(`Internal: the price is £${Math.round(-profit).toLocaleString('en-GB')} below cost.`);
-  return { lines, clientLines, costs, cost, subtotal, discount, net, vat, gross, payments, profit, profitPct: net > 0 ? round2((profit / net) * 100) : 0, warnings };
+  return { lines, clientLines, costs, cost, subtotal, discount, discountPct: discount > 0 && input.discount.type === 'percent' ? input.discount.value : null, net, vat, gross, payments, profit, profitPct: net > 0 ? round2((profit / net) * 100) : 0, warnings };
 }
 
 /** A line from a preset */
