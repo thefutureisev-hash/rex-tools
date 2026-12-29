@@ -10,14 +10,14 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
  * same format in its sso.php.
  */
 
-export type SsoApp = 'quotes' | 'mcs' | 'outreach';
-export const SSO_APPS: SsoApp[] = ['quotes', 'mcs', 'outreach'];
+export type SsoApp = 'quotes' | 'mcs' | 'projects' | 'outreach';
+export const SSO_APPS: SsoApp[] = ['projects', 'quotes', 'mcs', 'outreach'];
 
 export interface SsoClaims {
   app: SsoApp;
   email: string;
   name: string;
-  /** Quotes and MCS: the role to give the person there */
+  /** Projects, quotes and MCS: the role to give the person there */
   role?: 'admin' | 'staff';
   /** Outreach: sign in as the admin, or as this team member's username */
   outreach?: { kind: 'admin' } | { kind: 'team'; username: string };

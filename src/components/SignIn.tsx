@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { runSetup, signIn, type AppMode, type User } from '../api';
 
 /** Sign-in screen, or the one-time setup of the first admin account. */
-const BRAND: Record<AppMode, string> = { quotes: 'Quote Builder', mcs: 'MCS Compliance', hub: '' };
+const BRAND: Record<AppMode, string> = { quotes: 'Quote Builder', mcs: 'MCS Compliance', projects: 'Projects', hub: '' };
 
 export function SignIn({ setupNeeded, onSignedIn, app = 'quotes', hubUrl = '' }: { setupNeeded: boolean; onSignedIn: (u: User) => void; app?: AppMode; hubUrl?: string }) {
   // With a hub, sign in there; the password form stays available for local logins

@@ -15,7 +15,7 @@ const scrypt = promisify(scryptCb) as (pw: string, salt: string, len: number) =>
 
 export type Role = 'admin' | 'staff';
 /** Hub only: which apps a person can open, and as what. Outreach: its admin, or a team member's username */
-export interface AppAccess { quotes?: Role; mcs?: Role; outreach?: 'admin' | `team:${string}` }
+export interface AppAccess { projects?: Role; quotes?: Role; mcs?: Role; outreach?: 'admin' | `team:${string}` }
 interface StoredUser {
   id: string;
   email: string;
@@ -198,7 +198,7 @@ export async function setup(req: Request, res: Response) {
   }
   const user: StoredUser = { id: randomUUID(), email, name, role: 'admin', createdAt: new Date().toISOString(), ...(await hashPassword(req.body.password)) };
   // The hub's first admin can open every app as an admin
-  if (APP_MODE === 'hub') user.apps = { quotes: 'admin', mcs: 'admin', outreach: 'admin' };
+  if (APP_MODE === 'hub') user.apps = { projects: 'admin', quotes: 'admin', mcs: 'admin', outreach: 'admin' };
   await saveUsers([user]);
   issue(req, res, user);
   res.json({ user: toPublic(user) });
@@ -278,8 +278,8 @@ export async function setApps(req: Request, res: Response) {
     res.status(400).json({ error: 'Outreach access is "admin" or a team member\'s outreach username.' });
     return;
   }
-  if ([a.quotes, a.mcs].some((v) => v != null && v !== '' && !role(v))) {
-    res.status(400).json({ error: 'Quote Builder and MCS access is "admin" or "staff".' });
+  if ([a.projects, a.quotes, a.mcs].some((v) => v != null && v !== '' && !role(v))) {
+    res.status(400).json({ error: 'Projects, Quote Builder and MCS access is "admin" or "staff".' });
     return;
   }
   const users = await loadUsers();
@@ -288,7 +288,7 @@ export async function setApps(req: Request, res: Response) {
     res.status(404).json({ error: 'User not found.' });
     return;
   }
-  target.apps = Object.fromEntries(Object.entries({ quotes: role(a.quotes), mcs: role(a.mcs), outreach: out }).filter(([, v]) => v)) as AppAccess;
+  target.apps = Object.fromEntries(Object.entries({ projects: role(a.projects), quotes: role(a.quotes), mcs: role(a.mcs), outreach: out }).filter(([, v]) => v)) as AppAccess;
   await saveUsers(users);
   res.json(toPublic(target));
 }

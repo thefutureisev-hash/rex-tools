@@ -4,19 +4,30 @@ import { checkLogin, currentUser, findUser, signValue, startSession, type Public
 import { APP_MODE, HUB_URL } from './mode';
 import { readPrivateJson, writePrivateJson } from './storage';
 
-/** Which app this sign-in is for: the quote builder, or the MCS compliance app */
-const MCS = APP_MODE === 'mcs';
-const APP_NAME = MCS ? 'Rexperts MCS Compliance' : 'Rexperts Quote Builder';
-const THE_APP = MCS ? 'the MCS app' : 'the quote builder';
-const SCOPE = MCS ? 'mcs' : 'quotes';
-const CAN = MCS
-  ? `<ul><li>read job files, checklists and company records</li><li>start job files and update their details</li><li>file documents against checklist items and company records, and write procedures</li><li>tick checklist items and update the registers, with the same permissions as you</li></ul>
-It cannot delete jobs or files, close job files, or change the team. Everything it does is logged under its name.`
-  : `<ul><li>read your product list (models and specifications, not cost prices)</li><li>work out quote prices for checking</li><li>save quotes as <b>drafts for your review</b>, and update its own drafts until you review them</li></ul>
-It cannot issue quotes, make PDFs, see costs or margins, or change prices and settings.`;
+/** Which app this sign-in is for */
+const APPS = {
+  quotes: {
+    name: 'Rexperts Quote Builder', the: 'the quote builder',
+    can: `<ul><li>read your product list (models and specifications, not cost prices)</li><li>work out quote prices for checking</li><li>save quotes as <b>drafts for your review</b>, and update its own drafts until you review them</li></ul>
+It cannot issue quotes, make PDFs, see costs or margins, or change prices and settings.`,
+  },
+  mcs: {
+    name: 'Rexperts MCS Compliance', the: 'the MCS app',
+    can: `<ul><li>read job files, checklists and company records</li><li>start job files and update their details</li><li>file documents against checklist items and company records, and write procedures</li><li>tick checklist items and update the registers, with the same permissions as you</li></ul>
+It cannot delete jobs or files, close job files, or change the team. Everything it does is logged under its name.`,
+  },
+  projects: {
+    name: 'Rexperts Projects', the: 'the Projects app',
+    can: `<ul><li>read the short list of enquiries and live projects, and the reviews saved on them</li><li>save enquiry reviews for you to read</li></ul>
+It cannot send emails, change monday.com, delete anything, or change the team. Every review is saved under its name.`,
+  },
+};
+const SCOPE = APP_MODE === 'hub' ? 'quotes' : APP_MODE;
+const { name: APP_NAME, the: THE_APP, can: CAN } = APPS[SCOPE];
+export { THE_APP };
 
 /**
- * Sign-in for AI assistants (Claude, ChatGPT) connecting to the quote builder's or MCS app's MCP endpoint.
+ * Sign-in for AI assistants (Claude, ChatGPT) connecting to an app's MCP endpoint.
  *
  * A small OAuth 2.1 authorisation server, as the MCP specification asks for:
  * - discovery documents under /.well-known (protected resource + authorisation server metadata)
@@ -164,7 +175,7 @@ ${CAN}</div>
   page(res, 'Allow connection', `<h1>Allow this connection?</h1>${what}${error ? `<p class="err">${esc(error)}</p>` : ''}
 <form method="post" action="/oauth/authorize">${hidden({ ...p, step: 'consent', csrf: consentToken(user.id, p) })}
 <div class="row"><button class="no" type="submit" name="decision" value="deny">Cancel</button><button class="go" type="submit" name="decision" value="allow">Allow</button></div></form>
-<p class="mut">You can remove the connection at any time on ${MCS ? "the Team page" : "Team &amp; data"}.</p>`);
+<p class="mut">You can remove the connection at any time on ${SCOPE === 'quotes' ? 'Team &amp; data' : 'the Team page'}.</p>`);
 }
 
 function cors(_req: Request, res: Response, next: NextFunction) {

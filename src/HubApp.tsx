@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { listHubApps, openHubApp, setUserApps, type AppAccess, type HubApp as HubAppInfo, type User } from './api';
 import { AdminPage } from './components/AdminPage';
 
-const ICON: Record<HubAppInfo['id'], string> = { quotes: '£', mcs: '✓', outreach: '✉' };
+const ICON: Record<HubAppInfo['id'], string> = { projects: '▤', quotes: '£', mcs: '✓', outreach: '✉' };
 
 /** The hub: sign in once, then open any app you have access to. */
 export function HubApp({ user, onSignOut }: { user: User; onSignOut: () => void }) {
@@ -116,14 +116,14 @@ function Access({ users, onChange }: { users: User[]; onChange: (u: User) => voi
     <section className="card">
       <h2>App access</h2>
       <p className="muted small">
-        What each person can open from the hub, and as what. Quote Builder and MCS sign people in by email: an existing login there with the same email is used,
+        What each person can open from the hub, and as what. Projects, Quote Builder and MCS sign people in by email: an existing login there with the same email is used,
         and its role is set from here. Tasks and Outreach signs people in as its admin or as one of its team members: enter their Outreach username.
       </p>
       {saved && <p className="notice-inline">{saved}</p>}
       {error && <p className="warn">{error}</p>}
       <div className="scroll-x">
         <table className="lines team">
-          <thead><tr><th>Person</th><th>Quote Builder</th><th>MCS</th><th>Tasks and Outreach</th><th></th></tr></thead>
+          <thead><tr><th>Person</th><th>Projects</th><th>Quote Builder</th><th>MCS</th><th>Tasks and Outreach</th><th></th></tr></thead>
           <tbody>{users.map((u) => <AccessRow key={u.id} user={u} onSave={(apps) => save(u, apps)} />)}</tbody>
         </table>
       </div>
@@ -133,13 +133,14 @@ function Access({ users, onChange }: { users: User[]; onChange: (u: User) => voi
 
 function AccessRow({ user, onSave }: { user: User; onSave: (a: AppAccess) => void }) {
   const stored = user.apps ?? {};
+  const [projects, setProjects] = useState(stored.projects ?? '');
   const [quotes, setQuotes] = useState(stored.quotes ?? '');
   const [mcs, setMcs] = useState(stored.mcs ?? '');
   const [outreach, setOutreach] = useState(stored.outreach === 'admin' ? 'admin' : stored.outreach ? 'team' : '');
   const [username, setUsername] = useState(stored.outreach?.startsWith('team:') ? stored.outreach.slice(5) : '');
   const role = (v: string) => (v === 'admin' || v === 'staff' ? v : undefined);
-  const apps: AppAccess = { quotes: role(quotes), mcs: role(mcs), outreach: outreach === 'admin' ? 'admin' : outreach === 'team' && username ? `team:${username}` : undefined };
-  const key = (a: AppAccess) => `${a.quotes ?? ''}|${a.mcs ?? ''}|${a.outreach ?? ''}`;
+  const apps: AppAccess = { projects: role(projects), quotes: role(quotes), mcs: role(mcs), outreach: outreach === 'admin' ? 'admin' : outreach === 'team' && username ? `team:${username}` : undefined };
+  const key = (a: AppAccess) => `${a.projects ?? ''}|${a.quotes ?? ''}|${a.mcs ?? ''}|${a.outreach ?? ''}`;
   const dirty = key(apps) !== key(stored);
   const roleSelect = (v: string, set: (v: string) => void) => (
     <select value={v} onChange={(e) => set(e.target.value)}>
@@ -149,6 +150,7 @@ function AccessRow({ user, onSave }: { user: User; onSave: (a: AppAccess) => voi
   return (
     <tr>
       <td>{user.name}<div className="muted small">{user.email}</div></td>
+      <td>{roleSelect(projects, setProjects)}</td>
       <td>{roleSelect(quotes, setQuotes)}</td>
       <td>{roleSelect(mcs, setMcs)}</td>
       <td>

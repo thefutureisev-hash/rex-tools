@@ -48,7 +48,7 @@ describe('the hub', () => {
   it('gives the first admin every app', async () => {
     const r = await call('/api/hub/apps', { cookie: admin });
     expect(r.body.ready).toBe(true);
-    expect(r.body.apps.map((a: { access: string | null }) => a.access)).toEqual(['Admin', 'Admin', 'Admin']);
+    expect(r.body.apps.map((a: { access: string | null }) => a.access)).toEqual(['Admin', 'Admin', 'Admin', 'Admin']);
   });
 
   it('signs a pass for an app the person can open', async () => {

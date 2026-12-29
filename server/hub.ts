@@ -11,6 +11,7 @@ export const hub = express.Router();
 
 const env = (k: string, fallback: string) => (process.env[k] || fallback).replace(/\/+$/, '');
 export const APPS: Record<SsoApp, { name: string; description: string; url: string; ssoPath: string }> = {
+  projects: { name: 'Projects', description: 'Enquiries, reviews and live projects', url: env('HUB_PROJECTS_URL', 'https://projects.rexperts.co.uk'), ssoPath: '/sso' },
   quotes: { name: 'Quote Builder', description: 'Solar, battery, EV and heat pump quotes', url: env('HUB_QUOTES_URL', 'https://quotes.rexperts.co.uk'), ssoPath: '/sso' },
   mcs: { name: 'MCS Compliance', description: 'Job files, deadlines and company records for MCS', url: env('HUB_MCS_URL', 'https://mcs.rexperts.co.uk'), ssoPath: '/sso' },
   outreach: { name: 'Tasks and Outreach', description: 'Email outreach, warm leads, tasks and team dashboards', url: env('HUB_OUTREACH_URL', 'https://outreach.rexperts.co.uk'), ssoPath: '/sso.php' },

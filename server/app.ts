@@ -17,6 +17,7 @@ import { driveBackupAll, driveCallback, driveConnect, driveDisconnect, driveStat
 import { compliance } from './compliance';
 import { APP_MODE, HUB_URL, MODE_API } from './mode';
 import { hub } from './hub';
+import { projects } from './projects';
 import { readPass, safeNext, type SsoApp } from './sso';
 import { listConnections, oauthRouter, revokeConnection } from './oauth';
 import { mcpHandler, mcpNotAllowed, mcpPreflight } from './mcp';
@@ -57,7 +58,7 @@ app.use((_req, res, next) => {
 for (const dir of WELL_KNOWN_DIRS) app.use('/.well-known', express.static(dir, { dotfiles: 'allow', index: false }));
 
 // ---------- AI assistants (Claude, ChatGPT): OAuth sign-in and the MCP endpoint ----------
-if (APP_MODE === 'quotes' || APP_MODE === 'mcs') {
+if (APP_MODE !== 'hub') {
   app.use(oauthRouter);
   app.options('/mcp', mcpPreflight);
   app.post('/mcp', mcpHandler);
@@ -105,6 +106,7 @@ app.delete('/api/connections/:id', async (req, res) => {
 
 // The MCS app and the hub serve only their own API (plus sign-in and the team)
 if (APP_MODE === 'mcs') app.use(compliance);
+if (APP_MODE === 'projects') app.use(projects);
 if (APP_MODE === 'hub') app.use(hub);
 if (APP_MODE !== 'quotes') {
   const allowed = MODE_API[APP_MODE];
@@ -363,6 +365,7 @@ if (process.env.NODE_ENV === 'production' || existsSync(DIST_DIR)) {
   // The MCS app and the hub are the same build under their own names
   const NAMES = {
     mcs: { name: 'Rexperts MCS Compliance', short: 'REX MCS', description: 'MCS job files and company records for Rexperts' },
+    projects: { name: 'Rexperts Projects', short: 'REX Projects', description: 'Enquiries and live projects for Rexperts' },
     hub: { name: 'Rexperts', short: 'REX', description: 'Sign in once to the Rexperts apps' },
   } as const;
   const named = APP_MODE === 'quotes' ? null : NAMES[APP_MODE];

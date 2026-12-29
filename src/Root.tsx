@@ -3,6 +3,7 @@ import App from './App';
 import { authEvents, getMe, IS_STATIC, signOut, type AppMode, type User } from './api';
 import { McsApp } from './McsApp';
 import { HubApp } from './HubApp';
+import { ProjectsApp } from './ProjectsApp';
 import { SignIn } from './components/SignIn';
 
 const TEST_USER: User = { id: 'test', email: '', name: 'Test', role: 'admin', createdAt: '' };
@@ -32,6 +33,7 @@ export function Root() {
   const signOutNow = () => { signOut().finally(() => setState({ loading: false, user: null, setupNeeded: false })); };
   // The MCS compliance site (mcs.rexperts.co.uk) runs this same build
   if (app === 'hub') return <HubApp key={state.user.id} user={state.user} onSignOut={signOutNow} />;
+  if (app === 'projects') return <ProjectsApp key={state.user.id} user={state.user} hubUrl={hubUrl} onSignOut={signOutNow} />;
   if (app === 'mcs') return <McsApp key={state.user.id} user={state.user} hubUrl={hubUrl} onSignOut={signOutNow} />;
   return (
     <App
