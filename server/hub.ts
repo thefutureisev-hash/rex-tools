@@ -13,7 +13,7 @@ const env = (k: string, fallback: string) => (process.env[k] || fallback).replac
 export const APPS: Record<SsoApp, { name: string; description: string; url: string; ssoPath: string }> = {
   quotes: { name: 'Quote Builder', description: 'Solar, battery, EV and heat pump quotes', url: env('HUB_QUOTES_URL', 'https://quotes.rexperts.co.uk'), ssoPath: '/sso' },
   mcs: { name: 'MCS Compliance', description: 'Job files, deadlines and company records for MCS', url: env('HUB_MCS_URL', 'https://mcs.rexperts.co.uk'), ssoPath: '/sso' },
-  outreach: { name: 'Outreach', description: 'Email outreach, warm leads, tasks and team dashboards', url: env('HUB_OUTREACH_URL', 'https://outreach.rexperts.co.uk'), ssoPath: '/sso.php' },
+  outreach: { name: 'Tasks and Outreach', description: 'Email outreach, warm leads, tasks and team dashboards', url: env('HUB_OUTREACH_URL', 'https://outreach.rexperts.co.uk'), ssoPath: '/sso.php' },
 };
 
 const accessLabel = (app: SsoApp, v: string) => (app === 'outreach' ? (v === 'admin' ? 'Admin' : `Team: ${v.slice(5)}`) : v === 'admin' ? 'Admin' : 'Staff');

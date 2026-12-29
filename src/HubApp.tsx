@@ -117,13 +117,13 @@ function Access({ users, onChange }: { users: User[]; onChange: (u: User) => voi
       <h2>App access</h2>
       <p className="muted small">
         What each person can open from the hub, and as what. Quote Builder and MCS sign people in by email: an existing login there with the same email is used,
-        and its role is set from here. Outreach signs people in as its admin or as an Outreach team member: enter their Outreach username.
+        and its role is set from here. Tasks and Outreach signs people in as its admin or as one of its team members: enter their Outreach username.
       </p>
       {saved && <p className="notice-inline">{saved}</p>}
       {error && <p className="warn">{error}</p>}
       <div className="scroll-x">
         <table className="lines team">
-          <thead><tr><th>Person</th><th>Quote Builder</th><th>MCS</th><th>Outreach</th><th></th></tr></thead>
+          <thead><tr><th>Person</th><th>Quote Builder</th><th>MCS</th><th>Tasks and Outreach</th><th></th></tr></thead>
           <tbody>{users.map((u) => <AccessRow key={u.id} user={u} onSave={(apps) => save(u, apps)} />)}</tbody>
         </table>
       </div>
