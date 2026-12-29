@@ -2,6 +2,7 @@ import { createHmac, randomBytes, randomUUID, scrypt as scryptCb, timingSafeEqua
 import { promisify } from 'node:util';
 import type { NextFunction, Request, Response } from 'express';
 import { readPrivateJson, writePrivateJson } from './storage';
+import type { SsoClaims } from './sso';
 
 /**
  * Team logins. Users live in PRICE_DATA_DIR/users.json with scrypt password
@@ -20,8 +21,10 @@ interface StoredUser {
   salt: string;
   hash: string;
   createdAt: string;
+  /** Created by signing in from the hub (no password of its own here) */
+  viaHub?: boolean;
 }
-export type PublicUser = Pick<StoredUser, 'id' | 'email' | 'name' | 'role' | 'createdAt'>;
+export type PublicUser = Pick<StoredUser, 'id' | 'email' | 'name' | 'role' | 'createdAt' | 'viaHub'>;
 
 const FILE = 'users.json';
 const COOKIE = 'rex_session';
@@ -31,7 +34,7 @@ const SESSION_DAYS = 7;
 const SECRET = process.env.SESSION_SECRET || randomBytes(32).toString('hex');
 if (!process.env.SESSION_SECRET) console.warn('SESSION_SECRET is not set: sign-ins will not survive a restart.');
 
-const toPublic = ({ id, email, name, role, createdAt }: StoredUser): PublicUser => ({ id, email, name, role, createdAt });
+const toPublic = ({ id, email, name, role, createdAt, viaHub }: StoredUser): PublicUser => ({ id, email, name, role, createdAt, ...(viaHub ? { viaHub } : {}) });
 const normEmail = (e: string) => String(e ?? '').trim().toLowerCase();
 
 async function loadUsers(): Promise<StoredUser[]> {
@@ -135,7 +138,8 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction) {
 export async function me(req: Request, res: Response) {
   const users = await loadUsers();
   const u = await currentUser(req);
-  res.json({ user: u ? toPublic(u) : null, setupNeeded: users.length === 0 });
+  const hub = (process.env.HUB_URL ?? '').replace(/\/+$/, '');
+  res.json({ user: u ? toPublic(u) : null, setupNeeded: users.length === 0, ...(hub ? { hubUrl: hub } : {}) });
 }
 
 export async function login(req: Request, res: Response) {
@@ -318,3 +322,24 @@ export async function findUser(id: string): Promise<PublicUser | null> {
 
 /** HMAC with the session secret, for one-off signed values (e.g. a form's anti-forgery token) */
 export const signValue = (v: string) => sign(v);
+
+/**
+ * Signs someone in from a hub pass: finds their login here by email (or makes one with no usable
+ * password), brings their name and role in line with the hub, and starts a session.
+ */
+export async function ssoSignIn(req: Request, res: Response, c: SsoClaims): Promise<PublicUser> {
+  const users = await loadUsers();
+  const email = normEmail(c.email);
+  const role: Role = c.role === 'admin' ? 'admin' : 'staff';
+  let user = users.find((u) => u.email === email);
+  if (!user) {
+    user = { id: randomUUID(), email, name: c.name || email, role, createdAt: new Date().toISOString(), viaHub: true, ...(await hashPassword(randomBytes(32).toString('hex'))) };
+    users.push(user);
+  } else {
+    user.role = role;
+    if (c.name) user.name = c.name;
+  }
+  await saveUsers(users);
+  issue(req, res, user);
+  return toPublic(user);
+}

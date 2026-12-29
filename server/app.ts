@@ -6,6 +6,7 @@ import { priceResidential, type ResidentialInput } from '../shared/residential';
 import type { Catalog, PriceLock, QuoteInput, Settings } from '../shared/types';
 import {
   addUser, listUsers, login, logout, me, removeUser, requireAdmin, requireUser, setPassword, setRole, setup,
+  ssoSignIn,
 } from './auth';
 import { checkTemplate } from '../shared/quotePdf';
 import { checkEvTemplate, EV_TEMPLATE } from '../shared/evPdf';
@@ -14,6 +15,7 @@ import { listChanges, undoLatest, withHistory } from './history';
 import { deleteQuote, getQuote, listQuotes, saveQuote } from './quotes';
 import { driveBackupAll, driveCallback, driveConnect, driveDisconnect, driveStatus, receivePdf } from './drive';
 import { listConnections, oauthRouter, revokeConnection } from './oauth';
+import { readPass, safeNext } from './sso';
 import { mcpHandler, mcpNotAllowed, mcpPreflight } from './mcp';
 import { allocateReference, peekReference } from './references';
 import { getSettings } from './settings';
@@ -57,6 +59,24 @@ app.options('/mcp', mcpPreflight);
 app.post('/mcp', mcpHandler);
 app.get('/mcp', mcpNotAllowed);
 app.delete('/mcp', mcpNotAllowed);
+
+// ---------- single sign-in from the hub (open: the pass is the proof) ----------
+const HUB_URL = (process.env.HUB_URL ?? '').replace(/\/+$/, '');
+const ssoPage = (title: string, body: string) => `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>`
+  + '<style>body{font:15px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;background:#f6f7f8;color:#1f2937}div{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:24px;max-width:420px}a{color:#0f5132}</style>'
+  + `</head><body><div>${body}</div></body></html>`;
+const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+app.get('/sso', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  const c = readPass(String(req.query.t ?? ''), 'quotes');
+  if (typeof c === 'string') {
+    res.status(403).type('html').send(ssoPage('Sign-in', `<h2>Couldn't sign you in</h2><p>${esc(c)}</p>${HUB_URL ? `<p><a href="${esc(HUB_URL)}">Back to the hub</a></p>` : ''}<p><a href="/">Sign in with a password</a></p>`));
+    return;
+  }
+  await ssoSignIn(req, res, c);
+  res.redirect(303, safeNext(req.query.next));
+});
 
 // ---------- sign-in (open) ----------
 app.get('/api/auth/me', me);
