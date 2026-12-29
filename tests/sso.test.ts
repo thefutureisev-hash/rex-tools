@@ -7,28 +7,28 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { makePass, readPass } from '../server/sso';
 
 const SECRET = 'x'.repeat(40);
-const claims = { app: 'quotes' as const, email: 'jo@example.com', name: 'Jo', role: 'staff' as const };
+const claims = { app: 'mcs' as const, email: 'jo@example.com', name: 'Jo', role: 'staff' as const };
 
 describe('sign-in passes', () => {
   it('round-trips once', () => {
     const pass = makePass(claims, SECRET);
-    const c = readPass(pass, 'quotes', SECRET);
+    const c = readPass(pass, 'mcs', SECRET);
     expect(typeof c).toBe('object');
     expect(c).toMatchObject(claims);
-    expect(readPass(pass, 'quotes', SECRET)).toMatch(/already been used/);
+    expect(readPass(pass, 'mcs', SECRET)).toMatch(/already been used/);
   });
 
   it('refuses a pass for another app, an old pass, a forged pass and a weak secret', () => {
-    expect(readPass(makePass(claims, SECRET), 'mcs', SECRET)).toMatch(/different app/);
+    expect(readPass(makePass(claims, SECRET), 'quotes', SECRET)).toMatch(/different app/);
     const old = makePass(claims, SECRET, Date.now() - 120_000);
-    expect(readPass(old, 'quotes', SECRET)).toMatch(/expired/);
-    expect(readPass(makePass(claims, SECRET), 'quotes', 'y'.repeat(40))).toMatch(/not valid/);
+    expect(readPass(old, 'mcs', SECRET)).toMatch(/expired/);
+    expect(readPass(makePass(claims, SECRET), 'mcs', 'y'.repeat(40))).toMatch(/not valid/);
     const [body, sig] = makePass(claims, SECRET).split('.');
     const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body, 'base64url').toString()), role: 'admin' })).toString('base64url');
-    expect(readPass(`${forged}.${sig}`, 'quotes', SECRET)).toMatch(/not valid/);
-    expect(readPass('rubbish', 'quotes', SECRET)).toMatch(/not valid/);
+    expect(readPass(`${forged}.${sig}`, 'mcs', SECRET)).toMatch(/not valid/);
+    expect(readPass('rubbish', 'mcs', SECRET)).toMatch(/not valid/);
     expect(() => makePass(claims, 'short')).toThrow();
-    expect(readPass(makePass(claims, SECRET), 'quotes', 'short')).toMatch(/not set up/);
+    expect(readPass(makePass(claims, SECRET), 'mcs', 'short')).toMatch(/not set up/);
   });
 });
 
@@ -40,6 +40,7 @@ describe('signing in to an app with a pass', () => {
   beforeAll(async () => {
     process.env.PRICE_DATA_DIR = await mkdtemp(path.join(tmpdir(), 'rex-sso-'));
     process.env.SETUP_CODE = 'test-setup-code';
+    process.env.APP_MODE = 'mcs';
     process.env.SSO_SECRET = SECRET;
     process.env.HUB_URL = 'https://hub.example.com/';
     const { app } = await import('../server/app');
@@ -75,7 +76,7 @@ describe('signing in to an app with a pass', () => {
   });
 
   it('refuses a bad pass with a page that links back to the hub', async () => {
-    const r = await get(`/sso?t=${encodeURIComponent(makePass({ ...claims, app: 'mcs' }, SECRET))}`);
+    const r = await get(`/sso?t=${encodeURIComponent(makePass({ ...claims, app: 'quotes' }, SECRET))}`);
     expect(r.status).toBe(403);
     expect(r.headers.get('set-cookie')).toBeNull();
     const html = await r.text();

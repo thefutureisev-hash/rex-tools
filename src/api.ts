@@ -18,7 +18,7 @@ export class OfflineError extends Error {
 }
 
 /** fetch for the API: JSON in and out, readable errors, and sign-out on 401. */
-async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const { json, ...rest } = init;
   let r: Response;
   try {
@@ -38,9 +38,15 @@ async function api<T>(path: string, init: RequestInit & { json?: unknown } = {})
 
 // ---------- sign-in and team ----------
 
-export interface User { id: string; email: string; name: string; role: 'admin' | 'staff'; createdAt: string }
+export interface AppAccess { quotes?: 'admin' | 'staff'; mcs?: 'admin' | 'staff'; outreach?: string }
+export interface User { id: string; email: string; name: string; role: 'admin' | 'staff'; createdAt: string; apps?: AppAccess; viaHub?: boolean }
 
-export const getMe = () => api<{ user: User | null; setupNeeded: boolean }>('/api/auth/me');
+export type AppMode = 'quotes' | 'mcs' | 'hub';
+export const getMe = () => api<{ user: User | null; setupNeeded: boolean; app?: AppMode; hubUrl?: string }>('/api/auth/me');
+export const setUserApps = (id: string, apps: AppAccess) => api<User>(`/api/users/${encodeURIComponent(id)}/apps`, { json: { apps } });
+export interface HubApp { id: 'quotes' | 'mcs' | 'outreach'; name: string; description: string; url: string; access: string | null }
+export const listHubApps = () => api<{ ready: boolean; apps: HubApp[] }>('/api/hub/apps');
+export const openHubApp = (id: string, next?: string) => api<{ url: string }>(`/api/hub/go/${encodeURIComponent(id)}`, { json: { next } });
 export const signIn = (email: string, password: string) => api<{ user: User }>('/api/auth/login', { json: { email, password } });
 export const signOut = async () => {
   // Forget the cached price list and sign-in on this device

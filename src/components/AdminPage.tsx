@@ -1,12 +1,16 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
   addUser, backUpAllToDrive, changeOwnPassword, disconnectDrive, getDriveStatus, type DriveStatus, listConnections, revokeConnection, type AiConnection, getDataStatus, listDataChanges, undoDataChange, type DataChange, listUsers, removeEvSupplierList, removeSupplierList, removeUser, resetPassword, setUserRole, uploadExtraProducts, uploadEvPriceList, uploadPriceList, uploadTemplate,
   type DataStatus, type User,
 } from '../api';
 import { ConfirmButton } from './ConfirmButton';
 
-/** Team logins and the private data files (admins); own password (everyone). */
-export function AdminPage({ me, onDataChanged }: { me: User; onDataChanged: () => void }) {
+/** Team logins and the private data files (admins); own password (everyone). The MCS app shows the team and password only. */
+export function AdminPage({ me, onDataChanged, teamOnly = false, roleLabels, onUsersChanged, children, aiText }: {
+  me: User; onDataChanged: () => void; teamOnly?: boolean; roleLabels?: [string, string]; onUsersChanged?: (u: User[]) => void; children?: ReactNode;
+  /** Show the AI assistants card with this explanation (the quote builder has its own) */
+  aiText?: ReactNode;
+}) {
   const isAdmin = me.role === 'admin';
   const [users, setUsers] = useState<User[]>([]);
   const [notice, setNotice] = useState('');
@@ -15,7 +19,7 @@ export function AdminPage({ me, onDataChanged }: { me: User; onDataChanged: () =
   const [pw, setPw] = useState({ current: '', password: '' });
   const [resetFor, setResetFor] = useState<{ id: string; password: string } | null>(null);
 
-  const refresh = () => { if (isAdmin) listUsers().then(setUsers).catch((e) => setError(e.message)); };
+  const refresh = () => { if (isAdmin) listUsers().then((u) => { setUsers(u); onUsersChanged?.(u); }).catch((e) => setError(e.message)); };
   useEffect(refresh, [isAdmin]);
 
   const run = async (fn: () => Promise<unknown>, ok: string) => {
@@ -35,7 +39,7 @@ export function AdminPage({ me, onDataChanged }: { me: User; onDataChanged: () =
       {notice && <p className="notice">{notice}</p>}
       {error && <p className="error">{error}</p>}
 
-      {isAdmin && (
+      {isAdmin && !teamOnly && (
         <section className="card">
           <h2>Templates</h2>
           <p className="muted small">Fill one of these in with a supplier's prices, then upload it under Data files below. Each has a "How to fill in" tab.</p>
@@ -104,8 +108,8 @@ export function AdminPage({ me, onDataChanged }: { me: User; onDataChanged: () =
             <label htmlFor="add-email">Email<input id="add-email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></label>
             <label htmlFor="add-role">Role
               <select id="add-role" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as User['role'] })}>
-                <option value="staff">Staff (quotes only)</option>
-                <option value="admin">Admin (team and data too)</option>
+                <option value="staff">{roleLabels?.[0] ?? (teamOnly ? 'Staff (job files, complaints)' : 'Staff (quotes only)')}</option>
+                <option value="admin">{roleLabels?.[1] ?? (teamOnly ? 'Admin (team and company records too)' : 'Admin (team and data too)')}</option>
               </select>
             </label>
             <label htmlFor="add-password">Temporary password<input id="add-password" type="text" minLength={10} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required /></label>
@@ -114,7 +118,9 @@ export function AdminPage({ me, onDataChanged }: { me: User; onDataChanged: () =
         </section>
       )}
 
-      {isAdmin && (
+      {children}
+
+      {isAdmin && !teamOnly && (
         <section className="card">
           <h2>Data files</h2>
           <p className="muted small">These are stored on the server only, never in GitHub.</p>
@@ -122,9 +128,9 @@ export function AdminPage({ me, onDataChanged }: { me: User; onDataChanged: () =
         </section>
       )}
 
-      {isAdmin && <DriveBackup />}
+      {isAdmin && !teamOnly && <DriveBackup />}
 
-      <AiConnections me={me} users={users} />
+      {(!teamOnly || aiText) && <AiConnections me={me} users={users} text={aiText} />}
 
       <section className="card">
         <h2>Change your password</h2>
@@ -212,7 +218,7 @@ function DriveBackup() {
 }
 
 /** AI assistants connected to the quote builder (admins see everyone's) */
-function AiConnections({ me, users }: { me: User; users: User[] }) {
+function AiConnections({ me, users, text }: { me: User; users: User[]; text?: ReactNode }) {
   const [list, setList] = useState<AiConnection[] | null>(null);
   const [error, setError] = useState('');
   const load = () => listConnections().then(setList).catch((e) => setError((e as Error).message));
@@ -223,9 +229,11 @@ function AiConnections({ me, users }: { me: User; users: User[] }) {
     <section className="card">
       <h2>AI assistants</h2>
       <p className="muted small">
-        Claude or ChatGPT can read a project (drawings, design reports, emails) and save it here as a draft quote for review.
-        They can look up products and check prices, but never see costs or margins, and can't issue quotes or make PDFs.
-        To connect, add a custom connector in Claude or ChatGPT with this address, then sign in with your quote builder login:
+        {text ?? <>
+          Claude or ChatGPT can read a project (drawings, design reports, emails) and save it here as a draft quote for review.
+          They can look up products and check prices, but never see costs or margins, and can't issue quotes or make PDFs.
+          To connect, add a custom connector in Claude or ChatGPT with this address, then sign in with your quote builder login:
+        </>}
       </p>
       <p><code className="mcp-url">{url}</code> <button type="button" className="link" onClick={() => navigator.clipboard?.writeText(url)}>Copy</button></p>
       {error && <p className="error">{error}</p>}

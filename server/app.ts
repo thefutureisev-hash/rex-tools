@@ -1,12 +1,12 @@
 import express from 'express';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { priceQuote } from '../shared/pricing';
 import { priceCommercial, type CommercialInput } from '../shared/commercial';
 import { priceResidential, type ResidentialInput } from '../shared/residential';
 import type { Catalog, PriceLock, QuoteInput, Settings } from '../shared/types';
 import {
-  addUser, listUsers, login, logout, me, removeUser, requireAdmin, requireUser, setPassword, setRole, setup,
-  ssoSignIn,
+  addUser, listUsers, login, logout, me, removeUser, requireAdmin, requireUser, setApps, setPassword, setRole, setup, ssoSignIn,
 } from './auth';
 import { checkTemplate } from '../shared/quotePdf';
 import { checkEvTemplate, EV_TEMPLATE } from '../shared/evPdf';
@@ -14,8 +14,11 @@ import { DIST_DIR, WELL_KNOWN_DIRS } from './paths';
 import { listChanges, undoLatest, withHistory } from './history';
 import { deleteQuote, getQuote, listQuotes, saveQuote } from './quotes';
 import { driveBackupAll, driveCallback, driveConnect, driveDisconnect, driveStatus, receivePdf } from './drive';
+import { compliance } from './compliance';
+import { APP_MODE, HUB_URL, MODE_API } from './mode';
+import { hub } from './hub';
+import { readPass, safeNext, type SsoApp } from './sso';
 import { listConnections, oauthRouter, revokeConnection } from './oauth';
-import { readPass, safeNext } from './sso';
 import { mcpHandler, mcpNotAllowed, mcpPreflight } from './mcp';
 import { allocateReference, peekReference } from './references';
 import { getSettings } from './settings';
@@ -54,29 +57,32 @@ app.use((_req, res, next) => {
 for (const dir of WELL_KNOWN_DIRS) app.use('/.well-known', express.static(dir, { dotfiles: 'allow', index: false }));
 
 // ---------- AI assistants (Claude, ChatGPT): OAuth sign-in and the MCP endpoint ----------
-app.use(oauthRouter);
-app.options('/mcp', mcpPreflight);
-app.post('/mcp', mcpHandler);
-app.get('/mcp', mcpNotAllowed);
-app.delete('/mcp', mcpNotAllowed);
+if (APP_MODE === 'quotes' || APP_MODE === 'mcs') {
+  app.use(oauthRouter);
+  app.options('/mcp', mcpPreflight);
+  app.post('/mcp', mcpHandler);
+  app.get('/mcp', mcpNotAllowed);
+  app.delete('/mcp', mcpNotAllowed);
+}
 
 // ---------- single sign-in from the hub (open: the pass is the proof) ----------
-const HUB_URL = (process.env.HUB_URL ?? '').replace(/\/+$/, '');
-const ssoPage = (title: string, body: string) => `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>`
+const page = (title: string, body: string) => `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>`
   + '<style>body{font:15px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;background:#f6f7f8;color:#1f2937}div{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:24px;max-width:420px}a{color:#0f5132}</style>'
   + `</head><body><div>${body}</div></body></html>`;
 const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
-app.get('/sso', async (req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  res.setHeader('Referrer-Policy', 'no-referrer');
-  const c = readPass(String(req.query.t ?? ''), 'quotes');
-  if (typeof c === 'string') {
-    res.status(403).type('html').send(ssoPage('Sign-in', `<h2>Couldn't sign you in</h2><p>${esc(c)}</p>${HUB_URL ? `<p><a href="${esc(HUB_URL)}">Back to the hub</a></p>` : ''}<p><a href="/">Sign in with a password</a></p>`));
-    return;
-  }
-  await ssoSignIn(req, res, c);
-  res.redirect(303, safeNext(req.query.next));
-});
+if (APP_MODE !== 'hub') {
+  app.get('/sso', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    const c = readPass(String(req.query.t ?? ''), APP_MODE as SsoApp);
+    if (typeof c === 'string') {
+      res.status(403).type('html').send(page('Sign-in', `<h2>Couldn't sign you in</h2><p>${esc(c)}</p>${HUB_URL ? `<p><a href="${esc(HUB_URL)}">Back to the hub</a></p>` : ''}<p><a href="/">Sign in with a password</a></p>`));
+      return;
+    }
+    await ssoSignIn(req, res, c);
+    res.redirect(303, safeNext(req.query.next));
+  });
+}
 
 // ---------- sign-in (open) ----------
 app.get('/api/auth/me', me);
@@ -96,6 +102,17 @@ app.delete('/api/connections/:id', async (req, res) => {
   if (await revokeConnection(req.user!, String(req.params.id))) res.json({ ok: true });
   else res.status(404).json({ error: 'That connection was not found.' });
 });
+
+// The MCS app and the hub serve only their own API (plus sign-in and the team)
+if (APP_MODE === 'mcs') app.use(compliance);
+if (APP_MODE === 'hub') app.use(hub);
+if (APP_MODE !== 'quotes') {
+  const allowed = MODE_API[APP_MODE];
+  app.use('/api', (req, res, next) => {
+    if (allowed.some((p) => req.originalUrl.startsWith(p))) next();
+    else res.status(404).json({ error: 'Not found.' });
+  });
+}
 
 app.get('/api/references/next', peekReference);
 app.post('/api/references', allocateReference);
@@ -170,6 +187,7 @@ app.post('/api/users', requireAdmin, addUser);
 app.delete('/api/users/:id', requireAdmin, removeUser);
 app.post('/api/users/:id/password', requireAdmin, setPassword);
 app.post('/api/users/:id/role', requireAdmin, setRole);
+app.post('/api/users/:id/apps', requireAdmin, setApps);
 
 /** What's wrong with the uploaded EV template, if anything (an older preparation still works, without the options summary) */
 async function evTemplateProblem() {
@@ -342,6 +360,25 @@ app.post('/api/admin/extra-products', requireAdmin, raw, async (req, res) => {
 
 // ---------- the app itself ----------
 if (process.env.NODE_ENV === 'production' || existsSync(DIST_DIR)) {
+  // The MCS app and the hub are the same build under their own names
+  const NAMES = {
+    mcs: { name: 'Rexperts MCS Compliance', short: 'REX MCS', description: 'MCS job files and company records for Rexperts' },
+    hub: { name: 'Rexperts', short: 'REX', description: 'Sign in once to the Rexperts apps' },
+  } as const;
+  const named = APP_MODE === 'quotes' ? null : NAMES[APP_MODE];
+  const namedPage = () => readFileSync(path.join(DIST_DIR, 'index.html'), 'utf8')
+    .replace(/<title>[^<]*<\/title>/, `<title>${named!.name}</title>`)
+    .replace(/(apple-mobile-web-app-title" content=")[^"]*/, `$1${named!.short}`);
+  if (named) {
+    app.get('/manifest.json', (_req, res) => {
+      res.type('application/manifest+json').json({
+        name: named.name, short_name: named.short, description: named.description,
+        start_url: '/', scope: '/', display: 'standalone', background_color: '#00281f', theme_color: '#00281f',
+        icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }],
+      });
+    });
+    app.get(['/', '/index.html'], (_req, res) => { res.type('html').send(namedPage()); });
+  }
   app.use(express.static(DIST_DIR, {
     index: false,
     maxAge: '1h',
@@ -351,6 +388,6 @@ if (process.env.NODE_ENV === 'production' || existsSync(DIST_DIR)) {
       if (file.endsWith('sw.js')) res.setHeader('Cache-Control', 'no-cache');
     },
   }));
-  app.get(/^(?!\/api).*/, (_req, res) => res.sendFile('index.html', { root: DIST_DIR }));
+  app.get(/^(?!\/api).*/, (_req, res) => (named ? res.type('html').send(namedPage()) : res.sendFile('index.html', { root: DIST_DIR })));
 }
 

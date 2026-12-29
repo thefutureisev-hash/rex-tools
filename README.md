@@ -96,6 +96,19 @@ PRICE_DATA_DIR=/path/to/private npx tsx scripts/prepare-template.mts "REX Commer
 and upload the result on Team & data. This hides the placeholder text (needs `pdftoppm` and Python with
 Pillow). If the template's layout changes, the positions in `TEMPLATE` (`shared/quotePdf.ts`) need updating.
 
+## MCS compliance
+
+The **MCS compliance** tab keeps a job file for every solar PV / battery installation: a checklist from enquiry to
+handover and notifications, with the evidence (photos, certificates, test reports) attached to each item, deadlines
+counted from the commissioning date (MCS registration, DNO G98/G99, Building Regulations) and red flags (e.g.
+installing before G99 approval). **Company records** holds the training register, calibration, complaints,
+non-conformities, procedures, subcontractors and certification dates; **Assessment readiness** shows everything an
+assessor would find. Rules live in `shared/mcs.ts`; what MCS requires and the sources are in
+[docs/mcs-compliance.md](docs/mcs-compliance.md).
+
+Job files and evidence are stored in `PRICE_DATA_DIR/projects/`, company records in `PRICE_DATA_DIR/compliance/`
+(outside git, like the quotes). Back that folder up: it is the record an assessor will ask for.
+
 ## Logins
 
 Every API route needs a signed-in user. Users live in `PRICE_DATA_DIR/users.json` (scrypt-hashed
@@ -115,3 +128,21 @@ quotes) and **staff** (quotes). On a fresh server the app shows a one-time setup
 - After the first sign-in, upload the Midsummer sheet, the prepared quotation template and any extra
   products on "Team & data".
 
+
+## The hub: one sign-in for every app
+
+The same build runs as the hub with `APP_MODE=hub` (planned for hub.rexperts.co.uk). People sign in
+once and get a tile for each app they may use: Quote Builder, MCS Compliance and Outreach. An admin
+sets who can open what, and as what, on the hub's Team page.
+
+Opening an app gets a signed pass from the hub that lasts 60 seconds and works once. The app checks
+it at `/sso` (Outreach: `/sso.php`) and signs the person in, making their login there on first use
+and keeping its role in line with the hub. Each app's own passwords still work.
+
+| Where | Settings |
+| --- | --- |
+| Hub | `APP_MODE=hub`, `SSO_SECRET`, `SESSION_SECRET`, `SETUP_CODE`, `PRICE_DATA_DIR` |
+| Quote Builder, MCS | also `SSO_SECRET` (the same value) and `HUB_URL=https://hub.rexperts.co.uk` |
+| Outreach | `sso.php` and `app/config/sso.php`: see [outreach/README.md](outreach/README.md) |
+
+The app addresses can be changed with `HUB_QUOTES_URL`, `HUB_MCS_URL` and `HUB_OUTREACH_URL`.
