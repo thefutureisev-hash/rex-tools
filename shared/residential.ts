@@ -44,6 +44,20 @@ export interface ResidentialSystemType {
   batteryModuleKwh?: number;
 }
 
+/** The batteries of a system's make in the price list (real batteries, not brackets or enclosures) */
+export function systemBatteries(products: Product[], system: ResidentialSystemType | undefined): Product[] {
+  if (!system?.brand) return [];
+  const brand = system.brand.toLowerCase();
+  return products.filter((p) => p.category === 'battery' && (p.brand ?? '').toLowerCase() === brand
+    && (p.capacityKwh ?? 0) > 0 && !/bracket|enclosure|mount|cable|stand|cover|kit\b/i.test(p.name));
+}
+
+/** The battery model used: the one chosen, else the first of the system's make */
+export function systemBattery(products: Product[], system: ResidentialSystemType | undefined, sku?: string | null): Product | null {
+  const list = systemBatteries(products, system);
+  return list.find((p) => p.sku === sku) ?? list[0] ?? null;
+}
+
 /** Battery sizes to offer for a system: its module steps (4.5, 9, 13.5…) or 5 kWh steps */
 export function batterySizes(system: ResidentialSystemType | undefined, upTo = 20): number[] {
   const m = system?.batteryModuleKwh && system.batteryModuleKwh > 0 ? system.batteryModuleKwh : 5;
@@ -151,6 +165,8 @@ export interface ResidentialInput {
   custom?: CustomProducts;
   /** An inverter chosen from the price list for Option A (unset: matched automatically) */
   inverterSku?: string | null;
+  /** The battery model, for a system with its own make (Eleven Energy): unset = the first of that make's batteries */
+  batterySku?: string | null;
   /** DC cable needed, metres (unset: the standard allowance); bought in 100 m reels. More than the standard adds to the price */
   dcCableMetres?: number | null;
   /** Payment stages for this quote; null = the default residential schedule */
@@ -418,6 +434,10 @@ export function priceResidential(
   const panel = catalog.products.find((p) => p.sku === input.panelSku);
   const kWp = round2(((panel?.watts ?? 0) * input.panelCount) / 1000);
   const system = s.systemTypes.find((t) => t.id === input.systemTypeId) ?? s.systemTypes[0];
+  // A system with its own make (Eleven Energy): the battery model chosen, in whole modules
+  const batteryModel = input.batteryKwh > 0 && !input.custom?.battery ? systemBattery(catalog.products, system, input.batterySku) : null;
+  const batteryModules = batteryModel ? Math.ceil(input.batteryKwh / (batteryModel.capacityKwh || 1) - 0.01) : 0;
+  if (input.batterySku && batteryModel && batteryModel.sku !== input.batterySku) warnings.push('The battery chosen is not in the price list; priced with ' + productName(batteryModel) + '.');
 
   if (!panel) warnings.push('Choose a panel.');
   if (kWp > 0 && (kWp < s.kwpRange[0] || kWp > s.kwpRange[1])) {
@@ -442,7 +462,13 @@ export function priceResidential(
   let bundledPrice = 0;
   if (input.batteryKwh > 0) {
     bundledPrice += round2((input.batteryKwh / 5) * system.batteryPer5kWh);
-    bundled.push({ description: system.batteryName ? `${input.batteryKwh} kWh ${system.batteryName}` : `${input.batteryKwh} kWh battery storage${system.id !== s.systemTypes[0].id ? ` (${system.label})` : ''}`, amount: 0, included: true });
+    bundled.push({
+      description: batteryModel
+        ? `${input.batteryKwh} kWh ${system.batteryName ?? `${system.label} battery`} (${batteryModules} × ${productName(batteryModel)})`
+        : system.batteryName ? `${input.batteryKwh} kWh ${system.batteryName}`
+        : `${input.batteryKwh} kWh battery storage${system.id !== s.systemTypes[0].id ? ` (${system.label})` : ''}`,
+      amount: 0, included: true,
+    });
   }
   const extras = input.extras.filter((x) => x.description || x.price || x.cost);
   for (const x of extras.filter((e) => e.included)) {
@@ -552,9 +578,12 @@ export function priceResidential(
     if (input.batteryKwh > 0) {
       breakdown.push({
         key: 'battery-package',
-        description: `Battery ${input.batteryKwh} kWh${hybrid?.hybrid ? '' : ', hybrid inverter extra'}, battery installation`,
+        description: `Battery ${input.batteryKwh} kWh${batteryModel ? ` (${batteryModules} × ${productName(batteryModel)})` : ''}${hybrid?.hybrid ? '' : ', hybrid inverter extra'}, battery installation`,
         // A battery typed in by hand uses its own cost
-        amount: round2((input.custom?.battery ? input.custom.battery.cost || 0 : (input.batteryKwh / 5) * (s.cost.batteryPer5kWh[system.id] ?? 0))
+        amount: round2((input.custom?.battery ? input.custom.battery.cost || 0
+          // A battery model from the price list (Eleven Energy): its modules at their cost
+          : batteryModel ? batteryModules * batteryModel.costPrice
+          : (input.batteryKwh / 5) * (s.cost.batteryPer5kWh[system.id] ?? 0))
           // The matched hybrid is already in the inverter line; otherwise allow for the upgrade
           + (hybrid?.hybrid ? 0 : s.cost.hybridInverterExtra[system.id] ?? 0) + settings.labour.batteryInstall),
       });

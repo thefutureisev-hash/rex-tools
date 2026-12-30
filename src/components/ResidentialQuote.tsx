@@ -14,7 +14,7 @@ import { makeQuotePdf } from '../pdf';
 import { ScopeNotes } from './ScopeNotes';
 import { EvAddOnCard, evOverride } from './EvAddOnCard';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { batterySizes, normaliseOptions, OPTION_LETTERS, optionName, variantName, type ResidentialArrangement, type ResidentialOptionResult, RESIDENTIAL_SAVINGS, solarPrice, withRoofDefaults, type ResidentialInput, type ResidentialResult, type ResidentialSettings } from '../../shared/residential';
+import { batterySizes, systemBatteries, normaliseOptions, OPTION_LETTERS, optionName, variantName, type ResidentialArrangement, type ResidentialOptionResult, RESIDENTIAL_SAVINGS, solarPrice, withRoofDefaults, type ResidentialInput, type ResidentialResult, type ResidentialSettings } from '../../shared/residential';
 import { dcCableReels, ORIENTATION_LABELS } from '../../shared/pricing';
 import { residentialPdfData, residentialTextSummary } from '../../shared/quoteDocs';
 import { TextSummaryButton } from './TextSummaryButton';
@@ -92,6 +92,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
   /** Battery sizes for the chosen system: Eleven Energy in 4.5 kWh modules, others in 5 kWh steps */
   const system = rs?.systemTypes.find((t) => t.id === q.systemTypeId) ?? rs?.systemTypes[0];
   const sizes = batterySizes(system, 30);
+  const ownBatteries = systemBatteries(products, system);
   const withCurrent = (k: number) => (sizes.includes(k) ? sizes : [...sizes, k].sort((a, b) => a - b)); // keep an older quote's size
   /** An inverter picker for an option: automatic, or any inverter in the price list (closest sizes first) */
   const pickInverter: PickInverter = ({ value, onChange, kWp: size, hybrid, orientation: ori, auto }) => (
@@ -251,13 +252,20 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
                   return { ...x, inverterSku: v || null, custom: rest };
                 })}
               >
-                <option value="">Automatic ({q.batteryKwh ? 'hybrid matched to the battery' : 'sized to the array'})</option>
+                <option value="">Automatic ({system?.brand ? `${system.brand} hybrid, right size for the ${q.batteryKwh ? 'array and battery' : 'array'}` : q.batteryKwh ? 'hybrid matched to the battery' : 'sized to the array'})</option>
                 <option value={MANUAL}>Enter manually…</option>
-                <InverterOptions items={inverters} used={new Set(q.inverterSku ? [q.inverterSku] : [])} kWp={kWp} phase={1} hybrid={q.batteryKwh > 0}
+                <InverterOptions items={inverters} brand={system?.brand} used={new Set(q.inverterSku ? [q.inverterSku] : [])} kWp={kWp} phase={1} hybrid={q.batteryKwh > 0 || !!system?.brand}
                   maxRatio={(q.orientation ?? 'S') === 'E_W' ? settings?.maxDcAcRatio.E_W ?? 1.5 : settings?.maxDcAcRatio.default ?? 1.3}
                   render={(p) => <option key={p.sku} value={p.sku}>{p.brand} {p.name} ({money(p.costPrice)}){sup(p)}</option>} />
               </SearchSelect>
             </label>
+            {ownBatteries.length > 0 && q.batteryKwh > 0 && !q.custom?.battery && (
+              <label className="span2">{system?.brand} battery
+                <select value={q.batterySku && ownBatteries.some((b) => b.sku === q.batterySku) ? q.batterySku : ownBatteries[0].sku} onChange={(e) => set('batterySku', e.target.value)}>
+                  {ownBatteries.map((b) => <option key={b.sku} value={b.sku}>{b.name} ({b.capacityKwh} kWh per module){sup(b)}</option>)}
+                </select>
+              </label>
+            )}
             {q.custom?.battery && <ManualFields kind="battery" custom={q.custom} onChange={(c) => setQ((x) => ({ ...x, custom: c, batteryKwh: c.battery?.kWh ?? x.batteryKwh }))} />}
             {q.custom?.inverter && <ManualFields kind="inverter" custom={q.custom} onChange={(c) => set('custom', c)} />}
             <BatteryList sizes={sizes}

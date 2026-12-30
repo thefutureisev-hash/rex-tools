@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import catalogProducts from '../data/sample-catalog.json';
 import settingsJson from '../data/settings.json';
-import { priceResidential, solarPrice, withRoofDefaults, type ResidentialInput } from '../shared/residential';
+import { batterySizes, priceResidential, solarPrice, systemBatteries, withRoofDefaults, type ResidentialInput } from '../shared/residential';
 import { residentialPdfData, residentialTextSummary } from '../shared/quoteDocs';
 import { inverterFits } from '../shared/pricing';
 import type { Catalog, Product, Settings } from '../shared/types';
@@ -50,7 +50,7 @@ describe('priceResidential', () => {
     const r = priceResidential(input({ batteryKwh: 10 }), catalog, settings);
     const plain = priceResidential(input(), catalog, settings);
     expect(r.lines[0].amount).toBe(plain.lines[0].amount + 3000);
-    expect(r.lines[1]).toMatchObject({ description: '10 kWh Eleven Energy sodium-ion battery', amount: 0, included: true });
+    expect(r.lines[1]).toMatchObject({ description: '10 kWh battery storage', amount: 0, included: true });
     expect(r.net).toBe(plain.net + 3000);
   });
 
@@ -175,7 +175,7 @@ describe('battery options', () => {
     expect(o.name).toBe('Big battery');
     // The battery is in the solar line, so only that line changes
     expect(o.lines[0].amount - r.lines[0].amount).toBe(3000);
-    expect(o.lines[1]).toMatchObject({ description: '10 kWh Eleven Energy sodium-ion battery', included: true });
+    expect(o.lines[1]).toMatchObject({ description: '10 kWh battery storage', included: true });
     expect(o.net - r.net).toBe(3000);
     expect(r.inverter).toBeNull();
     expect(o.inverter?.acKw).toBe(5);
@@ -289,7 +289,7 @@ describe('residential text summary', () => {
     expect(t).toMatch(/^RESIDENTIAL SOLAR PV PROPOSAL – 1 Road, London/);
     expect(t).toContain('Client: Jo Bloggs');
     expect(t).toContain('Reference: Q-1');
-    expect(t).toContain('- 5 kWh Eleven Energy sodium-ion battery');
+    expect(t).toContain('- 5 kWh battery storage');
     expect(t).toContain('- Bird protection');
     expect(t).toContain(`Total inc. VAT: £${r.gross.toLocaleString('en-GB', { minimumFractionDigits: 2 })}`);
     expect(t).toMatch(/Estimated saving £[\d,]+ a year/);
@@ -589,40 +589,54 @@ describe('bird protection on pitched roofs', () => {
   });
 });
 
-describe('Eleven Energy is the standard system', () => {
+describe('Eleven Energy system', () => {
   const eleven = (sku: string, acKw: number, cost: number): Product => ({
     sku, category: 'inverter', brand: 'Eleven Energy', name: `North Sea ${acKw} kW Hybrid`, acKw, maxDcKw: acKw * 1.5, phase: 1, hybrid: true, costPrice: cost, supplier: 'test',
   } as Product);
-  const withEleven: Catalog = { ...catalog, products: [...products, eleven('EL-3.6', 3.6, 900), eleven('EL-5', 5, 1100), eleven('EL-6', 6, 1300)] };
+  const bat = (sku: string, name: string, cost: number): Product => ({ sku, category: 'battery', brand: 'Eleven Energy', name, capacityKwh: 4.5, costPrice: cost, supplier: 'test' } as Product);
+  const withEleven: Catalog = { ...catalog, products: [...products, eleven('EL-3.6', 3.6, 900), eleven('EL-5', 5, 1100), eleven('EL-6', 6, 1300),
+    bat('VOLTA', 'Volta ELB-4.5 Sodium Ion Battery', 1000), bat('GALVANI', 'Galvani ELB-4.5-02 Stackable', 1200), bat('BRK', 'Volta 4.5 kWh Wall Mount Brackets', 50)] };
+  const el = (o: Partial<ResidentialInput> = {}) => input({ systemTypeId: 'eleven', ...o });
 
-  it('is first, with 4.5 kWh battery modules', async () => {
-    const { batterySizes } = await import('../shared/residential');
-    expect(s.systemTypes[0]).toMatchObject({ id: 'standard', brand: 'Eleven Energy', batteryModuleKwh: 4.5 });
-    expect(batterySizes(s.systemTypes[0], 18)).toEqual([0, 4.5, 9, 13.5, 18]);
-    expect(batterySizes(s.systemTypes[1], 20)).toEqual([0, 5, 10, 15, 20]);
+  it('standard (Fox / SolaX / Growatt) stays first; Eleven Energy is a choice with 4.5 kWh modules', () => {
+    expect(s.systemTypes.map((t) => t.id)).toEqual(['standard', 'eleven', 'sigenergy']);
+    expect(s.systemTypes[0].label).toMatch(/Fox/);
+    expect(batterySizes(s.systemTypes[1], 18)).toEqual([0, 4.5, 9, 13.5, 18]);
+    expect(batterySizes(s.systemTypes[0], 20)).toEqual([0, 5, 10, 15, 20]);
   });
 
-  it('uses the Eleven Energy hybrid that fits, even when another make is cheaper', () => {
-    const r = priceResidential(input({ batteryKwh: 9 }), withEleven, settings);
+  it('standard does not prefer Eleven Energy', () => {
+    const r = priceResidential(input({ batteryKwh: 10 }), withEleven, settings);
+    expect(r.lines[1].description).toBe('10 kWh battery storage');
+  });
+
+  it('Eleven Energy: the right-sized Eleven hybrid, and the battery model in modules', () => {
+    const r = priceResidential(el({ batteryKwh: 9 }), withEleven, settings);
     expect(r.inverter?.brand).toBe('Eleven Energy');
     expect(r.inverter?.acKw).toBe(5); // 9 kWh × 0.5 kW per kWh → at least 4.5 kW
-    expect(r.lines[1].description).toBe('9 kWh Eleven Energy sodium-ion battery');
-    expect(r.warnings.join(' ')).not.toMatch(/modules/);
+    expect(r.lines[1].description).toBe('9 kWh Eleven Energy sodium-ion battery (2 × Eleven Energy Volta ELB-4.5 Sodium Ion Battery)');
+    expect(r.cost!.breakdown.find((l) => l.key === 'battery-package')!.amount).toBe(2000 + settings.labour.batteryInstall);
+    expect(systemBatteries(withEleven.products, s.systemTypes[1]).map((p) => p.sku)).toEqual(['VOLTA', 'GALVANI']); // not the brackets
   });
 
-  it('solar only also gets the Eleven Energy hybrid (battery-ready)', () => {
-    const r = priceResidential(input(), withEleven, settings); // 3.6 kWp
+  it('Eleven Energy: another battery model can be chosen', () => {
+    const r = priceResidential(el({ batteryKwh: 13.5, batterySku: 'GALVANI' }), withEleven, settings);
+    expect(r.lines[1].description).toMatch(/3 × Eleven Energy Galvani/);
+  });
+
+  it('Eleven Energy: an inverter can still be chosen by hand', () => {
+    const r = priceResidential(el({ batteryKwh: 9, inverterSku: 'EL-6' }), withEleven, settings);
+    expect(r.inverter?.sku).toBe('EL-6');
+  });
+
+  it('Eleven Energy solar only gets the Eleven hybrid (battery-ready)', () => {
+    const r = priceResidential(el(), withEleven, settings); // 3.6 kWp
     expect(r.inverter?.sku).toBe('EL-3.6');
-    expect(residentialPdfData(input(), r, settings, withEleven).sections[0].scope.rows.inverter[1]).toMatch(/ready for a battery/);
-  });
-
-  it('falls back to any hybrid when no Eleven Energy one is in the price list', () => {
-    const r = priceResidential(input({ batteryKwh: 9 }), catalog, settings);
-    expect(r.inverter?.hybrid).toBe(true);
+    expect(residentialPdfData(el(), r, settings, withEleven).sections[0].scope.rows.inverter[1]).toMatch(/ready for a battery/);
   });
 
   it('warns when the battery is not a whole number of 4.5 kWh modules', () => {
-    const r = priceResidential(input({ batteryKwh: 10 }), withEleven, settings);
+    const r = priceResidential(el({ batteryKwh: 10 }), withEleven, settings);
     expect(r.warnings.join(' ')).toMatch(/4.5 kWh modules: 10 kWh .*try 9 kWh/);
   });
 });

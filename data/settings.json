@@ -188,12 +188,19 @@
     "systemTypes": [
       {
         "id": "standard",
-        "label": "Standard (Eleven Energy)",
+        "label": "Standard (Fox / SolaX / Growatt)",
+        "solarUplift": 0,
+        "batteryPer5kWh": 1500
+      },
+      {
+        "id": "eleven",
+        "label": "Eleven Energy",
         "brand": "Eleven Energy",
         "batteryName": "Eleven Energy sodium-ion battery",
         "batteryModuleKwh": 4.5,
         "solarUplift": 0,
-        "batteryPer5kWh": 1500
+        "batteryPer5kWh": 1500,
+        "unconfirmed": true
       },
       {
         "id": "sigenergy",
@@ -253,14 +260,17 @@
       "dcCableMetres": 100,
       "batteryPer5kWh": {
         "standard": 900,
+        "eleven": 900,
         "sigenergy": 1500
       },
       "hybridInverterExtra": {
         "standard": 380,
+        "eleven": 380,
         "sigenergy": 380
       },
       "systemExtra": {
         "standard": 0,
+        "eleven": 0,
         "sigenergy": 700
       }
     },

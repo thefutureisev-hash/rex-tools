@@ -76,7 +76,7 @@ export function ProductOptions<P extends { sku: string }>({ items, used, label, 
  * phase in other sizes and the other phase, each by how close the size is.
  */
 export function InverterOptions<P extends { sku: string; acKw?: number | null; maxDcKw?: number | null; phase?: number | null; hybrid?: boolean | null; costPrice: number }>({
-  items, used, kWp, phase, maxRatio, hybrid, render,
+  items, used, kWp, phase, maxRatio, hybrid, render, brand,
 }: {
   items: P[];
   used: Set<string>;
@@ -87,13 +87,17 @@ export function InverterOptions<P extends { sku: string; acKw?: number | null; m
   /** A battery is fitted, so a hybrid is needed */
   hybrid?: boolean;
   render: (p: P) => React.ReactNode;
+  /** A make to list first (the system's own, e.g. Eleven Energy) */
+  brand?: string;
 }) {
   const ac = (p: P) => p.acKw ?? 0;
+  const mine = (p: P) => !!brand && ((p as { brand?: string | null }).brand ?? '').toLowerCase() === brand.toLowerCase();
   const fits = (p: P) => p.phase === phase && ac(p) * maxRatio >= kWp && (p.maxDcKw ?? 0) >= kWp && (!hybrid || !!p.hybrid);
   const target = kWp / maxRatio;
   const near = (a: P, b: P) => Math.abs(ac(a) - kWp) - Math.abs(ac(b) - kWp) || a.costPrice - b.costPrice;
-  const best = kWp > 0 ? items.filter(fits).sort((a, b) => ac(a) - ac(b) || a.costPrice - b.costPrice) : [];
-  const taken = new Set(best.map((p) => p.sku));
+  const own = brand ? items.filter((p) => mine(p) && p.phase === phase).sort((a, b) => Number(fits(b)) - Number(fits(a)) || near(a, b)) : [];
+  const best = kWp > 0 ? items.filter((p) => fits(p) && !mine(p)).sort((a, b) => ac(a) - ac(b) || a.costPrice - b.costPrice) : [];
+  const taken = new Set([...own, ...best].map((p) => p.sku));
   const usedRest = items.filter((p) => used.has(p.sku) && !taken.has(p.sku));
   for (const p of usedRest) taken.add(p.sku);
   const samePhase = items.filter((p) => !taken.has(p.sku) && p.phase === phase).sort(near);
@@ -101,6 +105,7 @@ export function InverterOptions<P extends { sku: string; acKw?: number | null; m
   const kw = kWp.toFixed(2);
   return (
     <>
+      {own.length > 0 && <optgroup label={`${brand}${hybrid ? ' hybrid' : ''} (best fit first)`}>{own.map(render)}</optgroup>}
       {best.length > 0 && <optgroup label={`Best match: ${phase === 3 ? 'three' : 'single'}-phase${hybrid ? ' hybrid' : ''}, fits ${kw} kWp (from ${target.toFixed(1)} kW AC)`}>{best.map(render)}</optgroup>}
       {usedRest.length > 0 && <optgroup label="Used in this quote">{usedRest.map(render)}</optgroup>}
       {samePhase.length > 0 && <optgroup label={`${phase === 3 ? 'Three' : 'Single'}-phase, other sizes (closest first)`}>{samePhase.map(render)}</optgroup>}
