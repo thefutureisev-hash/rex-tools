@@ -88,7 +88,7 @@ const residential = z.object({
   flatOrientation: z.enum(['S', 'E_W']).optional().describe('Mixed roof: flat-roof panels facing south (default) or east/west'),
   dcCableMetres: z.number().int().min(10).max(2000).optional().describe('DC cable needed in metres, only if the design or survey gives it; leave out for the standard allowance'),
   orientation: orientation.optional(),
-  batteryKwh: z.number().min(0).max(100).default(0).describe('Battery size in kWh; 0 for none'),
+  batteryKwh: z.number().min(0).max(100).default(0).describe('Battery size in kWh; 0 for none. The standard system is Eleven Energy (inverter and sodium-ion battery), in 4.5 kWh modules: 4.5, 9, 13.5, 18…'),
   systemTypeId: z.string().max(40).optional().describe('Battery system family; leave out for the standard one'),
   inverterSku: z.string().max(120).optional().describe('An inverter from search_products (category inverter), only if the project specifies one; leave out to match automatically'),
   optionName: z.string().max(80).optional().describe('Name of Option A (the panels above) when there are options, e.g. "Option A – front roof"'),

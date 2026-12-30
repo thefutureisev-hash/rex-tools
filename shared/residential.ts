@@ -36,6 +36,20 @@ export interface ResidentialSystemType {
   batteryPer5kWh: number;
   /** Shown as a warning while the figures are placeholders */
   unconfirmed?: boolean;
+  /** The make used for this system: its hybrid inverter is chosen automatically (e.g. "Eleven Energy") */
+  brand?: string;
+  /** The battery's name on the quote (e.g. "Eleven Energy sodium-ion battery") */
+  batteryName?: string;
+  /** Size of one battery module, kWh: battery sizes are offered in these steps (e.g. 4.5) */
+  batteryModuleKwh?: number;
+}
+
+/** Battery sizes to offer for a system: its module steps (4.5, 9, 13.5…) or 5 kWh steps */
+export function batterySizes(system: ResidentialSystemType | undefined, upTo = 20): number[] {
+  const m = system?.batteryModuleKwh && system.batteryModuleKwh > 0 ? system.batteryModuleKwh : 5;
+  const out = [0];
+  for (let k = m; k <= upTo + 1e-9 || out.length < 5; k += m) out.push(Math.round(k * 100) / 100);
+  return out;
 }
 
 export interface ResidentialSettings {
@@ -259,10 +273,15 @@ export const optionName = (o: { name?: string } | undefined, i: number) => o?.na
 /**
  * The hybrid inverter for a battery: single phase, big enough for the array, and at
  * least hybridKwPerBatteryKwh kW per kWh of storage; the cheapest that qualifies
- * (or the largest that takes the array, if none is big enough).
+ * (or the largest that takes the array, if none is big enough). With a brand (the system's make),
+ * that make's hybrids are used when one fits.
  */
-export function matchHybrid(products: Product[], kWp: number, batteryKwh: number, orientation: Orientation, settings: Settings): Product | null {
-  const hybrids = products.filter((p) => p.category === 'inverter' && p.phase === 1 && p.hybrid && inverterFits(p, kWp, orientation, settings));
+export function matchHybrid(products: Product[], kWp: number, batteryKwh: number, orientation: Orientation, settings: Settings, brand?: string): Product | null {
+  let hybrids = products.filter((p) => p.category === 'inverter' && p.phase === 1 && p.hybrid && inverterFits(p, kWp, orientation, settings));
+  if (brand) {
+    const own = hybrids.filter((p) => (p.brand ?? '').toLowerCase() === brand.toLowerCase());
+    if (own.length) hybrids = own;
+  }
   if (!hybrids.length) return null;
   const need = batteryKwh * (settings.residential.cost.hybridKwPerBatteryKwh ?? 0.5);
   const big = hybrids.filter((p) => (p.acKw ?? 0) >= need);
@@ -405,6 +424,10 @@ export function priceResidential(
     warnings.push(`${kWp} kWp is outside the residential model's range (${s.kwpRange[0]}–${s.kwpRange[1]} kWp); check the price.`);
   }
   if (system.unconfirmed) warnings.push(`${system.label} prices are placeholders until confirmed.`);
+  const mod = system.batteryModuleKwh ?? 0;
+  if (mod > 0 && input.batteryKwh > 0 && !input.custom?.battery && Math.abs(input.batteryKwh / mod - Math.round(input.batteryKwh / mod)) > 0.01) {
+    warnings.push(`${system.brand ?? system.label} batteries come in ${mod} kWh modules: ${input.batteryKwh} kWh isn't a whole number of them (try ${Math.max(1, Math.round(input.batteryKwh / mod)) * mod} kWh).`);
+  }
   warnings.push(...customWarnings(rawInput.custom));
 
   // The solar line always comes first and carries the battery and any extras marked "included":
@@ -419,7 +442,7 @@ export function priceResidential(
   let bundledPrice = 0;
   if (input.batteryKwh > 0) {
     bundledPrice += round2((input.batteryKwh / 5) * system.batteryPer5kWh);
-    bundled.push({ description: `${input.batteryKwh} kWh battery storage${system.id !== s.systemTypes[0].id ? ` (${system.label})` : ''}`, amount: 0, included: true });
+    bundled.push({ description: system.batteryName ? `${input.batteryKwh} kWh ${system.batteryName}` : `${input.batteryKwh} kWh battery storage${system.id !== s.systemTypes[0].id ? ` (${system.label})` : ''}`, amount: 0, included: true });
   }
   const extras = input.extras.filter((x) => x.description || x.price || x.cost);
   for (const x of extras.filter((e) => e.included)) {
@@ -483,8 +506,14 @@ export function priceResidential(
     if (input.batteryKwh > 0 && !chosen.hybrid) warnings.push('The chosen inverter is not a hybrid; a battery needs a hybrid inverter or its own battery inverter.');
     if ((chosen.phase ?? 1) !== 1) warnings.push('The chosen inverter is three phase; most homes are single phase.');
   }
-  const hybrid = chosen ?? (input.batteryKwh > 0 && system.id === s.systemTypes[0].id && !input.custom?.inverter && panel
-    ? matchHybrid(catalog.products, kWp, input.batteryKwh, orientation, settings) : null);
+  // With a battery, the standard system uses a hybrid matched to the battery (the system's make first, e.g. Eleven
+  // Energy); without one, a system with its own make still uses that make's hybrid (battery-ready) when one fits
+  const auto = !input.custom?.inverter && !!panel;
+  const hybrid = chosen ?? (auto && input.batteryKwh > 0 && (system.id === s.systemTypes[0].id || system.brand)
+    ? matchHybrid(catalog.products, kWp, input.batteryKwh, orientation, settings, system.brand)
+    : auto && input.batteryKwh === 0 && system.brand
+      ? matchHybrid(catalog.products.filter((p) => (p.brand ?? '').toLowerCase() === system.brand!.toLowerCase()), kWp, 0, orientation, settings)
+      : null);
 
   // Internal cost estimate, using the developer engine for one plot
   let cost: ResidentialResult['cost'] = null;

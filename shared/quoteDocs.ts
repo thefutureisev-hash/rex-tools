@@ -361,10 +361,10 @@ export function residentialPdfData(
           : r.inverter && r.inverterChosen
             ? [`${productName(r.inverter)} or equivalent`, `${num(r.inverter.acKw ?? 0, 1)} kW${r.inverter.hybrid ? ' hybrid' : ''}, ${(r.inverter.phase ?? 1) === 3 ? 'three' : 'single'} phase`]
           : r.inverter
-            ? [`${productName(r.inverter)} or equivalent`, `${num(r.inverter.acKw ?? 0, 1)} kW hybrid, single phase, matched to the battery`]
+            ? [`${productName(r.inverter)} or equivalent`, `${num(r.inverter.acKw ?? 0, 1)} kW${r.inverter.hybrid ? ' hybrid' : ''}, single phase, ${batteryKwh ? 'matched to the battery' : 'sized to the array, ready for a battery'}`]
             : [`${system?.label ?? ''} inverter or equivalent`, 'Single phase, sized to the array'],
         battery: batteryKwh
-          ? [`${(first && bat?.name) || `${system?.label ?? 'Battery'} storage`} or equivalent`, `${num(batteryKwh, 1)} kWh capacity`]
+          ? [`${(first && bat?.name) || system?.batteryName || `${system?.label ?? 'Battery'} storage`} or equivalent`, `${num(batteryKwh, 1)} kWh capacity`]
           : ['Not included', 'Can be added later'],
         included: [
           'PV equipment, mounting, DC and AC cabling, isolators and generation meter',

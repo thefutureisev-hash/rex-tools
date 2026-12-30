@@ -14,7 +14,7 @@ import { makeQuotePdf } from '../pdf';
 import { ScopeNotes } from './ScopeNotes';
 import { EvAddOnCard, evOverride } from './EvAddOnCard';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { normaliseOptions, OPTION_LETTERS, optionName, variantName, type ResidentialArrangement, type ResidentialOptionResult, RESIDENTIAL_SAVINGS, solarPrice, withRoofDefaults, type ResidentialInput, type ResidentialResult, type ResidentialSettings } from '../../shared/residential';
+import { batterySizes, normaliseOptions, OPTION_LETTERS, optionName, variantName, type ResidentialArrangement, type ResidentialOptionResult, RESIDENTIAL_SAVINGS, solarPrice, withRoofDefaults, type ResidentialInput, type ResidentialResult, type ResidentialSettings } from '../../shared/residential';
 import { dcCableReels, ORIENTATION_LABELS } from '../../shared/pricing';
 import { residentialPdfData, residentialTextSummary } from '../../shared/quoteDocs';
 import { TextSummaryButton } from './TextSummaryButton';
@@ -89,6 +89,10 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
   const inverters = products.filter((p) => p.category === 'inverter');
   const sup = supplierLabel(products);
   const rs = settings?.residential;
+  /** Battery sizes for the chosen system: Eleven Energy in 4.5 kWh modules, others in 5 kWh steps */
+  const system = rs?.systemTypes.find((t) => t.id === q.systemTypeId) ?? rs?.systemTypes[0];
+  const sizes = batterySizes(system, 30);
+  const withCurrent = (k: number) => (sizes.includes(k) ? sizes : [...sizes, k].sort((a, b) => a - b)); // keep an older quote's size
   /** An inverter picker for an option: automatic, or any inverter in the price list (closest sizes first) */
   const pickInverter: PickInverter = ({ value, onChange, kWp: size, hybrid, orientation: ori, auto }) => (
     <SearchSelect value={value ?? ''} title="Inverter for this option" onChange={(e) => onChange(e.target.value || null)}>
@@ -233,7 +237,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
                   return { ...x, batteryKwh: +e.target.value, custom: rest };
                 })}
               >
-                {[0, 5, 10, 15, 20].map((k) => <option key={k} value={k}>{k ? `${k} kWh` : 'No battery'}</option>)}
+                {withCurrent(q.batteryKwh).filter((k) => k <= 20 || k === q.batteryKwh).map((k) => <option key={k} value={k}>{k ? `${k} kWh` : 'No battery'}</option>)}
                 <option value={MANUAL}>Other / enter manually…</option>
               </select>
             </label>
@@ -256,7 +260,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
             </label>
             {q.custom?.battery && <ManualFields kind="battery" custom={q.custom} onChange={(c) => setQ((x) => ({ ...x, custom: c, batteryKwh: c.battery?.kWh ?? x.batteryKwh }))} />}
             {q.custom?.inverter && <ManualFields kind="inverter" custom={q.custom} onChange={(c) => set('custom', c)} />}
-            <BatteryList
+            <BatteryList sizes={sizes}
               group={optionName({ name: q.optionName }, 0)} baseKwh={q.batteryKwh} list={q.batteryOptions ?? []}
               setList={(f) => setQ((x) => ({ ...x, batteryOptions: f(x.batteryOptions ?? []) }))}
               mainTotal={result?.gross} mainInverter={result?.inverter?.acKw} results={result?.options ?? []}
@@ -311,7 +315,7 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
         </section>
 
         {(q.arrangements ?? []).map((a, i) => (
-          <ArrangementCard key={a.id} a={a} index={i + 1} q={q} setQ={setQ} result={result} panels={panels} sup={sup}
+          <ArrangementCard key={a.id} sizes={sizes} a={a} index={i + 1} q={q} setQ={setQ} result={result} panels={panels} sup={sup}
             image={images[a.id]} setImage={(v) => setImage(a.id, v)} pickInverter={pickInverter} />
         ))}
         <button type="button" className="add add-arrangement" onClick={() => setQ((x) => ({
@@ -543,7 +547,6 @@ export function ResidentialQuote({ catalog, settings, incoming }: { catalog: Cat
   );
 }
 
-const BATTERY_SIZES = [0, 5, 10, 15, 20, 25, 30];
 
 type Img = { bytes: Uint8Array; type: 'png' | 'jpg'; name?: string };
 type Images = Record<string, Img | undefined>;
@@ -576,8 +579,8 @@ type Bat = { id: string; name?: string; batteryKwh: number; inverterSku?: string
 type PickInverter = (p: { value: string | null | undefined; onChange: (v: string | null) => void; kWp: number; hybrid: boolean; orientation?: Orientation | null; auto: string }) => ReactNode;
 
 /** One panel arrangement's battery options: each the same panels with another battery, priced separately */
-function BatteryList({ group, baseKwh, list, setList, results, mainTotal, mainInverter, name, onName, kWp, orientation, pickInverter }: {
-  group: string; baseKwh: number; list: Bat[]; setList: (f: (l: Bat[]) => Bat[]) => void;
+function BatteryList({ sizes, group, baseKwh, list, setList, results, mainTotal, mainInverter, name, onName, kWp, orientation, pickInverter }: {
+  sizes: number[]; group: string; baseKwh: number; list: Bat[]; setList: (f: (l: Bat[]) => Bat[]) => void;
   results: ResidentialOptionResult[]; mainTotal?: number; mainInverter?: number | null;
   /** The arrangement's size and facing, for the inverter choice */
   kWp: number; orientation?: Orientation | null; pickInverter: PickInverter;
@@ -585,7 +588,10 @@ function BatteryList({ group, baseKwh, list, setList, results, mainTotal, mainIn
   name?: string; onName: (v: string) => void;
 }) {
   const set = (id: string, v: Partial<Bat>) => setList((all) => all.map((x) => (x.id === id ? { ...x, ...v } : x)));
-  const add = () => setList((o) => [...o, { id: uid(), batteryKwh: Math.min(30, Math.max(baseKwh, ...o.map((x) => x.batteryKwh)) + 5) }]);
+  const add = () => setList((o) => {
+    const top = Math.max(baseKwh, ...o.map((x) => x.batteryKwh));
+    return [...o, { id: uid(), batteryKwh: sizes.find((k) => k > top) ?? sizes[sizes.length - 1] }];
+  });
   return (
     <div className="battery-options">
       <div className="bo-head">
@@ -607,7 +613,7 @@ function BatteryList({ group, baseKwh, list, setList, results, mainTotal, mainIn
           <div className="bo-row" key={o.id}>
             <input value={o.name ?? ''} placeholder={variantName(group, o.batteryKwh, true)} onChange={(e) => set(o.id, { name: e.target.value })} />
             <select value={o.batteryKwh} onChange={(e) => set(o.id, { batteryKwh: +e.target.value })}>
-              {BATTERY_SIZES.map((k) => <option key={k} value={k}>{k ? `${k} kWh battery` : 'No battery'}</option>)}
+              {(sizes.includes(o.batteryKwh) ? sizes : [...sizes, o.batteryKwh].sort((x, y) => x - y)).map((k) => <option key={k} value={k}>{k ? `${k} kWh battery` : 'No battery'}</option>)}
             </select>
             {pickInverter({
               value: o.inverterSku, onChange: (v) => set(o.id, { inverterSku: v }), kWp, hybrid: o.batteryKwh > 0, orientation,
@@ -624,8 +630,8 @@ function BatteryList({ group, baseKwh, list, setList, results, mainTotal, mainIn
 }
 
 /** Option B, C…: another panel arrangement, with its own battery, battery options and layout image */
-function ArrangementCard({ a, index, q, setQ, result, panels, sup, image, setImage, pickInverter }: {
-  a: ResidentialArrangement; index: number; q: ResidentialInput; pickInverter: PickInverter;
+function ArrangementCard({ sizes, a, index, q, setQ, result, panels, sup, image, setImage, pickInverter }: {
+  sizes: number[]; a: ResidentialArrangement; index: number; q: ResidentialInput; pickInverter: PickInverter;
   setQ: (f: (x: ResidentialInput) => ResidentialInput) => void;
   result: ResidentialResult | null; panels: Product[]; sup: (p: Product) => string;
   image: Img | undefined; setImage: (v: Img | null) => void;
@@ -670,7 +676,7 @@ function ArrangementCard({ a, index, q, setQ, result, panels, sup, image, setIma
         </label>
         {!add && <label>Battery
           <select value={a.batteryKwh} onChange={(e) => set({ batteryKwh: +e.target.value })}>
-            {BATTERY_SIZES.map((k) => <option key={k} value={k}>{k ? `${k} kWh` : 'No battery'}</option>)}
+            {(sizes.includes(a.batteryKwh) ? sizes : [...sizes, a.batteryKwh].sort((x, y) => x - y)).map((k) => <option key={k} value={k}>{k ? `${k} kWh` : 'No battery'}</option>)}
           </select>
         </label>}
         <label className="span2">{add ? `Inverter for ${mainName} with these panels` : 'Inverter'}
@@ -686,7 +692,7 @@ function ArrangementCard({ a, index, q, setQ, result, panels, sup, image, setIma
         </label>
         <label>{add ? `Adds to ${mainName}` : 'Total'}<input value={first ? `${add ? '+ ' : ''}${money(first.gross)}` : ''} readOnly tabIndex={-1} /></label>
         {add && <p className="span2 small muted">Same panel as {mainName}, on another roof face. Priced as {mainName} with these panels added, less {mainName} on its own, plus any bigger inverter the extra panels need; it goes with whichever battery option is chosen.</p>}
-        {!add && <BatteryList group={group} baseKwh={a.batteryKwh} list={a.batteryOptions ?? []}
+        {!add && <BatteryList sizes={sizes} group={group} baseKwh={a.batteryKwh} list={a.batteryOptions ?? []}
           setList={(f) => set({ batteryOptions: f(a.batteryOptions ?? []) })}
           results={mine} mainTotal={first?.gross} mainInverter={first?.inverter?.acKw}
           kWp={first?.kWp ?? 0} orientation={a.orientation || q.orientation} pickInverter={pickInverter}

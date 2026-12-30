@@ -188,7 +188,10 @@
     "systemTypes": [
       {
         "id": "standard",
-        "label": "Standard (Fox / SolaX / Growatt)",
+        "label": "Standard (Eleven Energy)",
+        "brand": "Eleven Energy",
+        "batteryName": "Eleven Energy sodium-ion battery",
+        "batteryModuleKwh": 4.5,
         "solarUplift": 0,
         "batteryPer5kWh": 1500
       },
