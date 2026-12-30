@@ -199,8 +199,7 @@
         "batteryName": "Eleven Energy sodium-ion battery",
         "batteryModuleKwh": 4.5,
         "solarUplift": 0,
-        "batteryPer5kWh": 1500,
-        "unconfirmed": true
+        "batteryPer5kWh": 1750
       },
       {
         "id": "sigenergy",

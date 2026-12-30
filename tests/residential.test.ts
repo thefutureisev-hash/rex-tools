@@ -640,3 +640,14 @@ describe('Eleven Energy system', () => {
     expect(r.warnings.join(' ')).toMatch(/4.5 kWh modules: 10 kWh .*try 9 kWh/);
   });
 });
+
+describe('Eleven Energy battery price', () => {
+  it('is £250 per 5 kWh more than standard, with the same solar price', () => {
+    const base = { client: { name: '', address: '', phone: '', email: '' }, reference: '', panelSku: 'PNL-HX450', panelCount: 12, roof: 'pitched' as const,
+      batteryKwh: 9, scaffoldNeeded: true, extras: [], discount: { type: 'percent' as const, value: 0 }, vatRate: 0 };
+    const std = priceResidential({ ...base, systemTypeId: 'standard' }, catalog, settings);
+    const el = priceResidential({ ...base, systemTypeId: 'eleven' }, catalog, settings);
+    expect(el.net - std.net).toBe(450); // 9 kWh × £250 / 5 kWh
+    expect(el.warnings.join(' ')).not.toMatch(/placeholder/);
+  });
+});
